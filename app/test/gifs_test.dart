@@ -1,36 +1,43 @@
-import 'dart:ui' as ui;
-
-import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nudge/core/files.dart';
 import 'package:nudge/links/giphy.dart';
-import 'package:nudge/stickers/added.dart';
-import 'package:nudge/stickers/gif_picker.dart';
+import 'package:nudge/links/gif_card.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  test('bundled GIFs fit encrypted transfer and retain animation', () async {
-    expect(searchGifs(''), hasLength(24));
-    for (final index in searchGifs('')) {
-      final data = await rootBundle.load('assets/gifs/$index.gif');
-      final bytes = Uint8List.sublistView(data);
-      expect(Files.partsOf(bytes.length), lessThanOrEqualTo(Part.most));
-      expect(await shrinkSticker(bytes), same(bytes));
-      final codec = await ui.instantiateImageCodec(bytes);
-      expect(codec.frameCount, 20);
-      for (var i = 0; i < codec.frameCount; i++) {
-        final frame = await codec.getNextFrame();
-        expect(frame.duration.inMilliseconds, greaterThan(0));
-        frame.image.dispose();
-      }
-      codec.dispose();
+  test('only standalone GIPHY links become GIF cards', () {
+    final link = GiphyLink.find(
+      'https://giphy.com/gifs/hello-abc123?tracking=1',
+    )!;
+    expect(
+      link.media.toString(),
+      'https://media.giphy.com/media/abc123/200.gif',
+    );
+    expect(link.page.toString(), 'https://giphy.com/gifs/hello-abc123');
+    expect(
+      GiphyLink.find('https://media2.giphy.com/media/abc123/giphy.gif')!.media,
+      link.media,
+    );
+    for (final text in [
+      'look https://giphy.com/gifs/hello-abc123',
+      'https://giphy.com/gifs/hello-abc123 with caption',
+      'https://media.giphy.com.invalid/media/abc123/giphy.gif',
+      'https://example.org/a.gif',
+      'http://media.giphy.com/media/abc123/giphy.gif',
+    ]) {
+      expect(GiphyLink.find(text), isNull);
     }
   });
-  test('local reaction search', () {
-    expect(searchGifs('MASS Tamil'), [6]);
-    expect(searchGifs('కేక'), [7]);
-    expect(searchGifs('சரி'), [12]);
-    expect(searchGifs('missing'), isEmpty);
+  testWidgets('chat waits for a tap before loading a GIF', (t) async {
+    final gif = GiphyLink.find('https://giphy.com/gifs/hello-abc123')!;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: GifCard(gif))));
+    expect(find.byType(Image), findsNothing);
+    await t.tap(find.text('Play GIF'));
+    await t.pump();
+    expect(
+      t.widget<Image>(find.byType(Image)).image,
+      NetworkImage(gif.media.toString()),
+    );
+    await t.pumpWidget(const SizedBox());
   });
   test('only canonical GIPHY detail links leave the browser', () {
     expect(

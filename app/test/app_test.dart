@@ -496,15 +496,7 @@ void main() {
       ),
     );
     await t.pump(const Duration(milliseconds: 300));
-    await t.tap(find.byTooltip('GIFs'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Browse GIPHY online'), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'telugu');
-    await t.pump();
-    expect(find.bySemanticsLabel('Send Keka!'), findsOneWidget);
-    await t.pageBack();
-    await t.pumpAndSettle();
+    expect(find.byTooltip('GIFs'), findsOneWidget);
     await t.tap(find.byTooltip('Sticker shop'));
     await t.pumpAndSettle();
     expect(find.byType(StickerShop), findsOneWidget);
@@ -1178,6 +1170,32 @@ void main() {
     expect(chat.last!.isHand, isTrue);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('Verify identity has a working back arrow in both themes', (
+    t,
+  ) async {
+    final store = await makeStore(samples: false);
+    final chat = store.addFriend(Invite(friendId))!;
+    for (final skin in [Skin.light, Skin.dark]) {
+      await t.pumpWidget(
+        StoreScope(
+          store: store,
+          child: MaterialApp(theme: buildTheme(skin), home: FriendPage(chat)),
+        ),
+      );
+      await t.ensureVisible(find.text('Verify identity'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Verify identity'));
+      await t.pumpAndSettle();
+      expect(find.text('Scan their code'), findsOneWidget);
+      expect(find.byType(BackButtonIcon), findsOneWidget);
+      await t.tap(find.byTooltip('Back'));
+      await t.pumpAndSettle();
+      expect(find.byType(FriendPage), findsOneWidget);
+    }
+    await t.pumpWidget(const SizedBox());
+    store.dispose();
   });
 
   testWidgets('a nickname is picked on the friend page and used', (t) async {

@@ -1,9 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/models.dart';
 import '../core/store.dart';
+import '../core/theme.dart';
 
 class VerifyContact extends StatefulWidget {
   final Chat chat;
@@ -43,7 +44,12 @@ class _VerifyContactState extends State<VerifyContact> {
     final store = StoreScope.of(context);
     final c = widget.chat;
     return Scaffold(
-      appBar: AppBar(title: const Text('Verify identity')),
+      appBar: AppBar(
+        backgroundColor: context.skin.page,
+        foregroundColor: context.skin.ink,
+        leading: const BackButton(),
+        title: const Text('Verify identity'),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(24),

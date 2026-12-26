@@ -116,9 +116,7 @@ class _BrowserPageState extends State<BrowserPage> {
                     child: FilledButton.icon(
                       icon: const Icon(Icons.send_rounded),
                       label: Text(
-                        gif == null
-                            ? 'Open a GIF to share its link'
-                            : 'Send GIF link',
+                        gif == null ? 'Choose a GIF on GIPHY' : 'Send GIF',
                       ),
                       onPressed: gif == null
                           ? null

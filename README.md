@@ -17,7 +17,7 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 
 **Add a friend:** tap **Share my link** and send it to them. They install Nudge, tap the same link again, then choose **Open in Nudge** and **Add friend**.
 
-**GIFs** — Tap GIF in the sticker tray to search 24 bundled reactions offline. Tapping a result sends the animated file through encrypted chat. To browse more, choose GIPHY online. This opens an external website inside Nudge. GIPHY sees activity there. Sharing a GIF from the website sends its public link, which the other person can tap to open. No API key is required. Rebuild the bundled animations on macOS by running `swift tool/gifs.swift` from `app/`.
+**GIFs** — Tap GIF in the sticker tray to browse GIPHY inside Nudge. Open a GIF and tap **Send GIF** to share its link. Tap the card in chat to play it. GIPHY sees activity in its browser and requests to play GIFs. Opening a chat alone does not load GIFs.
 
 **Stickers:** Open the sticker shop from the tray and search by language, pack or phrase. Tap a pack and choose **Open in chat** to jump to it. Suggestions run on your phone. Flirty packs appear only when browsing. Older messages keep their original artwork. Both people need an app version containing a new sticker to see it.
 

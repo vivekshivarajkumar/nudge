@@ -1,5 +1,5 @@
 import 'added_page.dart';
-import 'gif_picker.dart';
+import '../links/browser_page.dart';
 import '../emoji/emoji_view.dart';
 
 import 'package:flutter/material.dart';
@@ -195,18 +195,16 @@ class _StickerTrayState extends State<StickerTray> {
                         color: skin.accent,
                       ),
                       onPressed: () async {
-                        final pick = await Navigator.of(context)
-                            .push<GifSelection>(
-                              MaterialPageRoute(
-                                builder: (_) => const GifPicker(),
-                              ),
-                            );
-                        if (!mounted || pick == null) return;
-                        if (pick.link != null) {
-                          widget.onLink(pick.link!);
-                        } else {
-                          widget.onAdded(pick.body!);
-                        }
+                        final link = await Navigator.of(context).push<Uri>(
+                          MaterialPageRoute(
+                            builder: (_) => BrowserPage(
+                              Uri.https('giphy.com', '/'),
+                              pickGif: true,
+                            ),
+                          ),
+                        );
+                        if (mounted && link != null)
+                          widget.onLink(link.toString());
                       },
                     ),
                     if (_page == 0)

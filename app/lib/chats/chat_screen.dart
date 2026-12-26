@@ -28,6 +28,8 @@ import '../text/word_art.dart';
 import '../core/transport.dart';
 import '../links/link_text.dart';
 import '../links/video_card.dart';
+import '../links/giphy.dart';
+import '../links/gif_card.dart';
 import '../links/video_link.dart';
 import '../widgets/common.dart';
 import 'add_friend.dart';
@@ -846,10 +848,12 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final text = m.kind == MsgKind.text;
+    final gif = text ? GiphyLink.find(m.body) : null;
     final video = text ? VideoLink.find(m.body) : null;
     final big = text && isBigEmoji(m.body);
     final voice = m.kind == MsgKind.voice ? Voice.parse(m.body) : null;
-    final bubble = voice != null || text && video == null && !big;
+    final bubble =
+        voice != null || text && video == null && gif == null && !big;
     final faint = m.mine && bubble ? const Color(0xE6FFFFFF) : skin.muted;
     // White until it is seen, then gold: easy to tell apart on every theme.
     final seen = bubble ? const Color(0xFFFFD84D) : skin.accent;
@@ -981,6 +985,7 @@ class _Bubble extends StatelessWidget {
         (final style, final words) => WordArt(words, style, play: true),
         null => const SizedBox.shrink(),
       },
+      MsgKind.text when gif != null => GifCard(gif, key: ValueKey(m.id)),
       MsgKind.text when video != null => VideoCard(video),
       MsgKind.text when big => Row(
         mainAxisSize: MainAxisSize.min,
