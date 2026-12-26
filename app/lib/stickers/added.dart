@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../core/files.dart';
 import '../core/store.dart';
-import '../widgets/common.dart';
 
 /// A sticker somebody added themself: `file|parts`.
 class AddedRef {
@@ -102,29 +101,23 @@ Future<Uint8List?> shrinkSticker(Uint8List bytes) async {
   return null;
 }
 
-/// Adds what Android handed over and says how it went.
-Future<void> addStickers(
-  BuildContext context,
-  Future<List<(String, List<Uint8List>)>?> from,
-) async {
+/// Progress belongs to the import so it survives switching tray tabs.
+typedef StickerProgress = ({String label, double? fraction});
+typedef StickerSource = Future<List<(String, List<Uint8List>)>?> Function();
+
+Future<void> addStickers(BuildContext context, StickerSource source) async {
   final store = StoreScope.read(context);
-  final packs = await from;
-  if (packs == null || packs.isEmpty) return; // closed without choosing
-  var n = 0;
-  for (final (name, pictures) in packs) {
-    n += await store.addStickers(name, pictures);
+  final messenger = ScaffoldMessenger.of(context);
+  final message = await store.importStickers(source);
+  if (message != null && messenger.mounted) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
-  if (!context.mounted) return;
-  toast(
-    context,
-    n == 0
-        ? 'No stickers were found in that'
-        : 'Added $n ${n == 1 ? 'sticker' : 'stickers'} to your tray',
-  );
 }
 
 Future<void> pickStickers(BuildContext context) =>
-    addStickers(context, StoreScope.read(context).chooseStickers());
+    addStickers(context, StoreScope.read(context).chooseStickers);
 
 class AddedSticker extends StatefulWidget {
   final String body;

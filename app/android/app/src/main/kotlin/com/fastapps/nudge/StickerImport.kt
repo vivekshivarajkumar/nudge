@@ -44,6 +44,7 @@ object StickerImport {
     fun picked(app: Context, data: Intent?) {
         val result = waiting ?: return
         waiting = null
+        if (data == null) return result.success(null)
         read(app, uris(data), result)
     }
 

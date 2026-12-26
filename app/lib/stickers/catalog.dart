@@ -74,12 +74,23 @@ class StickerCatalog {
     return entries;
   }
 
-  Future<List<Uint8List>> download(CatalogPack pack) async {
-    final data = await _get('${pack.hash}.zip', pack.size);
+  Future<List<Uint8List>> download(
+    CatalogPack pack, {
+    ValueChanged<int>? onDownload,
+  }) async {
+    final data = await _get(
+      '${pack.hash}.zip',
+      pack.size,
+      onDownload: onDownload,
+    );
     return compute(_unpack, (pack, data));
   }
 
-  Future<Uint8List> _get(String file, int limit) async {
+  Future<Uint8List> _get(
+    String file,
+    int limit, {
+    ValueChanged<int>? onDownload,
+  }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -94,11 +105,17 @@ class StickerCatalog {
         throw const HttpException('Sticker download unavailable');
       }
       final bytes = BytesBuilder(copy: false);
+      var last = -1;
       await for (final chunk in response.timeout(const Duration(seconds: 15))) {
         if (bytes.length + chunk.length > limit) {
           throw const FormatException('Download too large');
         }
         bytes.add(chunk);
+        final percent = bytes.length * 100 ~/ limit;
+        if (percent != last) {
+          last = percent;
+          onDownload?.call(percent);
+        }
       }
       return bytes.takeBytes();
     } finally {

@@ -690,6 +690,9 @@ void main() {
     await t.tap(find.text('Add stickers'));
     await t.pump();
     expect(calls, 1);
+    expect(find.text('Reading sticker files…'), findsOneWidget);
+    expect(find.text('Add stickers'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
     await leave();
     reply.complete(null);
     await t.pump();
@@ -701,10 +704,12 @@ void main() {
     await t.tap(find.text('Add stickers'));
     await t.pump();
     expect(calls, 2);
+    expect(find.text('Reading sticker files…'), findsOneWidget);
     await leave();
     await resume();
     expect(s.hiddenOpen, isTrue);
     expect(s.openChatId, c.id);
+    expect(find.text('Reading sticker files…'), findsOneWidget);
     // A second trip while Android is still reading a ZIP must lock.
     await leave();
     expect(s.hiddenOpen, isFalse);

@@ -32,7 +32,18 @@ class AddedPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context), skin = context.skin;
+    final store = StoreScope.of(context);
+    if (pack != null) return _content(context, store);
+    return ValueListenableBuilder<StickerProgress?>(
+      valueListenable: store.stickerImport,
+      builder: (context, status, child) =>
+          status == null ? child! : _ImportStatus(status),
+      child: _content(context, store),
+    );
+  }
+
+  Widget _content(BuildContext context, Store store) {
+    final skin = context.skin;
     final quiet = TextStyle(
       color: skin.muted,
       fontSize: 14,
@@ -116,6 +127,55 @@ class AddedPage extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _ImportStatus extends StatelessWidget {
+  final StickerProgress status;
+  const _ImportStatus(this.status);
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Center(
+      child: Semantics(
+        liveRegion: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.collections_outlined, size: 36, color: skin.accent),
+              const SizedBox(height: 12),
+              Text(
+                status.label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: skin.ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: 210,
+                child: LinearProgressIndicator(
+                  value: status.fraction,
+                  minHeight: 5,
+                  borderRadius: BorderRadius.circular(5),
+                  color: skin.accent,
+                  backgroundColor: skin.accent.withValues(alpha: .15),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'You can keep chatting',
+                style: TextStyle(color: skin.muted, fontSize: 14),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

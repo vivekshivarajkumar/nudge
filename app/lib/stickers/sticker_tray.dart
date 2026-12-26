@@ -233,10 +233,25 @@ class _StickerTrayState extends State<StickerTray> {
                             _tab(
                               1,
                               'Your stickers',
-                              Icon(
-                                Icons.add_reaction_rounded,
-                                size: 29,
-                                color: skin.accent,
+                              ValueListenableBuilder<StickerProgress?>(
+                                valueListenable: store.stickerImport,
+                                builder: (context, status, child) =>
+                                    status == null
+                                    ? child!
+                                    : SizedBox.square(
+                                        dimension: 24,
+                                        child: CircularProgressIndicator(
+                                          value: status.fraction,
+                                          semanticsLabel: status.label,
+                                          color: skin.accent,
+                                          strokeWidth: 2.5,
+                                        ),
+                                      ),
+                                child: Icon(
+                                  Icons.add_reaction_rounded,
+                                  size: 29,
+                                  color: skin.accent,
+                                ),
                               ),
                             ),
                           ],

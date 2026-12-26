@@ -1,3 +1,4 @@
+import 'added.dart' show StickerProgress;
 import '../core/store.dart';
 import 'catalog.dart';
 
@@ -25,7 +26,7 @@ class _StickerShopState extends State<StickerShop> {
   String _query = '';
 
   bool _loading = false, _failed = false;
-  final _busy = <String>{};
+  final _busy = <String, StickerProgress>{};
 
   @override
   void initState() {
@@ -52,9 +53,14 @@ class _StickerShopState extends State<StickerShop> {
   }
 
   Future<void> _add(Store store, CatalogPack pack) async {
-    setState(() => _busy.add(pack.id));
+    setState(() => _busy[pack.id] = (label: 'Downloading…', fraction: null));
     try {
-      await store.installPack(pack);
+      await store.installPack(
+        pack,
+        onProgress: (progress) {
+          if (mounted) setState(() => _busy[pack.id] = progress);
+        },
+      );
       if (!mounted) return;
       if (widget.fromChat) {
         Navigator.pop(context, store.installedPack(pack.id));
@@ -75,6 +81,7 @@ class _StickerShopState extends State<StickerShop> {
   }
 
   Widget _row(Store store, CatalogPack pack) {
+    final progress = _busy[pack.id];
     final installed = store.installedPack(pack.id);
     final current =
         installed?.hash == pack.hash &&
@@ -96,16 +103,21 @@ class _StickerShopState extends State<StickerShop> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${pack.count} stickers · ${current
-              ? "Offline"
-              : pack.size < 1000000
-              ? "${(pack.size / 1000).ceil()} KB"
-              : "${(pack.size / 1000000).toStringAsFixed(1)} MB"}',
+          progress?.label ??
+              '${pack.count} stickers · ${current
+                  ? "Offline"
+                  : pack.size < 1000000
+                  ? "${(pack.size / 1000).ceil()} KB"
+                  : "${(pack.size / 1000000).toStringAsFixed(1)} MB"}',
         ),
-        trailing: _busy.contains(pack.id)
-            ? const SizedBox.square(
+        trailing: progress != null
+            ? SizedBox.square(
                 dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  value: progress.fraction,
+                  semanticsLabel: progress.label,
+                ),
               )
             : FilledButton.tonal(
                 onPressed: current

@@ -45,7 +45,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _links = AppLinks().uriLinkStream.listen((uri) {
       if (!mounted) return;
       if (uri.host == 'stickers') {
-        addStickers(context, Phone.takeStickers());
+        addStickers(context, Phone.takeStickers);
         return;
       }
       Navigator.of(context).popUntil((r) => r.isFirst);

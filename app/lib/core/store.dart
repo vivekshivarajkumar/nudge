@@ -538,16 +538,69 @@ class Store extends ChangeNotifier {
 
   static const _loose = 'Yours';
 
+  final stickerImport = ValueNotifier<StickerProgress?>(null);
+
+  Future<String?> importStickers(StickerSource source) async {
+    if (_over || stickerImport.value != null) return null;
+    stickerImport.value = (label: 'Reading sticker files…', fraction: null);
+    var saved = 0;
+    try {
+      final selected = await source();
+      if (selected == null || _over) return null;
+      final total = selected.fold<int>(0, (n, p) => n + p.$2.length);
+      if (total == 0) {
+        return 'No stickers found. Choose a picture or a sticker pack.';
+      }
+      if (files == null) throw StateError('Sticker storage unavailable');
+      var done = 0;
+      for (final (name, pictures) in selected) {
+        if (_over) return null;
+        saved += await _addStickers(name, pictures, () {
+          if (_over) throw StateError('Signed out');
+          stickerImport.value = (
+            label: 'Adding sticker ${done + 1} of $total',
+            fraction: done == 0 ? null : done / total,
+          );
+          done++;
+        });
+      }
+      if (saved == 0) return 'Couldn’t read these stickers. Try another file.';
+      final message =
+          'Added $saved ${saved == 1 ? "sticker" : "stickers"} to your tray';
+      return saved == total ? message : '$message · ${total - saved} skipped';
+    } catch (_) {
+      if (_over) return null;
+      return saved == 0
+          ? 'Couldn’t add stickers. Please try again.'
+          : 'Added $saved. Couldn’t save the rest.';
+    } finally {
+      if (!_over) stickerImport.value = null;
+    }
+  }
+
   /// Only single, unnamed imports go into the loose sticker collection.
-  Future<int> addStickers(String name, List<Uint8List> pictures) async {
-    final into = files;
-    if (into == null) return 0;
+  Future<int> _addStickers(
+    String name,
+    List<Uint8List> pictures,
+    VoidCallback onStart,
+  ) async {
+    final into = files!;
     final made = <String>[];
-    for (final p in pictures) {
-      final small = await shrinkSticker(p);
-      if (small == null) continue;
-      final id = newId();
-      made.add('${AddedRef(id, await into.save(id, small))}');
+    try {
+      for (final p in pictures) {
+        onStart();
+        final small = await shrinkSticker(p);
+        if (_over) throw StateError('Signed out');
+        if (small == null) continue;
+        final id = newId();
+        made.add('${AddedRef(id, await into.save(id, small))}');
+      }
+      if (_over) throw StateError('Signed out');
+    } catch (_) {
+      for (final body in made) {
+        _forgetFile(Message(MsgKind.added, body, mine: true));
+      }
+      rethrow;
     }
     if (made.isEmpty) return 0;
     final title = String.fromCharCodes(name.trim().runes.take(40));
@@ -569,15 +622,30 @@ class Store extends ChangeNotifier {
   final _installing = <String>{};
 
   /// Switch versions only after every sticker has been downloaded and saved.
-  Future<void> installPack(CatalogPack pack) async {
+  Future<void> installPack(
+    CatalogPack pack, {
+    ValueChanged<StickerProgress>? onProgress,
+  }) async {
     final into = files;
     if (into == null || updates == null || !_installing.add(pack.id)) {
       throw StateError('Sticker storage unavailable');
     }
     final made = <String>[];
     try {
-      final pictures = await StickerCatalog(updates!).download(pack);
+      final pictures = await StickerCatalog(updates!).download(
+        pack,
+        onDownload: (percent) {
+          onProgress?.call((
+            label: percent == 100 ? 'Checking pack…' : 'Downloading $percent%',
+            fraction: percent == 100 ? null : percent / 100,
+          ));
+        },
+      );
       for (final picture in pictures) {
+        onProgress?.call((
+          label: 'Adding ${made.length + 1} of ${pictures.length}',
+          fraction: made.isEmpty ? null : made.length / pictures.length,
+        ));
         if (_over || await shrinkSticker(picture) == null) {
           throw const FormatException('Unreadable sticker');
         }
@@ -1436,6 +1504,7 @@ class Store extends ChangeNotifier {
   @override
   void dispose() {
     classics?.closed = true;
+    stickerImport.dispose();
     _over = true;
     _dusk?.cancel();
     for (final t in _typing.values) {

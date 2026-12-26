@@ -16,6 +16,56 @@ import 'package:sodium/sodium_sumo.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'local imports report progress across packs and recover after errors',
+    () async {
+      final na = await SodiumSumoInit.init();
+      final account = Account.fromSeed(na, na.randombytes.buf(32));
+      final dir = Directory.systemTemp.createTempSync('import');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      SharedPreferences.setMockInitialValues({});
+      final store = Store(await SharedPreferences.getInstance(), account)
+        ..files = Files(dir, account);
+      addTearDown(store.dispose);
+      final progress = <StickerProgress?>[];
+      store.stickerImport.addListener(
+        () => progress.add(store.stickerImport.value),
+      );
+      final bytes = File('../sticker-packs/bangaram/bangaram_0.webp')
+          .readAsBytesSync();
+      final message = await store.importStickers(() async {
+        expect(
+          await store.importStickers(() async => fail('duplicate picker')),
+          isNull,
+        );
+        return [
+          ('Cats', [bytes, Uint8List(0)]),
+          ('Dogs', [bytes]),
+        ];
+      });
+      expect(message, 'Added 2 stickers to your tray · 1 skipped');
+      expect(progress.map((p) => p?.label), [
+        'Reading sticker files…',
+        'Adding sticker 1 of 3',
+        'Adding sticker 2 of 3',
+        'Adding sticker 3 of 3',
+        null,
+      ]);
+      expect(progress[3]?.fraction, 2 / 3);
+      expect(store.myStickers.length, 2);
+      expect(
+        await store.importStickers(() async => throw Exception()),
+        contains('Couldn’t add'),
+      );
+      expect(store.stickerImport.value, isNull);
+      expect(
+        await store.importStickers(() async => []),
+        contains('No stickers found'),
+      );
+      expect(await store.importStickers(() async => null), isNull);
+      expect(store.stickerImport.value, isNull);
+    },
+  );
   test('signed downloads survive restart and reject tampering before replacing a pack', () async {
     HttpOverrides.global = null;
     final na = await SodiumSumoInit.init();
@@ -93,7 +143,12 @@ void main() {
     prepare(0);
     final first = (await catalog.load()).single;
     expect(first.matches('hello'), isTrue);
-    await store.installPack(first);
+    final phases = <StickerProgress>[];
+    await store.installPack(first, onProgress: phases.add);
+    expect(
+      phases.map((p) => p.label),
+      containsAllInOrder(['Checking pack…', 'Adding 1 of 1']),
+    );
     prepare(1);
     final second = (await catalog.load()).single;
     zip[0] ^= 1;
