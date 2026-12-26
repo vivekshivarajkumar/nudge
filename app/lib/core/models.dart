@@ -63,9 +63,8 @@ class Message {
     _ => null,
   };
 
-  /// Nudges come as a heart (two taps on the chat) or a hand (the button).
+  /// Older clients can still send the legacy hand payload.
   static const hand = 'hand';
-  bool get isHand => kind == MsgKind.nudge && body == hand;
 
   /// A line about the chat rather than something said.
   bool get isLine => kind == MsgKind.hello || kind == MsgKind.nick;
@@ -210,7 +209,7 @@ class Chat {
     this.toldFace,
     this.lastMine,
     this.lastAt,
-    this.mergeNudges = true,
+    this.mergeNudges = false,
     this.lastSeen,
   }) : messages = messages ?? [],
        pendingDeletes = pendingDeletes ?? {},
@@ -263,7 +262,7 @@ class Chat {
     'tf': ?toldFace,
     'lm': ?lastMine,
     'la': ?lastAt?.millisecondsSinceEpoch,
-    if (!mergeNudges) 'mn': false,
+    if (mergeNudges) 'mn': true,
     'ls': ?lastSeen?.millisecondsSinceEpoch,
     'ms': messages.map((m) => m.toJson()).toList(),
   };
@@ -297,7 +296,7 @@ class Chat {
     lastAt: j['la'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(j['la']),
-    mergeNudges: j['mn'] ?? true,
+    mergeNudges: j['mn'] ?? false,
     lastSeen: j['ls'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(j['ls']),
@@ -367,7 +366,7 @@ class Profile {
   );
 }
 
-/// Nudges of the same kind, one after the other from the same person, belong
+/// Nudges, one after the other from the same person, belong
 /// together. Every run is oldest first; without [merge] each is alone. One
 /// with a reaction keeps its place, so nothing said about it is lost.
 List<List<Message>> messageRuns(List<Message> messages, {required bool merge}) {
@@ -380,7 +379,6 @@ List<List<Message>> messageRuns(List<Message> messages, {required bool merge}) {
         m.kind == MsgKind.nudge &&
         before.kind == MsgKind.nudge &&
         m.mine == before.mine &&
-        m.isHand == before.isHand &&
         before.myReaction == null &&
         before.theirReaction == null;
     joins ? runs.last.add(m) : runs.add([m]);

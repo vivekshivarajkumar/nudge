@@ -178,131 +178,22 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       _Card(
                         children: [
-                          _Row(
-                            Cute.sound,
-                            'Sounds',
-                            value: p.sounds,
-                            onChanged: (v) =>
-                                store.saveProfile((p) => p.sounds = v),
-                          ),
-                          _Row(
-                            Cute.nudge,
-                            'Vibration',
-                            mark: Icons.vibration_rounded,
-                            value: p.vibration,
-                            onChanged: (v) {
-                              store.saveProfile((p) => p.vibration = v);
-                              Haptics.play(Haptic.tap); // a taste of it
-                            },
-                          ),
-                          _Row(
-                            Cute.bell,
-                            'Hear the chime',
-                            onTap: () {
-                              if (!p.sounds)
-                                return toast(context, 'Turn on Sounds first');
-                              store.sounds.play(Tone.bell);
-                              store.bellRings.value++;
-                            },
-                          ),
-                        ],
-                      ),
-                      if (Platform.isAndroid)
-                        _Card(
-                          children: [
-                            _Row(
-                              Cute.bell,
-                              'Get nudges on time',
-                              note: 'Let Nudge run while the phone sleeps',
-                              onTap: () async {
-                                if (!await Phone.batteryFree) {
-                                  return Phone.askBatteryFree();
-                                }
-                                if (context.mounted) {
-                                  toast(context, 'Already on');
-                                }
-                              },
-                            ),
-                            if (store.updates case final updates?)
-                              _Row(
-                                Cute.check,
-                                'Check for updates',
-                                onTap: () async {
-                                  final newer = await updates.look(asked: true);
-                                  if (!context.mounted) return;
-                                  if (newer == true) {
-                                    onUpdateAvailable?.call();
-                                    return;
-                                  }
-                                  toast(
-                                    context,
-                                    newer == null
-                                        ? 'Could not check. Are you online?'
-                                        : 'You have the latest Nudge',
-                                  );
-                                },
+                          ListTile(
+                            leading: Icon(Icons.tune_rounded, color: skin.ink),
+                            title: const Text('Advanced settings'),
+                            trailing: CuteIcon(Cute.forward, color: skin.muted),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    _AdvancedSettings(onUpdateAvailable),
                               ),
-                          ],
-                        ),
-                      _Card(
-                        children: [
-                          _Row(
-                            Cute.seen,
-                            'Seen, typing and online',
-                            note: 'Off hides them, for you and for them',
-                            value: p.shareSeen,
-                            onChanged: (v) =>
-                                store.saveProfile((p) => p.shareSeen = v),
-                          ),
-                          _Row(
-                            Cute.lock,
-                            'Ring for hidden chats',
-                            note: 'Off keeps hidden messages silent',
-                            value: p.ringForHidden,
-                            onChanged: (v) =>
-                                store.saveProfile((p) => p.ringForHidden = v),
-                          ),
-                          const _FingerprintRow(),
-                          if (store.hasPattern)
-                            _Row(
-                              Cute.lock,
-                              'Reset hidden mode',
-                              note: 'Deletes the messages in hidden chats',
-                              onTap: () async {
-                                if (await confirm(
-                                  context,
-                                  'Reset hidden mode?',
-                                  'Your pattern and all hidden messages are deleted '
-                                      'for good. The friends stay: set a new '
-                                      'pattern, then search for them.',
-                                  'Reset',
-                                )) {
-                                  store.resetHidden();
-                                }
-                              },
                             ),
+                          ),
                         ],
                       ),
                       _Card(
                         children: [
-                          if (store.server case final server?)
-                            ListTile(
-                              leading: Icon(Icons.dns_rounded, color: skin.ink),
-                              title: Text(
-                                'Server',
-                                style: TextStyle(
-                                  color: skin.ink,
-                                  fontSize: 16.5,
-                                ),
-                              ),
-                              subtitle: Text(
-                                server.label,
-                                style: TextStyle(
-                                  color: skin.muted,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
                           ListTile(
                             leading: Icon(
                               Icons.logout_rounded,
@@ -326,6 +217,152 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AdvancedSettings extends StatelessWidget {
+  final VoidCallback? onUpdateAvailable;
+  const _AdvancedSettings(this.onUpdateAvailable);
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final p = store.profile;
+    final skin = context.skin;
+    return Scaffold(
+      backgroundColor: skin.page,
+      appBar: AppBar(title: const Text('Advanced settings')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _Card(
+              children: [
+                _Row(
+                  Cute.sound,
+                  'Sounds',
+                  value: p.sounds,
+                  onChanged: (v) => store.saveProfile((p) => p.sounds = v),
+                ),
+                _Row(
+                  Cute.nudge,
+                  'Vibration',
+                  mark: Icons.vibration_rounded,
+                  value: p.vibration,
+                  onChanged: (v) {
+                    store.saveProfile((p) => p.vibration = v);
+                    Haptics.play(Haptic.tap); // a taste of it
+                  },
+                ),
+                _Row(
+                  Cute.bell,
+                  'Hear the chime',
+                  onTap: () {
+                    if (!p.sounds) {
+                      return toast(context, 'Turn on Sounds first');
+                    }
+                    store.sounds.play(Tone.bell);
+                    store.bellRings.value++;
+                  },
+                ),
+              ],
+            ),
+            if (Platform.isAndroid)
+              _Card(
+                children: [
+                  _Row(
+                    Cute.bell,
+                    'Get nudges on time',
+                    note: 'Let Nudge run while the phone sleeps',
+                    onTap: () async {
+                      if (!await Phone.batteryFree) {
+                        return Phone.askBatteryFree();
+                      }
+                      if (context.mounted) {
+                        toast(context, 'Already on');
+                      }
+                    },
+                  ),
+                  if (store.updates case final updates?)
+                    _Row(
+                      Cute.check,
+                      'Check for updates',
+                      onTap: () async {
+                        final newer = await updates.look(asked: true);
+                        if (!context.mounted) return;
+                        if (newer == true) {
+                          Navigator.pop(context);
+                          onUpdateAvailable?.call();
+                          return;
+                        }
+                        toast(
+                          context,
+                          newer == null
+                              ? 'Could not check. Are you online?'
+                              : 'You have the latest Nudge',
+                        );
+                      },
+                    ),
+                ],
+              ),
+            _Card(
+              children: [
+                _Row(
+                  Cute.seen,
+                  'Seen, typing and online',
+                  note: 'Off hides them, for you and for them',
+                  value: p.shareSeen,
+                  onChanged: (v) => store.saveProfile((p) => p.shareSeen = v),
+                ),
+                _Row(
+                  Cute.lock,
+                  'Ring for hidden chats',
+                  note: 'Off keeps hidden messages silent',
+                  value: p.ringForHidden,
+                  onChanged: (v) =>
+                      store.saveProfile((p) => p.ringForHidden = v),
+                ),
+                const _FingerprintRow(),
+                if (store.hasPattern)
+                  _Row(
+                    Cute.lock,
+                    'Reset hidden mode',
+                    note: 'Deletes the messages in hidden chats',
+                    onTap: () async {
+                      if (await confirm(
+                        context,
+                        'Reset hidden mode?',
+                        'Your pattern and all hidden messages are deleted '
+                            'for good. The friends stay: set a new '
+                            'pattern, then search for them.',
+                        'Reset',
+                      )) {
+                        store.resetHidden();
+                      }
+                    },
+                  ),
+              ],
+            ),
+            if (store.server case final server?)
+              _Card(
+                children: [
+                  ListTile(
+                    leading: Icon(Icons.dns_rounded, color: skin.ink),
+                    title: Text(
+                      'Server',
+                      style: TextStyle(color: skin.ink, fontSize: 16.5),
+                    ),
+                    subtitle: Text(
+                      server.label,
+                      style: TextStyle(color: skin.muted, fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+          ],
         ),
       ),
     );

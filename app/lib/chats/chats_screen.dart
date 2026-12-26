@@ -563,7 +563,7 @@ class _ChatRow extends StatelessWidget {
       MsgKind.hello =>
         m!.mine ? 'You added ${chat.name}' : 'Opened your invite',
       MsgKind.nudge =>
-        '${m!.mine ? 'You nudged' : 'Nudged you'} ${m.isHand ? '👉' : '💗'}',
+        '${m!.mine ? 'You nudged' : 'Nudged you'} 💗',
       MsgKind.nick => nickLine(m!, chat),
       MsgKind.named => '$you${namedOf(m!.body)?.$2 ?? ''}',
       MsgKind.voice || MsgKind.added => '$you${Alerts.describe(m!)}',

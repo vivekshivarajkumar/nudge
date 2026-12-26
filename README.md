@@ -23,7 +23,11 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 
 **Chat themes:** Tap the palette in a chat. Either person can change the theme for that conversation. Both phones need a version with shared themes. Changes sync after reconnecting. Plain follows each phone's own app colors.
 
-**Update:** Profile, then **Check for updates**.
+Double-tap the chat background to send a heart nudge. Double-tap a message to react with a heart. To group consecutive nudges, turn on **Merge nudges** in contact info.
+
+Tap the magnifying glass in a conversation to search its messages. Tap a result to read the surrounding conversation.
+
+To check for updates, open **Profile → Advanced settings → Check for updates**.
 
 There is no backup. Logging out, uninstalling or losing the phone means starting again with a new ID.
 

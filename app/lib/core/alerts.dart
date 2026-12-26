@@ -129,7 +129,7 @@ class Alerts {
   Future<void> clearSecret() => _plugin.cancel(id: 2);
 
   static String describe(Message m) => switch (m.kind) {
-    MsgKind.nudge => m.isHand ? 'nudged you 👉' : 'nudged you 💗',
+    MsgKind.nudge => 'nudged you 💗',
     MsgKind.sticker => 'Sticker: ${stickerById(m.body).caption}',
     MsgKind.words => wordsOf(m.body)?.$2 ?? 'New message',
     MsgKind.hello => 'is on Nudge now',

@@ -115,7 +115,7 @@ class Quote extends StatelessWidget {
                   TextSpan(
                     children: emojiSpans(switch (m?.kind) {
                       null => 'This message was deleted',
-                      MsgKind.nudge => m!.isHand ? 'Hand nudge' : 'Heart nudge',
+                      MsgKind.nudge => 'Heart nudge',
                       MsgKind.sticker => 'Sticker',
                       _ => Alerts.describe(m!),
                     }, 18),

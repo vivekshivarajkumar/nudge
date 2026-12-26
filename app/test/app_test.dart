@@ -18,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:nudge/chats/pattern_lock.dart';
-import 'package:nudge/widgets/cute_icons.dart';
 import 'package:nudge/core/phone.dart';
 import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/core/chat_server.dart';
@@ -944,6 +943,17 @@ void main() {
       expect(s.profile.dark, value);
       expect(t.element(dark).skin.isLight, !value);
     }
+    expect(find.text('Sounds'), findsNothing);
+    await t.ensureVisible(find.text('Advanced settings'));
+    await t.tap(find.text('Advanced settings'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Sounds'), findsOneWidget);
+    expect(find.text('Log out'), findsNothing);
+    await t.pageBack();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Log out'), findsOneWidget);
     // Tapping Chats again drops the card and shows the app themes.
     await t.tap(find.text('Chats'));
     await t.pump();
@@ -999,7 +1009,7 @@ void main() {
     );
     await t.pump();
     expect(c.last!.body, 'yaar_1');
-    await t.tap(find.byTooltip('Nudge'));
+    s.send(c, MsgKind.nudge, '');
     await t.pump();
     expect(c.last!.kind, MsgKind.nudge);
     await t.enterText(find.byType(TextField), 'hello');
@@ -1638,7 +1648,8 @@ void main() {
         );
       }
     }
-    expect(chat.last!.isHand, isTrue);
+    expect(chat.last!.kind, MsgKind.nudge);
+    expect(chat.last!.body, isEmpty);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   });
@@ -1853,7 +1864,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
-  test('nudges in a row are one, hearts and hands apart', () {
+  test('merging is opt-in and includes older nudges', () {
     final c = Chat('x', 'Lini', 'hello');
     void say(MsgKind k, String b, {bool mine = true}) =>
         c.messages.add(Message(k, b, mine: mine));
@@ -1868,19 +1879,62 @@ void main() {
     List<int> runs(bool merge) => [
       for (final r in messageRuns(c.messages, merge: merge)) r.length,
     ];
-    expect(runs(true), [340, 2, 1, 1, 1]);
+    expect(runs(true), [342, 1, 1, 1]);
     expect(runs(false).length, c.messages.length);
     c.messages[10].theirReaction = '🥰';
-    expect(runs(true), [11, 329, 2, 1, 1, 1]);
+    expect(runs(true), [11, 331, 1, 1, 1]);
     expect(
       Chat.fromJson(Chat('a' * 64, 'x', 'hello').toJson()).mergeNudges,
-      isTrue,
+      isFalse,
     );
+    c.mergeNudges = true;
+    expect(Chat.fromJson(c.toJson()).mergeNudges, isTrue);
   });
 
-  testWidgets('two taps send a heart, the button a hand, and they merge', (
+  testWidgets('search opens the matching message and keeps the draft', (
     t,
   ) async {
+    final s = await makeStore();
+    final c = s.visibleChats.last;
+    s.clearChat(c);
+    final hit = Message(MsgKind.text, 'Meet at the lake', mine: false);
+    c.messages.add(hit);
+    for (var i = 0; i < 60; i++) {
+      c.messages.add(Message(MsgKind.text, 'Message $i', mine: true));
+    }
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(Skin.light), home: ChatScreen(c)),
+      ),
+    );
+    Future<void> settle() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+    }
+
+    await settle();
+    await t.enterText(find.byType(TextField), 'draft');
+    await t.tap(find.byTooltip('Search messages'));
+    await settle();
+    await t.enterText(find.byType(TextField), 'missing');
+    await t.pump();
+    expect(find.text('No matching messages'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'LAKE');
+    await t.pump();
+    await t.tap(find.text(hit.body));
+    await settle();
+    expect(find.byKey(ValueKey(hit.id)).hitTestable(), findsOneWidget);
+    expect(find.text('draft'), findsOneWidget);
+    await t.tap(find.byTooltip('Latest messages'));
+    await settle();
+    expect(find.byKey(ValueKey(c.last!.id)), findsOneWidget);
+    expect(c.messages.length, 61);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('two taps send a heart, merging requires opt-in', (t) async {
     final s = await makeStore();
     final c = s.visibleChats.last;
     s.clearChat(c);
@@ -1891,22 +1945,18 @@ void main() {
       ),
     );
     await t.pump(const Duration(seconds: 1));
-    await t.tap(find.byTooltip('Nudge'));
-    await t.pump(const Duration(milliseconds: 600));
-    expect(c.messages.where((m) => m.mine).last.isHand, isTrue);
-    for (var i = 1; i < 8; i++) {
-      s.send(c, MsgKind.nudge, Message.hand);
-    }
+    expect(find.byTooltip('Nudge'), findsNothing);
+    final blank = t.getCenter(find.text('No messages yet'));
+    await t.tapAt(blank);
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tapAt(blank);
     await t.pump();
-    expect(find.text('×8'), findsOneWidget);
-    final poke = t.widget<CuteIcon>(
-      find.descendant(
-        of: find.byType(NudgeMark),
-        matching: find.byType(CuteIcon),
-      ),
-    );
-    expect(poke.icon, Cute.nudge);
-    expect(poke.color, const Color(0xFF008DE5));
+    expect(c.last!.kind, MsgKind.nudge);
+    expect(c.last!.body, isEmpty);
+    s.send(c, MsgKind.nudge, Message.hand);
+    await t.pump();
+    expect(find.byType(NudgeMark), findsNWidgets(2));
+    s.setMerge(c, true);
     s.clearChat(c);
     for (var i = 0; i < 4; i++) {
       s.send(c, MsgKind.nudge, '');

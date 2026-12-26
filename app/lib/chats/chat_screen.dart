@@ -92,6 +92,7 @@ class _ChatScreenState extends State<ChatScreen>
   late final _recorder = Recorder(
     onDone: (bytes, length, wave) {
       if (_store.files == null) return;
+      _highlight = null;
       _store.sendVoice(chat, bytes, length, wave, reply: _answering);
       if (_answering != null) setState(() => _answering = null);
     },
@@ -112,6 +113,7 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   void _send(MsgKind kind, String body) {
+    _highlight = null;
     _store.send(chat, kind, body, reply: _answering);
     if (_answering != null) setState(() => _answering = null);
   }
@@ -125,8 +127,24 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _onNudge() => _shake.forward(from: 0);
 
-  void _nudge({bool hand = false}) {
-    _store.send(chat, MsgKind.nudge, hand ? Message.hand : '');
+  String? _highlight;
+
+  Future<void> _search() async {
+    _focus.unfocus();
+    final id = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => _MessageSearch(chat)),
+    );
+    if (!mounted || id == null) return;
+    setState(() {
+      _highlight = id;
+      _tray = false;
+    });
+  }
+
+  void _nudge() {
+    _highlight = null;
+    _store.send(chat, MsgKind.nudge, '');
     _onNudge();
   }
 
@@ -281,7 +299,7 @@ class _ChatScreenState extends State<ChatScreen>
     if (action == ContactAction.message) {
       _focus.requestFocus();
     } else {
-      _nudge(hand: true);
+      _nudge();
     }
   }
 
@@ -386,9 +404,9 @@ class _ChatScreenState extends State<ChatScreen>
                         ),
                         if (!chat.request) ...[
                           RoundButton.onColor(
-                            Cute.nudge,
-                            tooltip: 'Nudge',
-                            onPressed: () => _nudge(hand: true),
+                            Cute.search,
+                            tooltip: 'Search messages',
+                            onPressed: _search,
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -430,47 +448,22 @@ class _ChatScreenState extends State<ChatScreen>
                             painter: wallpaper.painter(skin),
                             child: chat.messages.isEmpty
                                 ? _NoMessages(chat)
-                                : ListView.builder(
-                                    reverse: true,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 10,
-                                    ),
-                                    itemCount: runs.length,
-                                    itemBuilder: (_, i) {
-                                      final run = runs[runs.length - 1 - i];
-                                      final m = run.last;
-                                      return SwipeToReply(
-                                        // Stays when the run grows.
-                                        key: ValueKey(run.first.id),
-                                        onReply: chat.request || m.isLine
-                                            ? null
-                                            : () => _answer(m),
-                                        child: _Bubble(
-                                          m,
-                                          chat,
-                                          count: run.length,
-                                          onSticker: _canSave(m)
-                                              ? () => _previewSticker(m)
-                                              : null,
-                                          onLongPress: (at) =>
-                                              _options(run, at),
-                                          onLove: chat.request || m.isLine
-                                              ? null
-                                              // Nudging on does not stop where
-                                              // the last nudge landed.
-                                              : m.kind == MsgKind.nudge
-                                              ? _nudge
-                                              : () => _love(m),
-                                        ),
-                                      );
-                                    },
-                                  ),
+                                : _messages(runs, skin),
                           ),
                         ),
                       ),
                     ),
                     const NudgeFightHearts(),
+                    if (_highlight != null)
+                      Positioned(
+                        bottom: 8,
+                        right: 12,
+                        child: IconButton.filled(
+                          tooltip: 'Latest messages',
+                          onPressed: () => setState(() => _highlight = null),
+                          icon: const Icon(Icons.arrow_downward_rounded),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -534,6 +527,159 @@ class _ChatScreenState extends State<ChatScreen>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _messages(List<List<Message>> runs, Skin skin) {
+    Widget bubble(int index) {
+      final run = runs[index];
+      final m = run.last;
+      return SwipeToReply(
+        // Stays when the run grows.
+        key: ValueKey(run.first.id),
+        onReply: chat.request || m.isLine ? null : () => _answer(m),
+        child: _Bubble(
+          m,
+          chat,
+          count: run.length,
+          onSticker: _canSave(m) ? () => _previewSticker(m) : null,
+          onLongPress: (at) => _options(run, at),
+          onLove: chat.request || m.isLine
+              ? null
+              // Nudging on does not stop where
+              // the last nudge landed.
+              : m.kind == MsgKind.nudge
+              ? _nudge
+              : () => _love(m),
+        ),
+      );
+    }
+
+    final hit = _highlight == null
+        ? -1
+        : runs.indexWhere((r) => r.first.id == _highlight);
+    const padding = EdgeInsets.symmetric(horizontal: 14, vertical: 10);
+    if (hit < 0) {
+      return ListView.builder(
+        reverse: true,
+        padding: padding,
+        itemCount: runs.length,
+        itemBuilder: (_, i) => bubble(runs.length - 1 - i),
+      );
+    }
+    // Anchor the match without estimating heights for stickers or long text.
+    const center = ValueKey('match');
+    return Padding(
+      padding: padding,
+      child: CustomScrollView(
+        key: ValueKey(_highlight),
+        center: center,
+        anchor: .25,
+        slivers: [
+          SliverList.builder(
+            itemCount: hit,
+            itemBuilder: (_, i) => bubble(hit - i - 1),
+          ),
+          SliverToBoxAdapter(
+            key: center,
+            child: ColoredBox(
+              color: skin.accent.withValues(alpha: .16),
+              child: bubble(hit),
+            ),
+          ),
+          SliverList.builder(
+            itemCount: runs.length - hit - 1,
+            itemBuilder: (_, i) => bubble(hit + i + 1),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageSearch extends StatefulWidget {
+  final Chat chat;
+  const _MessageSearch(this.chat);
+
+  @override
+  State<_MessageSearch> createState() => _MessageSearchState();
+}
+
+class _MessageSearchState extends State<_MessageSearch> {
+  String query = '';
+
+  String content(Message m) => switch (m.kind) {
+    MsgKind.text => m.body,
+    MsgKind.words => wordsOf(m.body)?.$2 ?? '',
+    _ => '',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    StoreScope.of(context);
+    final chat = widget.chat;
+    final matches = query.isEmpty
+        ? <Message>[]
+        : chat.messages.reversed
+              .where((m) => content(m).toLowerCase().contains(query))
+              .toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(
+            hintText: 'Search messages',
+            border: InputBorder.none,
+          ),
+          onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+        ),
+      ),
+      body: SafeArea(
+        child: matches.isEmpty
+            ? Center(
+                child: Text(
+                  query.isEmpty
+                      ? 'Search this conversation'
+                      : 'No matching messages',
+                ),
+              )
+            : ListView.builder(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                itemCount: matches.length,
+                itemBuilder: (context, i) {
+                  final m = matches[i];
+                  final date = MaterialLocalizations.of(context)
+                      .formatShortDate(m.at);
+                  final text = content(m);
+                  final offset = text.toLowerCase().indexOf(query);
+                  final start = max(0, offset - 30);
+                  final preview = start == 0
+                      ? text
+                      : '…${text.substring(start)}';
+                  return ListTile(
+                    title: Text(
+                      m.mine ? 'You' : chat.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      preview.replaceAll(RegExp(r'\s+'), ' '),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Text(
+                      '$date · ${clock(m.at)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    onTap: () => Navigator.pop(context, m.id),
+                  );
+                },
+              ),
       ),
     );
   }
@@ -688,7 +834,7 @@ class _NoMessages extends StatelessWidget {
   );
 }
 
-/// A heart or a hand, and how many came in a row.
+/// A heart and the number of nudges it represents.
 class NudgeMark extends StatelessWidget {
   final Message m;
   final int count;
@@ -697,19 +843,12 @@ class NudgeMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final color = m.isHand
-        ? (skin.isLight ? const Color(0xFF008DE5) : const Color(0xFF39B9FF))
-        : m.mine
-        ? skin.strong
-        : const Color(0xFFFF5C8A);
+    final color = m.mine ? skin.strong : const Color(0xFFFF5C8A);
     // More nudges, a bigger one, up to a point.
     final size = 62 + 6.0 * min(4, log(count) / ln10 * 2);
-    final mark = m.isHand
-        ? CuteIcon(Cute.nudge, size: size, filled: true, color: color)
-        : HeartMark(size: size, color: color, face: Colors.white);
+    final mark = HeartMark(size: size, color: color, face: Colors.white);
     return Semantics(
-      label:
-          '${m.isHand ? 'Hand' : 'Heart'} nudge${count > 1 ? ', $count' : ''}',
+      label: 'Heart nudge${count > 1 ? ', $count' : ''}',
       child: count == 1
           ? mark
           : TweenAnimationBuilder(
