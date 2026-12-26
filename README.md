@@ -7,6 +7,20 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 - Notifications come over the app's own connection. No Firebase.
 - Use Nudge main, or choose **Self-hosted** at login and enter your own server.
 
+## Get the app
+
+**[Download Nudge for Android](https://nudge.fastapps.workers.dev)** (Android 8 or newer)
+
+1. Open the link on your phone and tap **Get Nudge for Android**.
+2. Open the downloaded file. Android asks you to allow installs from your browser, because Nudge is not in the Play Store.
+3. Tap **Install**, open Nudge, type your name and tap **Continue**. Leave the server on **Nudge main**.
+
+**Add a friend:** tap **Share my link** and send it to them. They install Nudge, tap the same link again, then choose **Open in Nudge** and **Add friend**.
+
+**Update:** Profile, then **Check for updates**.
+
+There is no backup. Logging out, uninstalling or losing the phone means starting again with a new ID.
+
 ## Run your own server
 
 **Cloudflare**, no machine needed:
