@@ -12,11 +12,14 @@ import '../core/updates.dart';
 class CatalogPack {
   final String id, name, hash;
   final int size, count;
+  final bool classic, hidden;
   final Uint8List cover;
   final List<String> tags;
 
   CatalogPack._(Map<String, dynamic> j)
-    : id = j['id'],
+    : classic = j['classic'] == true,
+      hidden = j['hidden'] == true,
+      id = j['id'],
       name = j['name'],
       hash = j['hash'],
       size = j['size'],
@@ -47,6 +50,10 @@ class StickerCatalog {
 
   Future<List<CatalogPack>> load() async {
     final data = await _get('catalog.json', 2000000);
+    return parse(data);
+  }
+
+  List<CatalogPack> parse(Uint8List data) {
     final envelope = jsonDecode(utf8.decode(data));
     final manifest = envelope['manifest'] as String;
     if (!releases.account.verify(
@@ -130,4 +137,96 @@ List<Uint8List> _unpack((CatalogPack, Uint8List) input) {
     result.add(bytes);
   }
   return result;
+}
+
+/// Public artwork from older messages has stable wire IDs. Fetch the same
+/// defaults for everyone, independently of which chats and profiles are open.
+class ClassicCache {
+  final Directory dir;
+  final StickerCatalog api;
+  final VoidCallback changed;
+  final images = <String, Uint8List>{};
+  final _ready = <String, String>{};
+  List<CatalogPack> entries = [];
+  Future<void>? _sync;
+  bool failed = false, closed = false;
+  ClassicCache(this.dir, this.api, this.changed);
+
+  Future<void> refresh() =>
+      _sync ??= _refresh().whenComplete(() => _sync = null);
+
+  Future<void> _save(File file, Uint8List bytes) async {
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsBytes(bytes, flush: true);
+    await temp.rename(file.path);
+  }
+
+  Future<void> _refresh() async {
+    failed = false;
+    try {
+      await dir.create(recursive: true);
+      final index = File('${dir.path}/catalog.json');
+      if (entries.isEmpty && await index.exists()) {
+        try {
+          entries = api.parse(await index.readAsBytes());
+          await _fill(false);
+        } catch (_) {
+          /* A corrupt local index can be refreshed. */
+        }
+      }
+      if (closed) return;
+      final bytes = await api._get('catalog.json', 2000000);
+      final fresh = api.parse(bytes);
+      if (closed) return;
+      if (entries.isEmpty) await _save(index, bytes);
+      if (closed) return;
+      entries = fresh;
+      changed();
+      await _fill(true);
+      if (!closed && !failed) await _save(index, bytes);
+    } catch (_) {
+      failed = true;
+    }
+    if (!closed) changed();
+  }
+
+  Future<void> _fill(bool network) async {
+    final queue = entries
+        .where((p) => p.classic && _ready[p.id] != p.hash)
+        .toList()
+        .iterator;
+    Future<void> worker() async {
+      while (!closed && queue.moveNext()) {
+        final pack = queue.current;
+        try {
+          final file = File('${dir.path}/${pack.hash}.zip');
+          List<Uint8List>? decoded;
+          if (await file.exists()) {
+            try {
+              decoded = await compute(_unpack, (
+                pack,
+                await file.readAsBytes(),
+              ));
+            } catch (_) {}
+          }
+          if (decoded == null) {
+            if (!network) continue;
+            final data = await api._get('${pack.hash}.zip', pack.size);
+            decoded = await compute(_unpack, (pack, data));
+            await _save(file, data);
+          }
+          if (closed) return;
+          for (final (i, bytes) in decoded!.indexed) {
+            images['${pack.id}_$i'] = bytes;
+          }
+          _ready[pack.id] = pack.hash;
+          changed();
+        } catch (_) {
+          if (network) failed = true;
+        }
+      }
+    }
+
+    await Future.wait([worker(), worker(), worker()]);
+  }
 }

@@ -58,6 +58,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// Asks for what nudges need, then stays connected behind the closed app.
   Future<void> _setUpAlerts() async {
     final store = StoreScope.read(context), alerts = store.alerts;
+    if (store.classics == null) store.syncPacks();
     if (alerts == null) return;
     _alerts = alerts..tapped.addListener(_openTapped);
     _openTapped();
@@ -92,6 +93,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final store = StoreScope.read(context);
     if (state == AppLifecycleState.resumed) {
       store.cameBack();
+      if (store.classics?.failed == true) store.syncPacks();
       store.updates?.cameBack();
     }
     if (state == AppLifecycleState.paused) store.wentAway();

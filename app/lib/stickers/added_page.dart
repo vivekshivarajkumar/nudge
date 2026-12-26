@@ -10,8 +10,9 @@ import 'added.dart';
 /// The tab with everybody's own stickers.
 class AddedPage extends StatelessWidget {
   final ValueChanged<String> onPick;
-  final String? firstId;
-  const AddedPage({super.key, this.firstId, required this.onPick});
+  final AddedPack? pack;
+  final Widget? action;
+  const AddedPage({super.key, this.pack, this.action, required this.onPick});
 
   Future<void> _remove(
     BuildContext context,
@@ -37,7 +38,10 @@ class AddedPage extends StatelessWidget {
       fontSize: 14,
       fontWeight: FontWeight.w600,
     );
-    if (store.myStickers.isEmpty) {
+    final packs = pack == null
+        ? store.myStickers.where((p) => p.loose).toList()
+        : [pack!];
+    if (packs.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -63,15 +67,9 @@ class AddedPage extends StatelessWidget {
         ),
       );
     }
-    final packs = [...store.myStickers];
-    final first = firstId == null ? null : store.installedPack(firstId!);
-    if (first != null) {
-      packs.remove(first);
-      packs.insert(0, first);
-    }
     return CustomScrollView(
       slivers: [
-        for (final (i, pack) in packs.indexed) ...[
+        for (final pack in packs) ...[
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 2, 4, 0),
@@ -85,7 +83,8 @@ class AddedPage extends StatelessWidget {
                       style: quiet,
                     ),
                   ),
-                  if (i == 0)
+                  if (action != null) action!,
+                  if (pack.loose)
                     TextButton.icon(
                       onPressed: () => pickStickers(context),
                       icon: CuteIcon(Cute.add, size: 18, color: skin.accent),

@@ -1,3 +1,4 @@
+import '../core/store.dart';
 import 'added.dart';
 import 'added_page.dart';
 import '../links/browser_page.dart';
@@ -33,7 +34,57 @@ class StickerTray extends StatefulWidget {
 class _StickerTrayState extends State<StickerTray> {
   final _pages = PageController(initialPage: 2);
   final _strip = ScrollController();
-  String? _firstId;
+  String? _selectedKey;
+  List<_Pack> _tabs = [];
+  bool _dragging = false;
+  void _selectKey(String id) {
+    final index = _tabs.indexWhere((p) => p.id == id);
+    if (index < 0 || !_pages.hasClients) return;
+    _pages.jumpToPage(index + 2);
+    _selected(index + 2);
+  }
+
+  void _save(
+    Store store,
+    List<_Pack> list,
+    Set<String> stars,
+    String selected,
+  ) {
+    _selectedKey = selected;
+    store.arrangePacks([for (final p in list) p.id], stars);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _selectKey(selected);
+    });
+  }
+
+  void _star(Store store, _Pack tab) {
+    final stars = {...store.favorites};
+    final list = [..._tabs]..remove(tab);
+    if (stars.remove(tab.id)) {
+      list.insert(list.where((p) => stars.contains(p.id)).length, tab);
+    } else {
+      stars.add(tab.id);
+      list.insert(0, tab);
+    }
+    _save(store, list, stars, tab.id);
+  }
+
+  void _move(Store store, int from, int to) {
+    if (from == to) return;
+    final list = [..._tabs];
+    final moved = list.removeAt(from);
+    final stars = {...store.favorites};
+    final boundary = list.where((p) => stars.contains(p.id)).length;
+    if (to < boundary) {
+      stars.add(moved.id);
+    }
+    if (to > boundary) {
+      stars.remove(moved.id);
+    }
+    list.insert(to, moved);
+    _save(store, list, stars, moved.id);
+  }
+
   var _page = 2; // emojis, your own, then the packs
 
   @override
@@ -49,14 +100,19 @@ class _StickerTrayState extends State<StickerTray> {
     );
     if (!mounted || selected == null) return;
     if (selected is AddedPack) {
-      setState(() => _firstId = selected.catalogId);
-      _pages.jumpToPage(1);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _selectKey(selected.key);
+      });
     } else if (selected is StickerPack) {
-      _pages.jumpToPage(packs.indexOf(selected) + 2);
+      _selectKey(selected.stickers.first.id);
     }
   }
 
   void _selected(int page) {
+    if (!mounted) return;
+    _selectedKey = page >= 2 && page - 2 < _tabs.length
+        ? _tabs[page - 2].id
+        : null;
     setState(() => _page = page);
     if (!_strip.hasClients) return;
     final pos = _strip.position;
@@ -97,6 +153,33 @@ class _StickerTrayState extends State<StickerTray> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final store = StoreScope.of(context);
+    final tabs = [
+      for (final pack in store.myStickers)
+        if (!pack.loose && pack.stickers.isNotEmpty) _Pack.added(pack),
+      for (final pack in store.availablePacks) _Pack.classic(pack),
+    ];
+    final byId = {for (final p in tabs) p.id: p};
+    final ordered = [
+      for (final key in store.packOrder)
+        if (byId.containsKey(key)) byId.remove(key)!,
+      ...byId.values,
+    ];
+    final next = [
+      ...ordered.where((p) => store.favorites.contains(p.id)),
+      ...ordered.where((p) => !store.favorites.contains(p.id)),
+    ];
+    if (!_dragging) {
+      _tabs = next;
+      final id = _selectedKey;
+      if (id != null &&
+          _tabs.any((p) => p.id == id) &&
+          _tabs.indexWhere((p) => p.id == id) + 2 != _page) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _selectKey(id);
+        });
+      }
+    }
     return Material(
       color: skin.card,
       child: SafeArea(
@@ -108,55 +191,23 @@ class _StickerTrayState extends State<StickerTray> {
               Expanded(
                 child: PageView.builder(
                   controller: _pages,
-                  itemCount: packs.length + 2,
+                  itemCount: _tabs.isEmpty ? 3 : _tabs.length + 2,
                   onPageChanged: _selected,
                   itemBuilder: (_, page) => page == 0
                       ? EmojiPage(onPick: widget.onEmoji)
                       : page == 1
-                      ? AddedPage(
-                          key: ValueKey(_firstId),
-                          firstId: _firstId,
-                          onPick: widget.onAdded,
+                      ? AddedPage(onPick: widget.onAdded)
+                      : _tabs.isEmpty
+                      ? Center(
+                          child: store.classics?.failed == true
+                              ? TextButton.icon(
+                                  onPressed: store.syncPacks,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Retry sticker download'),
+                                )
+                              : const Text('Loading sticker packs…'),
                         )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-                              child: Text(
-                                packs[page - 2].name,
-                                style: TextStyle(
-                                  color: skin.muted,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: GridView.count(
-                                crossAxisCount: 4,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                children: [
-                                  for (final s in packs[page - 2].stickers)
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(16),
-                                      onTap: () => widget.onPick(s.id),
-                                      child: LayoutBuilder(
-                                        builder: (_, box) => Center(
-                                          child: StickerView(
-                                            s.id,
-                                            size: box.maxWidth * .86,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                      : _packPage(store, _tabs[page - 2]),
                 ),
               ),
               SizedBox(
@@ -164,38 +215,63 @@ class _StickerTrayState extends State<StickerTray> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: ListView(
-                        controller: _strip,
+                      child: ReorderableListView.builder(
+                        scrollController: _strip,
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        children: [
-                          _tab(
-                            0,
-                            'Emojis',
-                            const ExcludeSemantics(
-                              child: EmojiView.ours('😍', size: 38),
-                            ),
-                          ),
-                          _tab(
-                            1,
-                            'Your stickers',
-                            Icon(
-                              Icons.add_reaction_rounded,
-                              size: 29,
-                              color: skin.accent,
-                            ),
-                          ),
-                          for (final (i, p) in packs.indexed)
+                        buildDefaultDragHandles: false,
+                        header: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             _tab(
-                              i + 2,
-                              p.name,
-                              StickerView(
-                                p.stickers.first.id,
-                                size: 36,
-                                caption: false,
+                              0,
+                              'Emojis',
+                              const ExcludeSemantics(
+                                child: EmojiView.ours('😍', size: 38),
                               ),
                             ),
-                        ],
+                            _tab(
+                              1,
+                              'Your stickers',
+                              Icon(
+                                Icons.add_reaction_rounded,
+                                size: 29,
+                                color: skin.accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                        onReorderStart: (_) => _dragging = true,
+                        onReorderEnd: (_) => setState(() => _dragging = false),
+                        onReorderItem: (from, to) => _move(store, from, to),
+                        itemCount: _tabs.length,
+                        itemBuilder: (_, i) {
+                          final p = _tabs[i];
+                          return ReorderableDelayedDragStartListener(
+                            key: ValueKey(p.id),
+                            index: i,
+                            child: _tab(
+                              i + 2,
+                              p.name,
+                              Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  p.icon,
+                                  if (store.favorites.contains(p.id))
+                                    const Positioned(
+                                      right: 0,
+                                      bottom: 0,
+                                      child: Icon(
+                                        Icons.star_rounded,
+                                        size: 16,
+                                        color: Color(0xffffad23),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                     IconButton(
@@ -240,4 +316,88 @@ class _StickerTrayState extends State<StickerTray> {
       ),
     );
   }
+
+  Widget _packPage(Store store, _Pack tab) {
+    final star = store.favorites.contains(tab.id);
+    final added = tab.added;
+    final skin = context.skin;
+    final button = IconButton(
+      tooltip: star ? 'Remove from favorites' : 'Add to favorites',
+      icon: Icon(
+        star ? Icons.star_rounded : Icons.star_outline_rounded,
+        color: star ? const Color(0xffffad23) : skin.muted,
+      ),
+      onPressed: () => _star(store, tab),
+    );
+    if (added != null) {
+      return AddedPage(
+        key: ValueKey("page-${tab.id}"),
+        pack: added,
+        action: button,
+        onPick: widget.onAdded,
+      );
+    }
+    return Column(
+      key: ValueKey("page-${tab.id}"),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 16, right: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tab.name,
+                  style: TextStyle(
+                    color: skin.muted,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              button,
+            ],
+          ),
+        ),
+        Expanded(
+          child: GridView.count(
+            crossAxisCount: (MediaQuery.sizeOf(context).width / 108)
+                .ceil()
+                .clamp(4, 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            children: [
+              for (final s in tab.classic!.stickers)
+                InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => widget.onPick(s.id),
+                  child: LayoutBuilder(
+                    builder: (_, box) => Center(
+                      child: StickerView(s.id, size: box.maxWidth * .86),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Pack {
+  final String id, name;
+  final AddedPack? added;
+  final StickerPack? classic;
+  _Pack.added(AddedPack p)
+    : added = p,
+      classic = null,
+      id = p.key,
+      name = p.name;
+  _Pack.classic(StickerPack p)
+    : classic = p,
+      added = null,
+      id = p.stickers.first.id,
+      name = p.name;
+  Widget get icon => added != null
+      ? AddedSticker(added!.stickers.first, size: 36)
+      : StickerView(id, size: 36, caption: false);
 }

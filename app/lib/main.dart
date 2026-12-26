@@ -40,7 +40,10 @@ Future<void> _begin() async {
   // Nobody is contacted before you have chosen a server.
   final saved = prefs.getString('server');
   final server = saved == null ? ChatServer.main : ChatServer.parse(saved);
-  if (store.onboarded && server != null) store.connect(server);
+  if (store.onboarded && server != null) {
+    store.connect(server);
+    store.syncPacks();
+  }
   runApp(ChatApp(store, key: UniqueKey()));
 }
 

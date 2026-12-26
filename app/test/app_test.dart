@@ -1,3 +1,7 @@
+import 'package:nudge/stickers/sticker_tray.dart';
+import 'package:nudge/stickers/added.dart';
+
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -483,6 +487,60 @@ void main() {
     }
   });
 
+  testWidgets('separate local tabs, drag order and starred packs persist', (
+    t,
+  ) async {
+    final store = await makeStore();
+    store.myStickers = [
+      AddedPack('Travel', ['${"a" * 32}|1'], localId: 'one'),
+      AddedPack('Travel', ['${"b" * 32}|1'], localId: 'two'),
+      AddedPack('Yours', ['${"c" * 32}|1']),
+    ];
+    await t.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: buildTheme(store.skin),
+          home: Scaffold(
+            body: StickerTray(
+              onPick: (_) {},
+              onAdded: (_) {},
+              onEmoji: (_) {},
+              onLink: (_) {},
+              onErase: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final first = find.byKey(const ValueKey('local:one'));
+    final second = find.byKey(const ValueKey('local:two'));
+    expect(t.getCenter(first).dx, lessThan(t.getCenter(second).dx));
+    final drag = await t.startGesture(t.getCenter(first));
+    await t.pump(const Duration(milliseconds: 600));
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(10, 0));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await t.pump(const Duration(milliseconds: 350));
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(store.packOrder.first, 'local:two');
+    await t.tap(find.byKey(const ValueKey('yaar_0')));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Add to favorites'));
+    await t.pumpAndSettle();
+    expect(store.packOrder.first, 'yaar_0');
+    final restored = await makeStore(fresh: false);
+    expect(restored.favorites, contains('yaar_0'));
+    expect(restored.packOrder.take(3), ['yaar_0', 'local:two', 'local:one']);
+    expect(restored.myStickers.last.loose, isTrue);
+    restored.dispose();
+    await t.pumpWidget(const SizedBox());
+    store.dispose();
+  });
+
   testWidgets('find a pack by language and open it from the chat', (t) async {
     final store = await makeStore();
     final chat = store.visibleChats.first;
@@ -518,7 +576,9 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     for (final pack in packs) {
       for (final sticker in pack.stickers) {
-        final data = await rootBundle.load(sticker.assetPath);
+        final data = await File(
+          '../sticker-packs/${sticker.id.split('_').first}/${sticker.id}.webp',
+        ).readAsBytes();
         final codec = await ui.instantiateImageCodec(
           Uint8List.sublistView(data),
         );

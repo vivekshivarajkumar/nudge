@@ -24,7 +24,6 @@ class _StickerShopState extends State<StickerShop> {
   final _search = TextEditingController();
   String _query = '';
 
-  List<CatalogPack> _online = [];
   bool _loading = false, _failed = false;
   final _busy = <String>{};
 
@@ -35,14 +34,16 @@ class _StickerShopState extends State<StickerShop> {
   }
 
   Future<void> _refresh() async {
-    final updates = StoreScope.read(context).updates;
+    final store = StoreScope.read(context);
+    final updates = store.updates;
     if (updates == null || _loading) return;
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
-      _online = await StickerCatalog(updates).load();
+      await store.syncPacks();
+      _failed = store.classics?.failed ?? true;
     } catch (_) {
       _failed = true;
     } finally {
@@ -58,9 +59,9 @@ class _StickerShopState extends State<StickerShop> {
       if (widget.fromChat) {
         Navigator.pop(context, store.installedPack(pack.id));
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${pack.name} is in Your stickers')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('${pack.name} is in your tray')));
       }
     } catch (_) {
       if (mounted) {
@@ -189,7 +190,10 @@ class _StickerShopState extends State<StickerShop> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final store = StoreScope.of(context);
-    final remote = _online.where((p) => p.matches(_query)).toList();
+    final packs = store.availablePacks;
+    final remote = (store.classics?.entries ?? <CatalogPack>[])
+        .where((p) => !p.classic && !p.hidden && p.matches(_query))
+        .toList();
     final visible = _query.isEmpty ? packs : packs.where(_matches).toList();
     final shelves = {for (final p in visible) p.shelf};
     return Scaffold(
@@ -287,7 +291,9 @@ class _StickerShopState extends State<StickerShop> {
                   textAlign: TextAlign.center,
                 ),
               ),
-            if (_query.isEmpty)
+            if (_query.isEmpty &&
+                packs.isNotEmpty &&
+                packs.first.stickers.first.id == 'yaar_0')
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Material(

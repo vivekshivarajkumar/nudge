@@ -1,3 +1,5 @@
+import '../core/store.dart';
+
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -65,6 +67,11 @@ class _StickerViewState extends State<StickerView>
   Widget build(BuildContext context) {
     final s = stickerById(widget.id);
     if (s.illustrated) {
+      final bytes = context
+          .dependOnInheritedWidgetOfExactType<StoreScope>()
+          ?.notifier
+          ?.classics
+          ?.images[s.id];
       final size = widget.size;
       final name = widget.name;
       return Semantics(
@@ -82,13 +89,26 @@ class _StickerViewState extends State<StickerView>
                   borderRadius: BorderRadius.circular(
                     s.id.startsWith('ishq_') ? size * .15 : 0,
                   ),
-                  child: Image.asset(
-                    s.assetPath,
-                    fit: s.id.startsWith('ishq_')
-                        ? BoxFit.cover
-                        : BoxFit.contain,
-                    filterQuality: FilterQuality.medium,
-                  ),
+                  child: bytes == null
+                      ? Center(
+                          child: FittedBox(
+                            child: Text(
+                              s.caption,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: size * .22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Image.memory(
+                          bytes,
+                          fit: s.id.startsWith('ishq_')
+                              ? BoxFit.cover
+                              : BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                        ),
                 ),
               ),
               if (name != null)

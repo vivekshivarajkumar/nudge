@@ -43,7 +43,8 @@ void main() {
     late List<int> zip;
     late String index;
     void prepare(int i) {
-      final bytes = File('assets/stickers/bangaram_$i.webp').readAsBytesSync();
+      final bytes = File('../sticker-packs/bangaram/bangaram_$i.webp')
+          .readAsBytesSync();
       final archive = Archive()
         ..addFile(
           ArchiveFile.bytes('00.webp', bytes)
@@ -106,7 +107,7 @@ void main() {
     final ref = AddedRef.parse(restored.myStickers.single.stickers.single)!;
     expect(
       await store.files!.read(ref.file, ref.parts),
-      File('assets/stickers/bangaram_1.webp').readAsBytesSync(),
+      File('../sticker-packs/bangaram/bangaram_1.webp').readAsBytesSync(),
     );
   });
 }

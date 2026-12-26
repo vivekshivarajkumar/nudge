@@ -31,19 +31,33 @@ class AddedRef {
 class AddedPack {
   final String name;
   final List<String> stickers;
-  final String? catalogId, hash;
-  AddedPack(this.name, this.stickers, {this.catalogId, this.hash});
+  final String? catalogId, hash, localId;
+  bool get loose => catalogId == null && localId == null && name == 'Yours';
+  String get key => catalogId == null ? 'local:$localId' : 'server:$catalogId';
+  AddedPack(
+    this.name,
+    this.stickers, {
+    this.catalogId,
+    this.hash,
+    this.localId,
+  });
 
   Map<String, dynamic> toJson() => {
     'n': name,
     's': stickers,
     'catalog': ?catalogId,
+    'local': ?localId,
     'hash': ?hash,
   };
   factory AddedPack.fromJson(Map<String, dynamic> j) => AddedPack(
     j['n'],
     [...(j['s'] as List).cast<String>()],
     catalogId: j['catalog'],
+    localId:
+        j['local'] ??
+        (j['catalog'] == null && j['n'] != 'Yours'
+            ? (j['s'] as List).firstOrNull
+            : null),
     hash: j['hash'],
   );
 }
@@ -106,7 +120,7 @@ Future<void> addStickers(
     context,
     n == 0
         ? 'No stickers were found in that'
-        : 'Added $n ${n == 1 ? 'sticker' : 'stickers'} to Yours',
+        : 'Added $n ${n == 1 ? 'sticker' : 'stickers'} to your tray',
   );
 }
 

@@ -1,6 +1,6 @@
 // npm run stickers [-- --publish]. The default only builds local artifacts.
 import { execFileSync } from 'node:child_process';
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,11 +20,13 @@ if (!publish) writeFileSync(join(out,'test.pub'),pub);
 function build(id) {
   if (!/^[a-z0-9-]{1,48}$/.test(id)) throw Error('Invalid pack folder: ' + id);
   const dir = join(root,id);
-  const { name, tags = [] } = JSON.parse(readFileSync(join(dir,'pack.json')));
+  const { name, tags = [], classic = false, hidden = false, order = 999 } = JSON.parse(readFileSync(join(dir,'pack.json')));
   const files = readdirSync(dir).filter(f => f.endsWith('.webp')).sort();
   if (typeof name !== 'string' || !name.trim() || name.length > 40 || !Array.isArray(tags)
       || tags.some(t => typeof t !== 'string') || files.length < 1 || files.length > 60)
     throw Error('Invalid metadata or sticker count: ' + id);
+  if (classic && (files.length !== 9 || files.some((file,i)=>file !== id+'_'+i+'.webp')))
+    throw Error('Keep the original nine sticker IDs in '+id);
   const work = mkdtempSync(join(tmpdir(),'nudge-pack-'));
   try {
     const names = ['title.txt'];
@@ -49,11 +51,11 @@ function build(id) {
     writeFileSync(join(out,hash+'.zip'),zip);
     const cover = execFileSync('cwebp',['-quiet','-resize','128','0','-q','78',join(work,'00.webp'),'-o','-']);
     console.log(id, files.length, 'stickers', hash+'.zip');
-    return { id,name,tags,count:files.length,hash,size:zip.length,cover:cover.toString('base64') };
+    return { id,name,tags,classic,hidden,order,count:files.length,hash,size:zip.length,cover:cover.toString('base64') };
   } finally { rmSync(work,{recursive:true,force:true}); }
 }
 
-const packs = readdirSync(root,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().map(build);
+const packs = readdirSync(root,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().map(build).sort((a,b)=>a.order-b.order);
 if (!packs.length) throw Error('No packs');
 const manifest = JSON.stringify({version:1,packs});
 const sig = sign(null,Buffer.from('nudge-stickers-v1\n'+manifest),key).toString('base64');
@@ -65,6 +67,17 @@ if (publish) {
     execFileSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','--config=wrangler.main.jsonc',
       'r2','object','put','nudge-releases/stickers/'+file,'--file='+join(out,file),'--remote'],{stdio:'inherit'});
   }
-  for(const pack of packs) put(pack.hash+'.zip');
+  const known = new Set();
+  try {
+    const res = await fetch('https://nudge.fastapps.workers.dev/stickers/catalog.json',
+      {redirect:'error',signal:AbortSignal.timeout(10000)});
+    if (res.ok) {
+      const old = await res.json();
+      if (verify(null,Buffer.from('nudge-stickers-v1\n'+old.manifest),createPublicKey(key),Buffer.from(old.sig,'base64'))) {
+        for (const pack of JSON.parse(old.manifest).packs) known.add(pack.hash);
+      }
+    }
+  } catch { console.warn('Could not verify previous index. Uploading all packs.'); }
+  for(const pack of packs) if (!known.has(pack.hash)) put(pack.hash+'.zip');
   put('catalog.json');
 } else console.log('Preview only, signed with a temporary key:',out);

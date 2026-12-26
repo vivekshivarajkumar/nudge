@@ -1,3 +1,6 @@
+import 'dart:io' show Directory;
+
+import '../stickers/sticker_data.dart' show StickerPack, packs;
 import 'phone.dart';
 import '../text/cute_names.dart';
 import '../stickers/added.dart';
@@ -97,6 +100,8 @@ class Store extends ChangeNotifier {
       } else if (_chats.any((c) => c.hidden)) {
         scheduleMicrotask(_commit);
       }
+      packOrder = List<String>.from(j['packOrder'] ?? []);
+      favorites = Set<String>.from(j['favoritePacks'] ?? []);
       myStickers = [
         for (final p in j['mine'] ?? const []) AddedPack.fromJson(p),
       ];
@@ -176,6 +181,7 @@ class Store extends ChangeNotifier {
 
   /// Deletes this account and everything it has on this phone.
   Future<void> logOut() async {
+    classics?.closed = true;
     _over = true;
     wentAway();
     _hangUp();
@@ -462,10 +468,52 @@ class Store extends ChangeNotifier {
 
   /// Newest pack first.
   List<AddedPack> myStickers = [];
+  ClassicCache? classics;
+  Future<void> syncPacks() async {
+    if (updates == null || files == null || _over) return;
+    classics ??= ClassicCache(
+      Directory('${files!.dir.path}/classic-art'),
+      StickerCatalog(updates!),
+      () {
+        if (!_over) notifyListeners();
+      },
+    );
+    await classics!.refresh();
+  }
+
+  List<StickerPack> get availablePacks {
+    if (updates == null) return packs;
+    final cache = classics;
+    if (cache == null) return [];
+    final byId = {
+      for (final p in packs) p.stickers.first.id.split('_').first: p,
+    };
+    return [
+      for (final entry in cache.entries)
+        if (entry.classic &&
+            !entry.hidden &&
+            cache.images.containsKey('${entry.id}_0') &&
+            byId.containsKey(entry.id))
+          StickerPack(
+            entry.name,
+            byId[entry.id]!.shelf,
+            byId[entry.id]!.stickers,
+            tags: [...byId[entry.id]!.tags, ...entry.tags],
+          ),
+    ];
+  }
+
+  List<String> packOrder = [];
+  Set<String> favorites = {};
+  void arrangePacks(List<String> ids, Set<String> stars) {
+    packOrder = List.of(ids);
+    favorites = Set.of(stars);
+    _commit();
+  }
+
   static const _loose = 'Yours';
 
-  /// How many of [pictures] could be added. Without a [name] they join the
-  /// ones that were added one by one.
+  /// Only single, unnamed imports go into the loose sticker collection.
   Future<int> addStickers(String name, List<Uint8List> pictures) async {
     final into = files;
     if (into == null) return 0;
@@ -478,9 +526,14 @@ class Store extends ChangeNotifier {
     }
     if (made.isEmpty) return 0;
     final title = String.fromCharCodes(name.trim().runes.take(40));
-    title.isEmpty
-        ? _addLoose(made)
-        : myStickers.insert(0, AddedPack(title, made));
+    if (title.isEmpty && made.length == 1) {
+      _addLoose(made);
+    } else {
+      myStickers.insert(
+        0,
+        AddedPack(title.isEmpty ? 'My pack' : title, made, localId: newId()),
+      );
+    }
     await _commit();
     return made.length;
   }
@@ -539,9 +592,7 @@ class Store extends ChangeNotifier {
   }
 
   void _addLoose(List<String> made) {
-    final loose = myStickers
-        .where((p) => p.catalogId == null && p.name == _loose)
-        .firstOrNull;
+    final loose = myStickers.where((p) => p.loose).firstOrNull;
     if (loose != null) myStickers.remove(loose);
     myStickers.insert(0, AddedPack(_loose, [...made, ...?loose?.stickers]));
   }
@@ -560,7 +611,11 @@ class Store extends ChangeNotifier {
   void removeStickers(AddedPack pack, String? one) {
     final gone = one == null ? [...pack.stickers] : [one];
     pack.stickers.removeWhere(gone.contains);
-    if (pack.stickers.isEmpty) myStickers.remove(pack);
+    if (pack.stickers.isEmpty) {
+      myStickers.remove(pack);
+      favorites.remove(pack.key);
+      packOrder.remove(pack.key);
+    }
     for (final s in gone) {
       _forgetFile(Message(MsgKind.added, s, mine: true));
     }
@@ -1301,6 +1356,8 @@ class Store extends ChangeNotifier {
               hidden: true,
             ),
           'blocked': _blocked.toList(),
+          'packOrder': packOrder,
+          'favoritePacks': favorites.toList(),
           'mine': [for (final p in myStickers) p.toJson()],
         }),
       ),
@@ -1352,6 +1409,8 @@ class Store extends ChangeNotifier {
 
   @override
   void dispose() {
+    classics?.closed = true;
+    _over = true;
     _dusk?.cancel();
     for (final t in _typing.values) {
       t.cancel();

@@ -669,7 +669,17 @@ class _Composer extends StatelessWidget {
       child: ListenableBuilder(
         listenable: Listenable.merge([text, recorder]),
         builder: (_, _) {
-          final ideas = suggestStickers(text.text);
+          final store = StoreScope.of(context);
+          final suggestions = suggestStickers(text.text);
+          final ideas = store.updates == null
+              ? suggestions
+              : suggestions
+                    .where(
+                      (s) => store.availablePacks.any(
+                        (p) => p.stickers.contains(s),
+                      ),
+                    )
+                    .toList();
           final moods = suggestEmojis(text.text);
           final plain = withoutEmojis(text.text);
           final words = isOnlyEmoji(text.text)

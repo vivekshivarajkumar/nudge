@@ -23,7 +23,6 @@ typedef StickerArt = void Function(Canvas canvas, double t);
 class Sticker {
   final String id, caption;
   final bool illustrated;
-  String get assetPath => 'assets/stickers/$id.webp';
 
   const Sticker.asset(this.id, this.caption, this.words)
     : illustrated = true,

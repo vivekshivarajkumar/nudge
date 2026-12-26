@@ -101,14 +101,18 @@ cd app && flutter pub get && tool/build-olm-host.sh && flutter test
 
 ## Licence
 
-[MIT](LICENSE). The illustrated sticker packs use generated artwork bundled in the app. The [art prompts](app/tool/sticker-prompts.md) describe each pack. Legacy stickers, icons and sounds are drawn or generated in code.
+[MIT](LICENSE). The illustrated sticker packs use generated artwork distributed through the signed catalog. The [art prompts](app/tool/sticker-prompts.md) describe each pack. Legacy stickers, icons and sounds are drawn or generated in code.
 
 ## Publishing stickers independently
 
-Nudge 1.3.0 and later reads the signed catalog whenever the sticker shop opens or you tap Refresh. Search runs locally. Add saves a pack on the phone for offline use in Your stickers. Sending uses the existing encrypted custom sticker format, so the recipient can see it without downloading a pack. The service can see the requesting IP and pack hash when a pack is downloaded. No chat, search text or contact ID is sent to the catalog.
+Nudge 1.3.0 reads the signed catalog at startup after onboarding, when the sticker shop opens and when you tap Refresh. The original 17 packs download automatically and are cached for offline use. A first launch offline shows captions until artwork is available. Search runs locally. Add saves a pack on the phone for offline use in its own tray tab. Star a pack to move it to the front. Long-press its icon and drag to reorder. The plus tab keeps single stickers and supports imports. Sending uses the existing encrypted custom sticker format, so the recipient can see it without downloading a pack. The service can see the requesting IP and pack hash when a pack is downloaded. No chat, search text or contact ID is sent to the catalog.
 
 1. Add a directory under `sticker-packs/` with a permanent lowercase ID (letters, digits and hyphens, up to 48 characters). Include `pack.json` with e.g. `{"name":"Tea time","tags":["chai","break"]}` and 1–60 WebPs sorted by filename. The first image is the cover. Each image must be at most 1024 pixels per side and 500 KB. Keep the ZIP under 10 MB.
 2. From `server/`, run `npm ci` for initial setup. Use Node 22.13+, Info-ZIP and the WebP tools `webpinfo` and `cwebp`. Run `npm run stickers` for a local preview in `app/build/sticker-catalog/` signed with a temporary test key.
 3. From a current checkout containing **all** packs, run `npm run stickers -- --publish` in `server/` with Wrangler access to the release bucket and the release signing key at `signing-keys/nudge-updates.pem` (or set `NUDGE_RELEASE_KEY` to its path). Keep private keys outside version control. The publisher uploads immutable ZIPs first and the signed catalog last. No APK build or Worker redeploy is required for pack changes.
 
 Edit a pack in place to offer an update. Removing a folder from the next catalog unlists the pack while preserving installed copies and previously uploaded ZIPs. The publisher rejects an empty catalog.
+
+The 17 original packs have `"classic": true` because old messages refer to their stable IDs. Keep their folders and filenames intact. Set `"hidden": true` to retire one while keeping old messages readable. Set `order` to change the default order. For a new pack omit `classic` so any version from 1.3.0 onward can install it.
+
+After a preview build, run `flutter test tool/catalog_check_test.dart` in `app/` to verify the catalog, every original wire ID, offline cache and optional packs. After publishing, use `flutter test --dart-define=LIVE=true tool/catalog_check_test.dart` to check production against the same checkout.

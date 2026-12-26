@@ -12,6 +12,7 @@ import '../chats/theme_art.dart';
 import '../home.dart';
 import '../main.dart';
 import '../stickers/sticker_view.dart';
+import '../emoji/emoji_view.dart';
 import 'welcome_screen.dart';
 
 /// The colours of the first page, the same for everybody.
@@ -161,7 +162,28 @@ class _SplashScreenState extends State<SplashScreen>
                   ),
                   child: Transform.scale(
                     scale: spread,
-                    child: StickerView(id, size: size),
+                    child:
+                        context
+                                .dependOnInheritedWidgetOfExactType<
+                                  StoreScope
+                                >()
+                                ?.notifier
+                                ?.classics
+                                ?.images[id] ==
+                            null
+                        ? EmojiView.ours(
+                            const {
+                              'yaar_1': '😂',
+                              'tamil_0': '😍',
+                              'mochi_6': '🥰',
+                              'telugu_2': '😎',
+                              'tiny_2': '😋',
+                              'snacks_5': '😜',
+                              'ishq_1': '❤️',
+                            }[id]!,
+                            size: size,
+                          )
+                        : StickerView(id, size: size),
                   ),
                 ),
               Transform.translate(
