@@ -251,16 +251,3 @@ String? cuteName(String text, [String? nick]) {
   }
   return name[0].toUpperCase() + name.substring(1);
 }
-
-/// A few ideas for a nickname, following what is being typed.
-List<String> nameIdeas(String typed) {
-  final start = typed.trim().toLowerCase();
-  if (start.isEmpty) {
-    return const ['Kanna', 'Chellam', 'Sweetheart', 'Jaanu', 'Sunshine'];
-  }
-  return {
-    for (final l in cuteNames)
-      for (final (n, _) in [...l.her, ...l.him])
-        if (n.toLowerCase().startsWith(start) && n.toLowerCase() != start) n,
-  }.take(4).toList();
-}

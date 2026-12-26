@@ -5,6 +5,8 @@ import 'art/couple_art.dart';
 import 'art/everyday_art.dart';
 import 'art/lingo_art.dart';
 
+part 'illustrated_packs.dart';
+
 /// How a sticker moves while it plays.
 enum Motion { bounce, wiggle, pulse, shake, sway }
 
@@ -20,6 +22,18 @@ typedef StickerArt = void Function(Canvas canvas, double t);
 
 class Sticker {
   final String id, caption;
+  final bool illustrated;
+  String get assetPath => 'assets/stickers/$id.webp';
+
+  const Sticker.asset(this.id, this.caption, this.words)
+    : illustrated = true,
+      _art = null,
+      body = _pink,
+      eyes = Eyes.open,
+      mouth = Mouth.smile,
+      extra = Extra.none,
+      motion = Motion.bounce,
+      mate = null;
 
   /// Replaces the built-in blob character when set.
   final StickerArt? _art;
@@ -45,7 +59,8 @@ class Sticker {
     this.words, {
     this.motion = Motion.bounce,
     this.mate,
-  }) : _art = null;
+  }) : illustrated = false,
+       _art = null;
 
   /// A sticker with its own art. [body] tints its avatar and caption.
   const Sticker.drawn(
@@ -54,7 +69,8 @@ class Sticker {
     this.body,
     this.words,
     StickerArt art,
-  ) : _art = art,
+  ) : illustrated = false,
+      _art = art,
       eyes = Eyes.open,
       mouth = Mouth.smile,
       extra = Extra.none,
@@ -68,7 +84,15 @@ class StickerPack {
   /// Heading this pack sits under in the sticker shop.
   final String shelf;
   final List<Sticker> stickers;
-  const StickerPack(this.name, this.shelf, this.stickers);
+
+  /// Extra terms for browsing only. They never trigger typing suggestions.
+  final List<String> tags;
+  const StickerPack(
+    this.name,
+    this.shelf,
+    this.stickers, {
+    this.tags = const [],
+  });
 }
 
 const _pink = Color(0xFFFF7FA5);
@@ -203,8 +227,8 @@ const _retired = [
   ]),
 ];
 
-/// Original characters, drawn in code. Add a line here to add a sticker.
-const packs = [
+/// Historical IDs for saved conversations and older clients only.
+const _legacyPacks = [
   StickerPack('Everyday', 'Trending', [
     Sticker('hello', 'HELLO!', _gold, Eyes.open, Mouth.grin, Extra.arms, [
       'hi',
@@ -480,7 +504,7 @@ const packs = [
 ];
 
 final _byId = {
-  for (final p in [..._retired, ...packs])
+  for (final p in [..._retired, ..._legacyPacks, ...packs])
     for (final s in p.stickers) s.id: s,
 };
 
@@ -489,23 +513,79 @@ Sticker stickerById(String id) => _byId[id] ?? packs.first.stickers.first;
 
 /// Stickers that suit any sweet name in place of their own words.
 const nameStickers = [
+  'pals_1',
+  'ishq_4',
+  'mochi_4',
+  'tiny_0',
+  'ishq_1',
+  'pals_8',
+];
+const _oldNames = [
   'bb_hug', 'cp_rose', 'cp_kiss', 'bb_dance', 'cp_hug', 'crazy', //
 ];
 
 /// Splits `sticker|name`. Null when it is not one of [nameStickers].
 (String, String)? namedOf(String body) {
   final cut = body.indexOf('|');
-  if (cut < 0 || !nameStickers.contains(body.substring(0, cut))) return null;
+  if (cut < 0) return null;
+  final id = body.substring(0, cut);
+  if (!nameStickers.contains(id) && !_oldNames.contains(id)) return null;
   final name = body.substring(cut + 1).trim();
   return name.isEmpty || name.contains('\n') || name.characters.length > 40
       ? null
       : (body.substring(0, cut), name);
 }
 
+String _normalize(String text) => text
+    .toLowerCase()
+    .replaceAll(RegExp(r"[^\p{L}\p{M}\p{N}\p{So}']+", unicode: true), ' ')
+    .trim();
+
 List<Sticker> suggestStickers(String text) {
-  final words = text.toLowerCase().split(RegExp(r'[\s.,!?]+')).toSet();
-  return [
-    for (final p in packs)
-      ...p.stickers.where((s) => s.words.any(words.contains)),
-  ];
+  // A sticker replaces the draft, so avoid suggesting one for a long
+  // message or a feeling expressed in an earlier sentence.
+  if (text.length > 100 || text.contains('\n')) return const [];
+  final last = text
+      .trim()
+      .replaceFirst(RegExp(r'[.!?]+$'), '')
+      .split(RegExp(r'[.!?]'))
+      .last;
+  final query = _normalize(last.replaceAll('’', "'"));
+  if (query.isEmpty || query.split(' ').length > 8) return const [];
+  final negated = query
+      .split(' ')
+      .any(
+        const {
+          'not',
+          'never',
+          'dont',
+          "don't",
+          "can't",
+          'nahi',
+          'illa',
+          'illai',
+          'ledu',
+          'లేదు',
+          'இல்லை',
+          'नहीं',
+        }.contains,
+      );
+  final exact = <Sticker>[], phrases = <Sticker>[], single = <Sticker>[];
+  final padded = ' $query ';
+  for (final p in packs) {
+    for (final s in p.stickers) {
+      if (s.words.contains(query)) {
+        exact.add(s);
+      } else if (negated) {
+        continue;
+      } else if (s.words.any(
+        (w) => w.contains(' ') && padded.contains(' $w '),
+      )) {
+        phrases.add(s);
+      } else if (s.words.any((w) => query.endsWith(' $w'))) {
+        single.add(s);
+      }
+    }
+  }
+  return [...exact, ...phrases, ...single];
 }

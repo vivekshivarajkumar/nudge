@@ -239,6 +239,16 @@ class Store extends ChangeNotifier {
     );
   }
 
+  // Paint the switch before serializing and encrypting chat history.
+  void setDark(bool value) {
+    if (profile.dark == value) return;
+    profile.dark = value;
+    notifyListeners();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_over && profile.dark == value) _commit(notify: false);
+    });
+  }
+
   void saveProfile(void Function(Profile p) edit) {
     final auto = profile.autoNight;
     final face = profile.face;
@@ -1215,7 +1225,7 @@ class Store extends ChangeNotifier {
     _commit();
   }
 
-  Future<void> _commit() async {
+  Future<void> _commit({bool notify = true}) async {
     if (_over) return;
     final saving = _prefs.setString(
       'state2',
@@ -1239,7 +1249,7 @@ class Store extends ChangeNotifier {
         }),
       ),
     );
-    notifyListeners();
+    if (notify) notifyListeners();
     if (!await saving) throw StateError('chats could not be saved');
     if (_prefs.containsKey('state')) await _prefs.remove('state');
   }
@@ -1254,32 +1264,32 @@ class Store extends ChangeNotifier {
       Chat(
         'demo-meera',
         'Shalini',
-        'ta_hello',
+        'tamil_0',
         unread: 2,
         pinned: true,
         messages: [
           t('Reached home?', 34),
           t('Just now. The rain was mad', 31, mine: true),
-          s('cp_hug', 30, mine: true),
+          s('ishq_1', 30, mine: true),
           t('Filter coffee tomorrow?', 6),
-          s('bb_kiss', 5),
+          s('pals_0', 5),
         ],
       ),
       Chat(
         'demo-arjun',
         'Lini',
-        'hello',
+        'mochi_8',
         messages: [
           t('Match at 7, turf is booked', 95),
-          s('bb_dance', 92, mine: true),
+          s('tiny_2', 92, mine: true),
         ],
       ),
       Chat(
         'demo-divya',
         'Shals',
-        'hi_ok',
+        'pals_1',
         unread: 1,
-        messages: [t('That photo of yours', 190), s('bb_throw', 188)],
+        messages: [t('That photo of yours', 190), s('mochi_1', 188)],
       ),
     ];
   }

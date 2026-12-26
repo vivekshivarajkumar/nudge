@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/theme.dart';
+import 'giphy.dart';
 import '../main.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
@@ -35,7 +36,8 @@ Future<void> openOutside(BuildContext context, Uri uri) async {
 /// top is always the real one.
 class BrowserPage extends StatefulWidget {
   final Uri uri;
-  const BrowserPage(this.uri, {super.key});
+  final bool pickGif;
+  const BrowserPage(this.uri, {super.key, this.pickGif = false});
   @override
   State<BrowserPage> createState() => _BrowserPageState();
 }
@@ -95,6 +97,7 @@ class _BrowserPageState extends State<BrowserPage> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final gif = widget.pickGif && !_failed ? gifLink(_at) : null;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (did, _) {
@@ -104,6 +107,25 @@ class _BrowserPageState extends State<BrowserPage> {
         value: SystemUiOverlayStyle.light.clear,
         child: Scaffold(
           backgroundColor: skin.page,
+          bottomNavigationBar: !widget.pickGif
+              ? null
+              : SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.send_rounded),
+                      label: Text(
+                        gif == null
+                            ? 'Open a GIF to share its link'
+                            : 'Send GIF link',
+                      ),
+                      onPressed: gif == null
+                          ? null
+                          : () => Navigator.pop(context, gif),
+                    ),
+                  ),
+                ),
           body: Column(
             children: [
               DecoratedBox(

@@ -4,7 +4,7 @@
 | --- | --- |
 | `lib/core` | keys, encryption, connection, saved chats, updates |
 | `lib/chats` | chat list, chats, themes, hidden chats |
-| `lib/stickers`, `lib/emoji` | artwork, drawn in code |
+| `lib/stickers`, `lib/emoji` | illustrated sticker catalog, emoji artwork and legacy sticker rendering |
 | `lib/splash`, `lib/profile` | first start, login, Profile |
 | `tool` | release build, sounds, and pictures of the screens |
 

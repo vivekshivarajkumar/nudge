@@ -1,4 +1,5 @@
 import 'added_page.dart';
+import 'gif_picker.dart';
 import '../emoji/emoji_view.dart';
 
 import 'package:flutter/material.dart';
@@ -14,12 +15,13 @@ import 'sticker_view.dart';
 /// Emojis, then sticker packs four across, with a strip along the bottom.
 /// Opens on the stickers.
 class StickerTray extends StatefulWidget {
-  final ValueChanged<String> onPick, onAdded, onEmoji;
+  final ValueChanged<String> onPick, onAdded, onEmoji, onLink;
   final VoidCallback onErase;
   const StickerTray({
     super.key,
     required this.onPick,
     required this.onAdded,
+    required this.onLink,
     required this.onEmoji,
     required this.onErase,
   });
@@ -29,12 +31,36 @@ class StickerTray extends StatefulWidget {
 
 class _StickerTrayState extends State<StickerTray> {
   final _pages = PageController(initialPage: 2);
+  final _strip = ScrollController();
   var _page = 2; // emojis, your own, then the packs
 
   @override
   void dispose() {
+    _strip.dispose();
     _pages.dispose();
     super.dispose();
+  }
+
+  Future<void> _browse() async {
+    final selected = await Navigator.of(context).push<StickerPack>(
+      MaterialPageRoute(builder: (_) => const StickerShop(fromChat: true)),
+    );
+    if (!mounted || selected == null) return;
+    _pages.jumpToPage(packs.indexOf(selected) + 2);
+  }
+
+  void _selected(int page) {
+    setState(() => _page = page);
+    if (!_strip.hasClients) return;
+    final pos = _strip.position;
+    final target = (8 + 52 * page + 26 - pos.viewportDimension / 2)
+        .clamp(0.0, pos.maxScrollExtent)
+        .toDouble();
+    _strip.animateTo(
+      target,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
   }
 
   Widget _tab(int page, String label, Widget child) => Semantics(
@@ -76,7 +102,7 @@ class _StickerTrayState extends State<StickerTray> {
                 child: PageView.builder(
                   controller: _pages,
                   itemCount: packs.length + 2,
-                  onPageChanged: (i) => setState(() => _page = i),
+                  onPageChanged: _selected,
                   itemBuilder: (_, page) => page == 0
                       ? EmojiPage(onPick: widget.onEmoji)
                       : page == 1
@@ -128,6 +154,7 @@ class _StickerTrayState extends State<StickerTray> {
                   children: [
                     Expanded(
                       child: ListView(
+                        controller: _strip,
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         children: [
@@ -160,6 +187,28 @@ class _StickerTrayState extends State<StickerTray> {
                         ],
                       ),
                     ),
+                    IconButton(
+                      tooltip: 'GIFs',
+                      icon: Icon(
+                        Icons.gif_box_outlined,
+                        size: 32,
+                        color: skin.accent,
+                      ),
+                      onPressed: () async {
+                        final pick = await Navigator.of(context)
+                            .push<GifSelection>(
+                              MaterialPageRoute(
+                                builder: (_) => const GifPicker(),
+                              ),
+                            );
+                        if (!mounted || pick == null) return;
+                        if (pick.link != null) {
+                          widget.onLink(pick.link!);
+                        } else {
+                          widget.onAdded(pick.body!);
+                        }
+                      },
+                    ),
                     if (_page == 0)
                       IconButton(
                         tooltip: 'Erase',
@@ -169,11 +218,7 @@ class _StickerTrayState extends State<StickerTray> {
                     else
                       IconButton(
                         tooltip: 'Sticker shop',
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const StickerShop(),
-                          ),
-                        ),
+                        onPressed: _browse,
                         icon: CuteIcon(Cute.shop, color: skin.ink),
                       ),
                     const SizedBox(width: 6),

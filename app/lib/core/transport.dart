@@ -176,12 +176,12 @@ class DemoReplies {
   final _timers = <Timer>{};
   var _turn = 0;
   static const _replies = [
-    'bb_hug',
-    'cp_kiss',
-    'bb_dance',
-    'cp_rose',
-    'bb_throw',
-    'cp_hug',
+    'pals_1',
+    'ishq_0',
+    'tiny_2',
+    'ishq_4',
+    'mochi_1',
+    'ishq_1',
   ];
 
   void send(String chatId, Message message) {

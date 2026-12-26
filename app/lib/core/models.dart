@@ -108,9 +108,9 @@ const sampleNames = {
 };
 
 const _sampleFaces = {
-  'demo-meera': 'ta_hello',
-  'demo-arjun': 'hello',
-  'demo-divya': 'hi_ok',
+  'demo-meera': 'tamil_0',
+  'demo-arjun': 'mochi_8',
+  'demo-divya': 'pals_1',
 };
 
 /// What a nickname line says.

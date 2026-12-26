@@ -1,12 +1,9 @@
-import '../emoji/emoji_view.dart';
-
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../core/updates.dart';
-import 'cute_icons.dart';
 
-/// Says that a new version is there, above the tabs and never over a chat.
+/// An inline offer above the tabs. Downloads continue if it is dismissed.
 class UpdateBar extends StatelessWidget {
   final Updates updates;
   const UpdateBar(this.updates, {super.key});
@@ -15,148 +12,112 @@ class UpdateBar extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: updates,
     builder: (context, _) {
-      final u = updates.offer, part = updates.part;
-      return AnimatedSize(
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.bottomCenter,
-        child: u == null || updates.hidden
-            ? const SizedBox(width: double.infinity)
-            : _bar(context, u, part),
-      );
-    },
-  );
-
-  Widget _bar(BuildContext context, Update u, double? part) {
-    final skin = context.skin, ready = updates.ready != null;
-    final (title, line) = part != null
-        ? ('Downloading ${(part * 100).floor()}%', 'You can keep chatting.')
-        : ready
-        ? (
-            'Nudge ${u.version} is ready',
-            'Installing takes a few seconds. Your chats stay.',
-          )
-        : ('Nudge ${u.version} is here', u.notes);
-    return Padding(
-      key: const ValueKey('update'),
-      padding: const EdgeInsets.fromLTRB(12, 6, 16, 10),
-      child: TweenAnimationBuilder(
-        tween: Tween(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 800),
-        curve: const ElasticOutCurve(.7),
-        builder: (_, t, child) => Transform.scale(
-          scale: t.clamp(0, 2),
-          alignment: Alignment.bottomLeft,
-          child: child,
+      final offer = updates.offer;
+      if (offer == null || updates.hidden) return const SizedBox.shrink();
+      final skin = context.skin;
+      final part = updates.part;
+      final ready = updates.ready != null;
+      final error = updates.problem;
+      final title = part != null
+          ? 'Downloading ${(100 * part).floor()}%'
+          : ready
+          ? 'Nudge ${offer.version} is ready'
+          : 'Nudge ${offer.version} is here';
+      final note = error ?? (ready ? '' : offer.notes.trim());
+      final action = FilledButton(
+        onPressed: ready ? updates.install : updates.download,
+        style: FilledButton.styleFrom(
+          backgroundColor: skin.strong,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            SizedBox.square(
-              dimension: 74,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (part != null)
-                    SizedBox.square(
-                      dimension: 72,
-                      child: CircularProgressIndicator(
-                        value: part,
-                        strokeWidth: 5,
-                        strokeCap: StrokeCap.round,
-                        color: skin.strong,
-                        backgroundColor: skin.ink.withValues(alpha: .1),
-                      ),
-                    ),
-                  EmojiView.ours(
-                    updates.problem != null
-                        ? '🥺'
-                        : part != null
-                        ? '😋'
-                        : ready
-                        ? '🥳'
-                        : '😊',
-                    size: part == null ? 72 : 54,
-                    play: true,
-                  ),
-                ],
-              ),
-            ),
-            CustomPaint(size: const Size(9, 34), painter: _Tail(skin.card)),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
-                decoration: BoxDecoration(
-                  color: skin.card,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Row(
+        child: Text(
+          ready
+              ? 'Install'
+              : error == null
+              ? 'Update'
+              : 'Retry',
+        ),
+      );
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+        padding: const EdgeInsets.fromLTRB(16, 8, 2, 8),
+        decoration: BoxDecoration(
+          color: skin.card,
+          border: Border.all(color: skin.ink.withValues(alpha: .09)),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final stack =
+                box.maxWidth < 285 ||
+                MediaQuery.textScalerOf(context).scale(15) > 18;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
                             title,
                             style: TextStyle(
                               color: skin.ink,
-                              fontSize: 16,
                               fontWeight: FontWeight.w700,
+                              fontSize: 15,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            updates.problem ?? line,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: skin.muted, fontSize: 13.5),
-                          ),
+                          if (part != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: LinearProgressIndicator(
+                                value: part,
+                                color: skin.accent,
+                                backgroundColor: skin.ink.withValues(alpha: .1),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            )
+                          else if (note.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                note,
+                                maxLines: error == null ? 2 : 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: skin.muted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
-                    if (part == null) ...[
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: ready ? updates.install : updates.download,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: skin.strong,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                        ),
-                        child: Text(ready ? 'Install' : 'Update'),
-                      ),
-                      IconButton(
-                        tooltip: 'Not now',
-                        onPressed: updates.hide,
-                        icon: CuteIcon(Cute.close, size: 18, color: skin.muted),
-                      ),
+                    if (!stack && part == null) ...[
+                      const SizedBox(width: 10),
+                      action,
                     ],
+                    IconButton(
+                      tooltip: 'Not now',
+                      onPressed: updates.hide,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                        color: skin.muted,
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ],
+                if (stack && part == null) action,
+              ],
+            );
+          },
         ),
-      ),
-    );
-  }
-}
-
-/// Joins the speech bubble to the one who is speaking.
-class _Tail extends CustomPainter {
-  final Color color;
-  _Tail(this.color);
-
-  @override
-  void paint(Canvas c, Size size) => c.drawPath(
-    Path()
-      ..moveTo(size.width + 1, 0)
-      ..quadraticBezierTo(size.width * .6, 10, 0, 13)
-      ..quadraticBezierTo(size.width * .7, 18, size.width + 1, 18)
-      ..close(),
-    Paint()..color = color,
+      );
+    },
   );
-
-  @override
-  bool shouldRepaint(_Tail old) => old.color != color;
 }

@@ -34,7 +34,9 @@ class _StickerViewState extends State<StickerView>
   );
 
   void _sync() {
-    if (widget.play && !MediaQuery.disableAnimationsOf(context)) {
+    if (!stickerById(widget.id).illustrated &&
+        widget.play &&
+        !MediaQuery.disableAnimationsOf(context)) {
       if (!_c.isAnimating) _c.repeat();
     } else {
       _c.value = 0;
@@ -50,7 +52,7 @@ class _StickerViewState extends State<StickerView>
   @override
   void didUpdateWidget(StickerView old) {
     super.didUpdateWidget(old);
-    if (old.play != widget.play) _sync();
+    if (old.play != widget.play || old.id != widget.id) _sync();
   }
 
   @override
@@ -62,6 +64,69 @@ class _StickerViewState extends State<StickerView>
   @override
   Widget build(BuildContext context) {
     final s = stickerById(widget.id);
+    if (s.illustrated) {
+      final size = widget.size;
+      final name = widget.name;
+      return Semantics(
+        image: true,
+        label: '${name ?? s.caption} sticker',
+        excludeSemantics: true,
+        child: SizedBox.square(
+          dimension: size,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                bottom: name == null ? 0 : size * .18,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    s.id.startsWith('ishq_') ? size * .15 : 0,
+                  ),
+                  child: Image.asset(
+                    s.assetPath,
+                    fit: s.id.startsWith('ishq_')
+                        ? BoxFit.cover
+                        : BoxFit.contain,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                ),
+              ),
+              if (name != null)
+                Positioned(
+                  bottom: 0,
+                  child: Container(
+                    constraints: BoxConstraints(maxWidth: size),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: size * .08,
+                      vertical: size * .015,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Brand.berry,
+                      borderRadius: BorderRadius.circular(size * .15),
+                      border: Border.all(
+                        color: Colors.white,
+                        width: size * .016,
+                      ),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: size * .15,
+                          fontWeight: FontWeight.w900,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return Semantics(
       label: '${widget.name ?? s.caption} sticker',
       image: true,

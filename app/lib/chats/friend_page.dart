@@ -1,5 +1,8 @@
 import '../faces/face.dart';
 import 'verify_contact.dart';
+import 'profile_landscape.dart';
+
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 
@@ -7,10 +10,11 @@ import '../core/identity.dart';
 import '../core/models.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
-import '../emoji/emoji_view.dart';
-import '../text/cute_names.dart';
+import 'chat_themes.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
+
+enum ContactAction { message, nudge }
 
 /// A friend: their face, their name, and what you call each other.
 class FriendPage extends StatelessWidget {
@@ -43,207 +47,297 @@ class FriendPage extends StatelessWidget {
     }
   }
 
+  Future<void> _theme(BuildContext context) async {
+    final choice = await pickChatTheme(
+      context,
+      chat.theme,
+      context.skin,
+      shared: !chat.isDemo,
+    );
+    if (choice != null && context.mounted) {
+      StoreScope.read(context).setTheme(chat, choice);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
-    const white = Colors.white;
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: skin.backdrop,
-          ),
-        ),
-        child: SafeArea(
+    final online = store.isHere(chat);
+    final status = online
+        ? 'Online'
+        : store.lastSeen(chat) ?? (chat.isDemo ? 'Sample chat' : null);
+    final theme = chatThemes[chat.theme % chatThemes.length];
+    final accent = skin.isLight
+        ? const Color(0xff086ed1)
+        : const Color(0xff80beff);
+    final danger = skin.isLight
+        ? const Color(0xffbd3441)
+        : const Color(0xffff8a95);
+    final height = (MediaQuery.sizeOf(context).width * .51).clamp(152.0, 240.0);
+    final type = Theme.of(context).textTheme;
+    final text = type.bodyLarge!.copyWith(
+      color: skin.ink,
+      fontWeight: FontWeight.w500,
+    );
+    final secondary = type.bodyMedium!.copyWith(color: skin.muted);
+    final arrow = Icon(
+      Icons.chevron_right_rounded,
+      color: skin.muted,
+      size: 21,
+    );
+    Widget divider() => Divider(
+      height: 1,
+      indent: 60,
+      endIndent: 20,
+      color: skin.ink.withValues(alpha: .08),
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: Scaffold(
+        backgroundColor: skin.page,
+        body: SingleChildScrollView(
           child: Column(
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                  child: RoundButton.onColor(
-                    Cute.back,
-                    tooltip: 'Back',
-                    onPressed: () => Navigator.pop(context),
+              Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    height: height,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: ProfileLandscape(!skin.isLight),
+                      ),
+                    ),
                   ),
-                ),
+                  Positioned(
+                    left: 12,
+                    top: MediaQuery.paddingOf(context).top + 6,
+                    child: IconButton(
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.maybePop(context),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0x5504152e),
+                      ),
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(top: height - 67),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: skin.page,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: ProfilePicture(chat.face, chat.title, size: 116),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
+              SafeArea(
+                top: false,
                 child: Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(28, 0, 28, 60),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
                     child: Column(
                       children: [
-                        Stack(
-                          children: [
-                            Face(chat.face, size: 148),
-                            if (store.isHere(chat))
-                              const Positioned(
-                                right: 10,
-                                bottom: 10,
-                                child: OnlineDot(size: 24),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Text(
-                          chat.title,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: white,
-                            fontSize: 30,
-                            letterSpacing: -.6,
-                            fontWeight: FontWeight.w800,
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Text(
+                            chat.title,
+                            textAlign: TextAlign.center,
+                            style: type.headlineMedium!.copyWith(
+                              color: skin.ink,
+                              letterSpacing: -.7,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        if (Invite.isValidId(chat.id))
-                          TextButton.icon(
-                            style: TextButton.styleFrom(foregroundColor: white),
-                            icon: Icon(
-                              chat.verified
-                                  ? Icons.verified_user
-                                  : Icons.qr_code_scanner,
-                            ),
-                            label: Text(
-                              chat.verified
-                                  ? 'Identity verified'
-                                  : 'Verify identity',
-                            ),
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => VerifyContact(chat),
-                              ),
+                        if (chat.nick != null || status != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 3, 20, 0),
+                            child: Text(
+                              [
+                                if (chat.nick != null) chat.name,
+                                ?status,
+                              ].join('  ·  '),
+                              textAlign: TextAlign.center,
+                              style: secondary,
                             ),
                           ),
-                        if (chat.nick != null)
-                          Text(
-                            chat.name,
-                            style: const TextStyle(color: white, fontSize: 17),
-                          ),
-                        if (store.lastSeen(chat) case final seen?)
-                          Text(
-                            store.isHere(chat) ? 'Online' : seen,
-                            style: const TextStyle(color: white, fontSize: 16),
-                          ),
-                        const SizedBox(height: 26),
-                        Material(
-                          color: skin.isLight ? white : skin.card,
-                          borderRadius: BorderRadius.circular(24),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => _change(context),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                12,
-                                20,
-                                12,
-                              ),
-                              child: Row(
-                                children: [
-                                  const EmojiView.ours(
-                                    '🥰',
-                                    size: 52,
-                                    play: true,
+                        const SizedBox(height: 21),
+                        if (!chat.request)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 22),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xff096fd5),
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(0, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.chat_bubble_outline_rounded,
+                                      size: 19,
+                                    ),
+                                    onPressed: () => Navigator.pop(
+                                      context,
+                                      ContactAction.message,
+                                    ),
+                                    label: const Text('Message'),
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Nickname',
-                                          style: TextStyle(
-                                            color: skin.muted,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                        Text(
-                                          chat.nick ?? 'Add a nickname',
-                                          style: TextStyle(
-                                            color: skin.ink,
-                                            fontSize: 19,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ],
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: accent.withValues(
+                                        alpha: .13,
+                                      ),
+                                      foregroundColor: accent,
+                                      minimumSize: const Size(0, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    icon: CuteIcon(
+                                      Cute.nudge,
+                                      color: accent,
+                                      size: 23,
+                                    ),
+                                    onPressed: () => Navigator.pop(
+                                      context,
+                                      ContactAction.nudge,
+                                    ),
+                                    label: const Text('Nudge'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: 22),
+                        Divider(
+                          height: 1,
+                          color: skin.ink.withValues(alpha: .09),
+                        ),
+                        ListTileTheme(
+                          data: ListTileThemeData(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 5,
+                            ),
+                            iconColor: skin.ink,
+                            titleTextStyle: text,
+                            subtitleTextStyle: secondary,
+                            minLeadingWidth: 24,
+                            horizontalTitleGap: 16,
+                          ),
+                          child: Column(
+                            children: [
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 22,
+                                ),
+                                title: const Text('Nickname'),
+                                subtitle: Text(
+                                  chat.nick ?? 'Visible to both of you',
+                                ),
+                                trailing: arrow,
+                                onTap: () => _change(context),
+                              ),
+                              divider(),
+                              ListTile(
+                                leading: CuteIcon(
+                                  Cute.palette,
+                                  color: skin.ink,
+                                  size: 23,
+                                ),
+                                title: const Text('Chat theme'),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(theme.name, style: secondary),
+                                    const SizedBox(width: 6),
+                                    arrow,
+                                  ],
+                                ),
+                                onTap: () => _theme(context),
+                              ),
+                              divider(),
+                              SwitchListTile(
+                                secondary: CuteIcon(
+                                  Cute.nudge,
+                                  color: skin.ink,
+                                  size: 23,
+                                ),
+                                title: const Text('Merge nudges'),
+                                subtitle: const Text('Show repeats as a count'),
+                                value: chat.mergeNudges,
+                                activeTrackColor: const Color(0xff096fd5),
+                                onChanged: (v) => store.setMerge(chat, v),
+                              ),
+                              if (Invite.isValidId(chat.id)) ...[
+                                divider(),
+                                ListTile(
+                                  leading: Icon(
+                                    chat.verified
+                                        ? Icons.verified_user_outlined
+                                        : Icons.qr_code_scanner_rounded,
+                                    size: 22,
+                                  ),
+                                  title: Text(
+                                    chat.verified
+                                        ? 'Identity verified'
+                                        : 'Verify identity',
+                                  ),
+                                  trailing: arrow,
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => VerifyContact(chat),
                                     ),
                                   ),
-                                  Icon(Icons.edit_rounded, color: skin.accent),
-                                ],
-                              ),
-                            ),
+                                ),
+                              ],
+                              if (chat.messages.isNotEmpty) ...[
+                                Divider(
+                                  height: 20,
+                                  color: skin.ink.withValues(alpha: .09),
+                                ),
+                                ListTile(
+                                  leading: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: danger,
+                                    size: 23,
+                                  ),
+                                  title: Text(
+                                    'Clear chat',
+                                    style: text.copyWith(color: danger),
+                                  ),
+                                  onTap: () => _clear(context),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        Text(
-                          chat.myNick == null
-                              ? 'You both see the nickname.'
-                              : '${chat.name} calls you ${chat.myNick}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: white,
-                            fontSize: 16,
-                            fontWeight: chat.myNick == null
-                                ? FontWeight.w400
-                                : FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        Material(
-                          color: skin.isLight ? white : skin.card,
-                          borderRadius: BorderRadius.circular(24),
-                          clipBehavior: Clip.antiAlias,
-                          child: SwitchListTile(
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              20,
-                              4,
-                              14,
-                              4,
-                            ),
-                            secondary: CuteIcon(Cute.nudge, color: skin.ink),
-                            title: Text(
-                              'Merge nudges',
-                              style: TextStyle(color: skin.ink, fontSize: 16.5),
-                            ),
-                            subtitle: Text(
-                              'Nudges in a row show as one, with a count',
-                              style: TextStyle(color: skin.muted, fontSize: 14),
-                            ),
-                            value: chat.mergeNudges,
-                            activeTrackColor: skin.strong,
-                            onChanged: (v) => store.setMerge(chat, v),
-                          ),
-                        ),
-                        if (chat.messages.isNotEmpty) ...[
-                          const SizedBox(height: 26),
-                          TextButton.icon(
-                            onPressed: () => _clear(context),
-                            style: TextButton.styleFrom(
-                              foregroundColor: white,
-                              backgroundColor: const Color(0x33FFFFFF),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
-                                vertical: 13,
-                              ),
-                              textStyle: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            icon: const CuteIcon(
-                              Cute.trash,
-                              size: 21,
-                              color: white,
-                            ),
-                            label: const Text('Clear chat'),
-                          ),
-                        ],
+                        const SizedBox(height: 16),
                       ],
                     ),
                   ),
@@ -290,37 +384,6 @@ class _NamePickerState extends State<_NamePicker> {
     super.dispose();
   }
 
-  void _use(String name) => _text.value = TextEditingValue(
-    text: name,
-    selection: TextSelection.collapsed(offset: name.length),
-  );
-
-  Widget _idea(String name) {
-    final skin = context.skin;
-    return Semantics(
-      button: true,
-      child: Material(
-        color: skin.accent.withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => _use(name),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            child: Text(
-              name,
-              style: TextStyle(
-                color: skin.accent,
-                fontSize: 15.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -354,21 +417,6 @@ class _NamePickerState extends State<_NamePicker> {
                   onSubmitted: (v) => Navigator.pop(context, v),
                 ),
                 const SizedBox(height: 12),
-                // One quiet row of ideas. Typing your own is the point.
-                SizedBox(
-                  height: 40,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (final n in nameIdeas(_text.text))
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _idea(n),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
                 BigButton(
                   empty && had ? 'Remove nickname' : 'Save',
                   onPressed: empty && !had

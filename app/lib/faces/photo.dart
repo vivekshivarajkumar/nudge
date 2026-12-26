@@ -39,7 +39,13 @@ class PhotoRef {
 class PhotoView extends StatefulWidget {
   final PhotoRef photo;
   final double size;
-  const PhotoView(this.photo, {super.key, required this.size});
+  final bool round;
+  const PhotoView(
+    this.photo, {
+    super.key,
+    required this.size,
+    this.round = true,
+  });
   @override
   State<PhotoView> createState() => _PhotoViewState();
 }
@@ -77,21 +83,19 @@ class _PhotoViewState extends State<PhotoView> {
   @override
   Widget build(BuildContext context) {
     final heart = Center(child: EmojiView('❤️', size: widget.size * .86));
-    return ClipOval(
-      child: SizedBox.square(
-        dimension: widget.size,
-        child: _bytes == null
-            ? heart
-            : Image.memory(
-                _bytes!,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                cacheWidth: 400,
-                excludeFromSemantics: true,
-                errorBuilder: (_, _, _) => heart,
-              ),
-      ),
+    final picture = SizedBox.square(
+      dimension: widget.size,
+      child: _bytes == null
+          ? heart
+          : Image.memory(
+              _bytes!,
+              fit: widget.round ? BoxFit.cover : BoxFit.contain,
+              cacheWidth: 400,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => heart,
+            ),
     );
+    return widget.round ? ClipOval(child: picture) : picture;
   }
 }
 

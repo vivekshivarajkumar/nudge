@@ -59,7 +59,7 @@ Future<void> openInvite(BuildContext context, String text) async {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const StickerView('hello', size: 120, play: true),
+            const StickerView('yaar_0', size: 120, play: true),
             const SizedBox(height: 10),
             const Text(
               'Add this friend?',

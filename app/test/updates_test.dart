@@ -159,11 +159,50 @@ void main() {
         home: Scaffold(bottomNavigationBar: UpdateBar(u)),
       ),
     );
-    await t.pump(const Duration(seconds: 1)); // it pops up
+    await t.pump();
     expect(find.text('Nudge 1.1 is here'), findsOneWidget);
     expect(find.text('New things'), findsOneWidget);
     await t.tap(find.byTooltip('Not now'));
     await t.pumpAndSettle();
     expect(find.text('Nudge 1.1 is here'), findsNothing);
+  });
+  testWidgets('compact dark update bar handles progress, retry and install', (
+    t,
+  ) async {
+    final na = await t.runAsync(() async => await SodiumSumoInit.init());
+    final u = Updates(
+      Account.fromSeed(na!, na.randombytes.buf(32)),
+      Uri.parse('https://x.test/'),
+      '',
+    )..offer = const Update(2, '1.2.0', 'A new update', 9, 'ab');
+    Future<void> show() => t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Skin.dark),
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.4)),
+            child: SizedBox(width: 320, child: UpdateBar(u)),
+          ),
+        ),
+      ),
+    );
+    u.part = .42;
+    await show();
+    expect(find.text('Downloading 42%'), findsOneWidget);
+    expect(
+      t
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      .42,
+    );
+    u.part = null;
+    u.problem = 'The download stopped. Check your connection.';
+    await show();
+    expect(find.text('Retry'), findsOneWidget);
+    u.problem = null;
+    u.ready = File('test.apk');
+    await show();
+    expect(find.text('Install'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

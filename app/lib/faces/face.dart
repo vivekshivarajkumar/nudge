@@ -75,3 +75,58 @@ class Face extends StatelessWidget {
     );
   }
 }
+
+/// Only use the shared picture. The original camera file stays on its owner's phone.
+Future<void> viewPicture(BuildContext context, String face, String name) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            leading: const CloseButton(),
+            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final side = box.biggest.shortestSide;
+                final photo = PhotoRef.parse(face);
+                return Center(
+                  child: InteractiveViewer(
+                    maxScale: 5,
+                    child: Semantics(
+                      label: 'Profile picture of $name',
+                      image: true,
+                      child: photo == null
+                          ? Face(face, size: side)
+                          : PhotoView(photo, size: side, round: false),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+class ProfilePicture extends StatelessWidget {
+  final String face, name;
+  final double size;
+  const ProfilePicture(this.face, this.name, {super.key, required this.size});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'View profile picture of $name',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => viewPicture(context, face, name),
+      child: Face(face, size: size),
+    ),
+  );
+}

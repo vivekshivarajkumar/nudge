@@ -49,7 +49,8 @@ class BigButton extends StatelessWidget {
         foregroundColor: white ? Brand.berry : null,
         disabledBackgroundColor: context.skin.card,
         disabledForegroundColor: context.skin.muted,
-        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        textStyle: Theme.of(context).textTheme.titleMedium!
+            .copyWith(fontSize: 16, fontWeight: FontWeight.w600),
       ),
       onPressed: onPressed,
       child: Text(label),
@@ -149,7 +150,9 @@ class FaceButton extends StatelessWidget {
   final String face;
   final double size;
   final ValueChanged<String> onChanged;
+  final String? previewName;
   const FaceButton({
+    this.previewName,
     super.key,
     required this.face,
     required this.size,
@@ -163,30 +166,50 @@ class FaceButton extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Change your face',
-    child: GestureDetector(
-      onTap: () => _pick(context),
-      child: Stack(
-        children: [
-          Face(face, size: size),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: Brand.marigold,
-                shape: BoxShape.circle,
-                border: Border.all(color: context.skin.page, width: 3),
+  Widget build(BuildContext context) => Stack(
+    children: [
+      if (previewName case final name?)
+        ProfilePicture(face, name, size: size)
+      else
+        GestureDetector(
+          onTap: () => _pick(context),
+          child: Face(face, size: size),
+        ),
+      Positioned(
+        right: 0,
+        bottom: 0,
+        child: ClipOval(
+          child: Semantics(
+            button: true,
+            label: 'Change your face',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _pick(context),
+              child: SizedBox.square(
+                dimension: 44,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: context.skin.strong,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: Icon(
+                      previewName == null
+                          ? Icons.add_rounded
+                          : Icons.camera_alt_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
               ),
-              child: CuteIcon(Cute.add, size: size * .16, color: Brand.ink),
             ),
           ),
-        ],
+        ),
       ),
-    ),
+    ],
   );
 }
 

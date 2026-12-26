@@ -1,4 +1,3 @@
-import '../text/cute_names.dart';
 import '../stickers/added.dart';
 import '../core/phone.dart';
 import '../faces/face.dart';
@@ -206,12 +205,18 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
-  void _openFriend() {
+  Future<void> _openFriend() async {
     _focus.unfocus();
-    Navigator.push(
+    final action = await Navigator.push<ContactAction>(
       context,
       MaterialPageRoute(builder: (_) => FriendPage(chat)),
     );
+    if (!mounted || action == null || chat.request) return;
+    if (action == ContactAction.message) {
+      _focus.requestFocus();
+    } else {
+      _nudge(hand: true);
+    }
   }
 
   Future<void> _delete(List<Message> run) async {
@@ -394,11 +399,6 @@ class _ChatScreenState extends State<ChatScreen>
               else
                 _Composer(
                   text: _text,
-                  nick: chat.nick,
-                  onNamed: (body) {
-                    _send(MsgKind.named, body);
-                    _text.clear();
-                  },
                   recorder: _recorder,
                   focus: _focus,
                   trayOpen: _tray,
@@ -424,6 +424,7 @@ class _ChatScreenState extends State<ChatScreen>
                 StickerTray(
                   onPick: (id) => _send(MsgKind.sticker, id),
                   onAdded: (body) => _send(MsgKind.added, body),
+                  onLink: (url) => _send(MsgKind.text, url),
                   onEmoji: _addEmoji,
                   onErase: _erase,
                 ),
@@ -454,7 +455,7 @@ class _Friend extends StatelessWidget {
           children: [
             Stack(
               children: [
-                Face(chat.face, size: 44),
+                ProfilePicture(chat.face, chat.title, size: 44),
                 if (here)
                   const Positioned(
                     right: 0,
@@ -593,17 +594,15 @@ class NudgeMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final color = m.mine ? skin.strong : const Color(0xFFFF5C8A);
+    final color = m.isHand
+        ? (skin.isLight ? const Color(0xFF008DE5) : const Color(0xFF39B9FF))
+        : m.mine
+        ? skin.strong
+        : const Color(0xFFFF5C8A);
     // More nudges, a bigger one, up to a point.
     final size = 62 + 6.0 * min(4, log(count) / ln10 * 2);
     final mark = m.isHand
-        ? CuteIcon(
-            Cute.nudge,
-            size: size,
-            filled: true,
-            color: color,
-            accent: skin.isLight ? const Color(0xFFFFB1C8) : Colors.white,
-          )
+        ? CuteIcon(Cute.nudge, size: size, filled: true, color: color)
         : HeartMark(size: size, color: color, face: Colors.white);
     return Semantics(
       label:
@@ -645,8 +644,7 @@ class _Composer extends StatelessWidget {
   final FocusNode focus;
   final bool trayOpen;
   final VoidCallback onToggleTray, onSend;
-  final String? nick;
-  final ValueChanged<String> onSuggestion, onEmoji, onNamed;
+  final ValueChanged<String> onSuggestion, onEmoji;
   final ValueChanged<WordStyle> onWords;
   const _Composer({
     required this.text,
@@ -655,8 +653,6 @@ class _Composer extends StatelessWidget {
     required this.trayOpen,
     required this.onToggleTray,
     required this.onSend,
-    required this.nick,
-    required this.onNamed,
     required this.onSuggestion,
     required this.onEmoji,
     required this.onWords,
@@ -671,14 +667,8 @@ class _Composer extends StatelessWidget {
       child: ListenableBuilder(
         listenable: Listenable.merge([text, recorder]),
         builder: (_, _) {
-          // Only a sweet name was typed: stickers with that name on them.
-          final name = cuteName(text.text, nick);
-          final ideas = name == null
-              ? suggestStickers(text.text)
-              : const <Sticker>[];
-          final moods = name == null
-              ? suggestEmojis(text.text)
-              : const <String>[];
+          final ideas = suggestStickers(text.text);
+          final moods = suggestEmojis(text.text);
           final plain = withoutEmojis(text.text);
           final words = isOnlyEmoji(text.text)
               ? const <WordStyle>[]
@@ -688,7 +678,13 @@ class _Composer extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Center(
-                child: WordArt(plain, w, height: 46, maxWidth: 170, play: true),
+                child: WordArt(
+                  plain,
+                  w,
+                  height: 36,
+                  maxWidth: 122,
+                  play: false,
+                ),
               ),
             ),
           );
@@ -696,37 +692,27 @@ class _Composer extends StatelessWidget {
             onTap: () => onSuggestion(s.id),
             child: Padding(
               padding: const EdgeInsets.all(4),
-              child: StickerView(s.id, size: 76, play: true),
+              child: StickerView(s.id, size: 58),
             ),
           );
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (name != null ||
-                  ideas.isNotEmpty ||
-                  words.isNotEmpty ||
-                  moods.isNotEmpty)
+              if (ideas.isNotEmpty || words.isNotEmpty || moods.isNotEmpty)
                 SizedBox(
-                  height: name == null ? 84 : 116,
+                  height: 66,
                   child: ListView(
+                    key: ValueKey((
+                      ideas.firstOrNull?.id,
+                      moods.firstOrNull,
+                      words.firstOrNull,
+                    )),
+
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     children: [
-                      if (name != null)
-                        for (final id in nameStickers)
-                          GestureDetector(
-                            onTap: () => onNamed('$id|$name'),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
-                              child: StickerView(
-                                id,
-                                size: 108,
-                                name: name,
-                                play: true,
-                              ),
-                            ),
-                          ),
-                      for (final e in moods)
+                      for (final s in ideas.take(2)) stickerTile(s),
+                      for (final e in moods.take(2))
                         Semantics(
                           button: true,
                           label: 'Add $e',
@@ -735,16 +721,14 @@ class _Composer extends StatelessWidget {
                             borderRadius: BorderRadius.circular(16),
                             onTap: () => onEmoji(ourEmoji(e)),
                             child: SizedBox(
-                              width: 60,
-                              child: Center(
-                                child: EmojiView.ours(e, size: 52, play: true),
-                              ),
+                              width: 48,
+                              child: Center(child: EmojiView.ours(e, size: 36)),
                             ),
                           ),
                         ),
                       for (final w in words.take(1)) wordTile(w),
-                      for (final s in ideas.take(4)) stickerTile(s),
-                      for (final w in words.skip(1)) wordTile(w),
+                      for (final s in ideas.skip(2).take(2)) stickerTile(s),
+                      for (final w in words.skip(1).take(1)) wordTile(w),
                     ],
                   ),
                 ),

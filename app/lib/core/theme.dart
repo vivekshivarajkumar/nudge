@@ -8,7 +8,7 @@ class Brand {
 
   static const berry = Color(0xFFD42560);
   static const marigold = Color(0xFFFFB627);
-  static const ink = Color(0xFF2B1A22);
+  static const ink = Color(0xFF192331);
 }
 
 enum LookSymbol {
@@ -181,16 +181,16 @@ class Skin extends ThemeExtension<Skin> {
 
   static const light = Skin(
     Color(0xFFFFFFFF),
-    Color(0xFFF8F0F2),
+    Color(0xFFF3F5F8),
     Brand.ink,
-    Color(0xFF7A6670),
+    Color(0xFF637083),
     Brand.berry,
   );
   static const dark = Skin(
-    Color(0xFF160F13),
-    Color(0xFF281D23),
-    Color(0xFFFBF3F5),
-    Color(0xFFAF9BA4),
+    Color(0xFF10141C),
+    Color(0xFF1D2430),
+    Color(0xFFF5F7FB),
+    Color(0xFFA8B4C7),
     Color(0xFFFF7FA5),
   );
   static const hidden = Skin(

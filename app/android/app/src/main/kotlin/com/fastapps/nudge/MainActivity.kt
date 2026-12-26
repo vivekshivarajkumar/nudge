@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -15,13 +16,21 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         intent = asLink(intent)
         super.onCreate(savedInstanceState)
+        // Keep chat content out of Recents without blocking a user's screenshot.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         // The engine may be older than this screen, so Dart cannot ask for it.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     }
 
+    override fun onPause() {
+        if (Build.VERSION.SDK_INT < 33) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onPause()
+    }
+
     override fun onResume() {
+        if (Build.VERSION.SDK_INT < 33) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onResume()
         VoiceRecorder.screen = WeakReference(this)
     }

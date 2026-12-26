@@ -67,6 +67,7 @@ class ChatApp extends StatelessWidget {
         return MaterialApp(
           title: Brand.name,
           debugShowCheckedModeBanner: false,
+          themeAnimationDuration: Duration.zero,
           theme: buildTheme(StoreScope.of(context).skin),
           builder: (_, child) => AnnotatedRegion<SystemUiOverlayStyle>(
             value:

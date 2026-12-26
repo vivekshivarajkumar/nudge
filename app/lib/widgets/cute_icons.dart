@@ -415,27 +415,33 @@ class _Pen {
         dot(_circle(9.2, 8.2, 1.4));
         dot(_heart(15.2, 9.4, 5));
       case Cute.nudge:
-        tilted(14, () {
-          body(
-            Path()
-              ..moveTo(7.8, 14.6)
-              ..lineTo(7.8, 6.6)
-              ..cubicTo(7.8, 3.9, 11.8, 3.9, 11.8, 6.6)
-              ..lineTo(11.8, 11.6)
-              ..lineTo(15.8, 12.4)
-              ..cubicTo(18.2, 12.9, 19.1, 14.1, 18.8, 16.3)
-              ..lineTo(18.5, 18.2)
-              ..cubicTo(18.1, 20.6, 16.7, 21.8, 14.4, 21.8)
-              ..lineTo(12.2, 21.8)
-              ..cubicTo(10.4, 21.8, 9.2, 21.2, 8.2, 19.8)
-              ..lineTo(5, 15.6)
-              ..cubicTo(3.8, 13.8, 5.9, 12.4, 7.8, 14.6)
-              ..close(),
-          );
-          mark(_line(12.1, 14.6, 12, 16.6), 1.6);
-          mark(_line(15.5, 15.2, 15.3, 17), 1.6);
-        });
-        solid(_heart(18.8, 5, 6.4));
+        // A sideways poke with a burst at the fingertip.
+        final hand = Path()
+          ..moveTo(2, 11.2)
+          ..cubicTo(2, 9.8, 2.7, 9, 3.8, 8.2)
+          ..lineTo(8.3, 4.9)
+          ..cubicTo(10.1, 3.6, 12, 5.6, 10.6, 7.3)
+          ..lineTo(9.5, 8.5)
+          ..lineTo(16.8, 8.5)
+          ..cubicTo(19.6, 8.5, 19.6, 12.5, 16.8, 12.5)
+          ..lineTo(13.6, 12.5)
+          ..cubicTo(14.6, 13.3, 14.4, 14.8, 13.4, 15.4)
+          ..cubicTo(14.1, 16.6, 13.5, 17.9, 12.4, 18.2)
+          ..cubicTo(12.6, 19.6, 11.7, 20.4, 10.2, 20.4)
+          ..lineTo(6.5, 20.4)
+          ..cubicTo(3.8, 20.4, 2, 18.6, 2, 16)
+          ..close();
+        if (filled) {
+          solid(hand);
+          mark(_line(11.4, 12.5, 13.7, 12.5), .65);
+          mark(_line(11, 15.4, 13.5, 15.4), .65);
+          mark(_line(10.6, 18.2, 12.5, 18.2), .65);
+        } else {
+          line(hand, 1.7);
+        }
+        line(_line(20.9, 10.5, 23, 10.5), 1.5);
+        line(_line(19.6, 6.7, 21.2, 5.1), 1.5);
+        line(_line(19.6, 14.3, 21.2, 15.9), 1.5);
       case Cute.bell:
         tilted(8, () {
           line(_line(12, 2.6, 12, 4), 2.4);

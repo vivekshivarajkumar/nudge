@@ -165,8 +165,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   Brand.name,
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 32,
-                                    letterSpacing: -1.2,
+                                    fontSize: 27,
+                                    letterSpacing: -.7,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -330,7 +330,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   SliverList.separated(
                     separatorBuilder: (_, _) => Divider(
                       height: 1,
-                      indent: 90,
+                      indent: 84,
                       endIndent: 16,
                       color: skin.ink.withValues(alpha: .07),
                     ),
@@ -368,14 +368,22 @@ class _InviteRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            const StickerView('hello', size: 60, caption: false, play: true),
+            CircleAvatar(
+              radius: 27,
+              backgroundColor: skin.accent.withValues(alpha: .09),
+              child: Icon(
+                Icons.person_add_alt_1_rounded,
+                color: skin.accent,
+                size: 24,
+              ),
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Text(
                 'Invite your people',
                 style: TextStyle(
                   color: skin.accent,
-                  fontSize: 17.5,
+                  fontSize: 16.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -567,7 +575,7 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         child: Row(
           children: [
-            Face(chat.face, size: 60),
+            ProfilePicture(chat.face, chat.title, size: 54),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -579,7 +587,7 @@ class _ChatRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: skin.ink,
-                      fontSize: 17.5,
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -589,7 +597,7 @@ class _ChatRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 15.5,
+                      fontSize: 14.5,
                       color: typing ? skin.accent : skin.muted,
                     ),
                   ),
@@ -599,15 +607,15 @@ class _ChatRow extends StatelessWidget {
             // Sticker first: the sticker itself is the preview.
             if (m?.kind == MsgKind.added) ...[
               const SizedBox(width: 8),
-              AddedSticker(m!.body, size: 50),
+              AddedSticker(m!.body, size: 40),
             ],
             if (m?.kind == MsgKind.named) ...[
               const SizedBox(width: 8),
-              StickerView(m!.body.split('|').first, size: 54, caption: false),
+              StickerView(m!.body.split('|').first, size: 40, caption: false),
             ],
             if (m?.kind == MsgKind.sticker) ...[
               const SizedBox(width: 8),
-              StickerView(m!.body, size: 54, caption: false),
+              StickerView(m!.body, size: 40, caption: false),
             ],
             const SizedBox(width: 10),
             Column(
@@ -616,7 +624,7 @@ class _ChatRow extends StatelessWidget {
                 Text(
                   m == null ? '' : when(m.at),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 12.5,
                     color: unread ? skin.accent : skin.muted,
                   ),
                 ),
@@ -634,12 +642,13 @@ class _ChatRow extends StatelessWidget {
                         const SizedBox(width: 6),
                         Badge.count(
                           count: chat.unread,
-                          largeSize: 22,
+                          largeSize: 20,
                           padding: const EdgeInsets.symmetric(horizontal: 7),
-                          textStyle: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          textStyle: Theme.of(context).textTheme.labelMedium!
+                              .copyWith(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                           textColor: Colors.white,
                           backgroundColor: skin.strong,
                         ),
@@ -669,7 +678,7 @@ class _Empty extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           StickerView(
-            searching ? 'bb_miss' : 'hello',
+            searching ? 'mochi_7' : 'yaar_0',
             size: searching ? 150 : 210,
             caption: false,
             play: true,

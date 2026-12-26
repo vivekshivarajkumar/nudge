@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:nudge/chats/pattern_lock.dart';
+import 'package:nudge/widgets/cute_icons.dart';
 import 'package:nudge/core/phone.dart';
 import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/core/chat_server.dart';
@@ -32,9 +33,11 @@ import 'package:nudge/text/cute_names.dart';
 import 'package:nudge/links/link_text.dart';
 import 'package:nudge/links/video_link.dart';
 import 'package:nudge/main.dart';
+import 'package:nudge/home.dart';
 import 'package:nudge/stickers/emoji_page.dart';
 import 'package:nudge/stickers/sticker_data.dart';
 import 'package:nudge/stickers/sticker_view.dart';
+import 'package:nudge/stickers/sticker_shop.dart';
 import 'package:nudge/text/mood.dart';
 import 'package:nudge/text/word_art.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -458,15 +461,93 @@ void main() {
     final ids = [for (final p in packs) ...p.stickers.map((s) => s.id)];
     expect(ids.toSet().length, ids.length);
     List<String> hits(String t) => suggestStickers(t).map((s) => s.id).toList();
-    expect(hits('Good night!'), contains('night'));
-    expect(hits('வணக்கம்'), contains('ta_hello'));
-    expect(hits('नमस्ते'), contains('hi_hello'));
+    expect(hits('Good night!'), contains('pals_4'));
+    expect(hits('வணக்கம்'), contains('tamil_0'));
+    expect(hits('नमस्ते'), contains('hindi_0'));
     expect(hits('nothing here'), isEmpty);
+    expect(hits('తిన్నావా?'), contains('telugu_6'));
+    expect(hits('சாப்பிட்டியா?'), contains('tamil_6'));
+    expect(hits('I am on my way!').first, 'yaar_5');
+    expect(hits('come over'), isEmpty);
+    expect(hits("I don't love you"), isEmpty);
+    expect(hits("don't cry"), contains('pals_7'));
+    expect(hits('I love you. What time?'), isEmpty);
+    expect(ids, isNot(contains('bb_hug')));
+    expect(isSticker('bb_hug'), isTrue);
+    expect(namedOf('bb_hug|Kanna'), ('bb_hug', 'Kanna'));
+    for (final pack in packs) {
+      for (final s in pack.stickers) {
+        expect(s.illustrated, isTrue);
+        if (pack.shelf == 'Flirty') expect(s.words, isEmpty);
+      }
+    }
   });
 
-  testWidgets('every sticker paints at every point of its animation', (
-    t,
-  ) async {
+  testWidgets('find a pack by language and open it from the chat', (t) async {
+    final store = await makeStore();
+    final chat = store.visibleChats.first;
+    await t.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: buildTheme(store.skin),
+          home: ChatScreen(chat),
+        ),
+      ),
+    );
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byTooltip('GIFs'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Browse GIPHY online'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'telugu');
+    await t.pump();
+    expect(find.bySemanticsLabel('Send Keka!'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Sticker shop'));
+    await t.pumpAndSettle();
+    expect(find.byType(StickerShop), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'telugu');
+    await t.pump();
+    expect(find.text('Chennai Mates'), findsNothing);
+    await t.tap(find.text('Telugu Drama'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Open in chat'));
+    await t.pumpAndSettle();
+    expect(find.text('Telugu Drama'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is StickerView && w.id == 'drama_4'),
+      findsOneWidget,
+    );
+  });
+
+  test('every catalog entry has a decodable WebP asset', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final pack in packs) {
+      for (final sticker in pack.stickers) {
+        final data = await rootBundle.load(sticker.assetPath);
+        final codec = await ui.instantiateImageCodec(
+          Uint8List.sublistView(data),
+        );
+        final frame = await codec.getNextFrame();
+        expect(
+          frame.image.width,
+          greaterThanOrEqualTo(250),
+          reason: sticker.id,
+        );
+        expect(
+          frame.image.height,
+          greaterThanOrEqualTo(250),
+          reason: sticker.id,
+        );
+        frame.image.dispose();
+        codec.dispose();
+      }
+    }
+  });
+
+  testWidgets('all illustrated stickers render in the picker', (t) async {
     await t.pumpWidget(
       MaterialApp(
         home: SingleChildScrollView(
@@ -484,6 +565,60 @@ void main() {
     }
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'a screenshot overlay keeps a hidden chat open but backgrounding locks it',
+    (t) async {
+      const events = MethodChannel('com.llfbandit.app_links/events');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        events,
+        (_) async => null,
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          events,
+          null,
+        ),
+      );
+      final s = await makeStore();
+      final c = s.visibleChats.first;
+      s.setPattern([0, 1, 2, 5]);
+      s.setHidden(c, true);
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(theme: buildTheme(Skin.light), home: const Home()),
+        ),
+      );
+      await t.pump();
+      await t.tap(find.text(c.title).first);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byType(ChatScreen), findsOneWidget);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+        AppLifecycleState.inactive,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+        await t.pump();
+        expect(s.hiddenOpen, isTrue);
+        expect(find.byType(ChatScreen), findsOneWidget);
+      }
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      expect(s.hiddenOpen, isFalse);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.byType(ChatScreen), findsNothing);
+      expect(s.visibleChats, isNot(contains(c)));
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    },
+  );
 
   testWidgets('first run: splash, welcome, profile, chats', (t) async {
     final s = await makeStore();
@@ -509,6 +644,22 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Invite friends'), findsOneWidget);
+    await t.tap(find.byType(ProfilePicture).first);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await t.tap(find.byType(CloseButton));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    final dark = find.text('Dark mode');
+    await t.ensureVisible(dark);
+    await t.pump();
+    for (final value in [true, false]) {
+      await t.tap(dark);
+      await t.pump();
+      expect(s.profile.dark, value);
+      expect(t.element(dark).skin.isLight, !value);
+    }
     // Tapping Chats again drops the card and shows the app themes.
     await t.tap(find.text('Chats'));
     await t.pump();
@@ -559,11 +710,11 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(
       find.byWidgetPredicate(
-        (w) => w is StickerView && w.id == 'haha' && !w.play,
+        (w) => w is StickerView && w.id == 'yaar_1' && !w.play,
       ),
     );
     await t.pump();
-    expect(c.last!.body, 'haha');
+    expect(c.last!.body, 'yaar_1');
     await t.tap(find.byTooltip('Nudge'));
     await t.pump();
     expect(c.last!.kind, MsgKind.nudge);
@@ -983,6 +1134,52 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('contact shortcuts keep the draft and nudge the right friend', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(320, 640);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final store = await makeStore();
+    final chat = store.visibleChats.first;
+    await t.pumpWidget(
+      StoreScope(
+        store: store,
+        child: MaterialApp(
+          theme: buildTheme(Skin.dark),
+          home: ChatScreen(chat),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+    }
+
+    await settle();
+    await t.enterText(find.byType(TextField), 'my draft');
+    for (final action in ['Message', 'Nudge']) {
+      await t.tap(find.text(chat.title).first);
+      await settle();
+      await t.tap(find.text(action));
+      await settle();
+      expect(find.byType(FriendPage), findsNothing);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'my draft',
+      );
+      if (action == 'Message') {
+        expect(
+          t.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+          isTrue,
+        );
+      }
+    }
+    expect(chat.last!.isHand, isTrue);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('a nickname is picked on the friend page and used', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.625;
@@ -1005,12 +1202,21 @@ void main() {
     await t.tap(find.text(name).first);
     await settle();
     expect(find.byType(FriendPage), findsOneWidget);
+    await t.tap(find.byType(ProfilePicture).first);
+    await settle();
+    expect(
+      t.widget<InteractiveViewer>(find.byType(InteractiveViewer)).maxScale,
+      5,
+    );
+    await t.tap(find.byType(CloseButton));
+    await settle();
     await t.tap(find.text('Nickname'));
     await settle();
     expect(find.text('Tamil'), findsNothing, reason: 'no lists to go through');
     await t.enterText(find.byType(TextField).last, 'kannam');
     await settle();
-    await t.tap(find.text('Kannamma'));
+    expect(find.text('Kannamma'), findsNothing);
+    await t.enterText(find.byType(TextField).last, 'Kannamma');
     await settle();
     await t.tap(find.text('Save'));
     await settle();
@@ -1058,9 +1264,6 @@ void main() {
     ]) {
       expect(cuteName(no), isNull, reason: no);
     }
-    expect(nameIdeas('').length, lessThan(6));
-    expect(nameIdeas('kan'), contains('Kanna'));
-    expect(nameIdeas('zzz'), isEmpty);
     for (final id in nameStickers) {
       expect(isSticker(id), isTrue, reason: id);
       expect(namedOf('$id|Kanna'), (id, 'Kanna'));
@@ -1070,31 +1273,38 @@ void main() {
     }
   });
 
-  testWidgets('a cute name alone brings stickers with that name', (t) async {
-    final s = await makeStore();
-    final c = s.visibleChats.last;
-    await t.pumpWidget(
-      StoreScope(
-        store: s,
-        child: MaterialApp(theme: buildTheme(Skin.light), home: ChatScreen(c)),
-      ),
-    );
-    await t.pump(const Duration(milliseconds: 300));
-    final named = find.byWidgetPredicate(
-      (w) => w is StickerView && w.name == 'Chellam',
-    );
-    await t.enterText(find.byType(TextField), 'come soon chellam');
-    await t.pump(const Duration(milliseconds: 300));
-    expect(named, findsNothing);
-    await t.enterText(find.byType(TextField), 'chellam');
-    await t.pump(const Duration(milliseconds: 300));
-    await t.tap(named.first);
-    await t.pump();
-    expect((c.last!.kind, c.last!.body), (MsgKind.named, 'bb_hug|Chellam'));
-    expect(s.hearts.value!.$1, c.last!.id);
-    await t.pump(const Duration(seconds: 3));
-    expect(t.takeException(), isNull);
-  });
+  testWidgets(
+    'typing a name leaves the draft alone without nickname stickers',
+    (t) async {
+      final s = await makeStore();
+      final c = s.visibleChats.last;
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(Skin.light),
+            home: ChatScreen(c),
+          ),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 300));
+      final named = find.byWidgetPredicate(
+        (w) => w is StickerView && w.name == 'Chellam',
+      );
+      await t.enterText(find.byType(TextField), 'come soon chellam');
+      await t.pump(const Duration(milliseconds: 300));
+      expect(named, findsNothing);
+      await t.enterText(find.byType(TextField), 'chellam');
+      await t.pump(const Duration(milliseconds: 300));
+      expect(named, findsNothing);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'chellam',
+      );
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('a finger opens hidden chats only when switched on', (t) async {
     const channel = MethodChannel('nudge/android');
@@ -1195,14 +1405,29 @@ void main() {
     await t.tap(find.byTooltip('Nudge'));
     await t.pump(const Duration(milliseconds: 600));
     expect(c.messages.where((m) => m.mine).last.isHand, isTrue);
-    c.messages.clear();
+    for (var i = 1; i < 8; i++) {
+      s.send(c, MsgKind.nudge, Message.hand);
+    }
+    await t.pump();
+    expect(find.text('×8'), findsOneWidget);
+    final poke = t.widget<CuteIcon>(
+      find.descendant(
+        of: find.byType(NudgeMark),
+        matching: find.byType(CuteIcon),
+      ),
+    );
+    expect(poke.icon, Cute.nudge);
+    expect(poke.color, const Color(0xFF008DE5));
+    s.clearChat(c);
     for (var i = 0; i < 4; i++) {
       s.send(c, MsgKind.nudge, '');
     }
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('×4'), findsOneWidget);
     // Two taps on the heart itself are one more, not a reaction.
-    final at = t.getCenter(find.byType(NudgeMark));
+    final at = t.getCenter(
+      find.ancestor(of: find.text('×4'), matching: find.byType(NudgeMark)),
+    );
     await t.tapAt(at);
     await t.pump(const Duration(milliseconds: 80));
     await t.tapAt(at);

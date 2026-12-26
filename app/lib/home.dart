@@ -86,7 +86,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Leaving the app closes hidden mode before the app switcher can show it.
+  /// A screenshot toolbar can take focus while the chat is still visible.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final store = StoreScope.read(context);
@@ -95,7 +95,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       store.updates?.cameBack();
     }
     if (state == AppLifecycleState.paused) store.wentAway();
-    if (state == AppLifecycleState.resumed || !store.hiddenOpen) return;
+    if (!store.hiddenOpen ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.resumed) {
+      return;
+    }
     Navigator.of(context).popUntil((r) => r.isFirst);
     store.lock();
   }
@@ -133,7 +137,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               color: skin.page,
               child: SafeArea(
                 top: false,
-                minimum: const EdgeInsets.only(bottom: 10),
+                minimum: const EdgeInsets.only(bottom: 4),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -141,18 +145,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         when !store.hiddenOpen)
                       UpdateBar(updates),
                     Container(
-                      height: 66,
-                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      height: 64,
                       decoration: BoxDecoration(
-                        color: skin.isLight ? Colors.white : skin.card,
-                        borderRadius: BorderRadius.circular(26),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x1F3A1025),
-                            blurRadius: 24,
-                            offset: Offset(0, 6),
+                        color: skin.page,
+                        border: Border(
+                          top: BorderSide(
+                            color: skin.ink.withValues(alpha: .08),
                           ),
-                        ],
+                        ),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -218,7 +218,7 @@ class _Tab extends StatelessWidget {
                 textColor: Colors.white,
                 child: CuteIcon(
                   icon,
-                  size: 28,
+                  size: 25,
                   filled: on,
                   color: on ? skin.accent : skin.muted,
                   accent: on ? skin.accent : null,

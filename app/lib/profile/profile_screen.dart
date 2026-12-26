@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../widgets/heart_reveal.dart';
 import '../widgets/cute_icons.dart';
 
 import '../chats/add_friend.dart';
@@ -56,7 +55,8 @@ class ProfileScreen extends StatelessWidget {
                         padding: const EdgeInsets.all(4),
                         child: FaceButton(
                           face: p.face,
-                          size: 92,
+                          previewName: p.name,
+                          size: 84,
                           onChanged: (f) =>
                               store.saveProfile((p) => p.face = f),
                         ),
@@ -167,20 +167,11 @@ class ProfileScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                      _Card(
-                        children: [
-                          Builder(
-                            builder: (here) => _Row(
-                              Cute.moon,
-                              'Dark mode',
-                              value: p.dark,
-                              onChanged: (v) => HeartReveal.spread(
-                                here,
-                                () => store.saveProfile((p) => p.dark = v),
-                              ),
-                            ),
+                          _Row(
+                            Cute.moon,
+                            'Dark mode',
+                            value: p.dark,
+                            onChanged: store.setDark,
                           ),
                         ],
                       ),
@@ -196,6 +187,7 @@ class ProfileScreen extends StatelessWidget {
                           _Row(
                             Cute.nudge,
                             'Vibration',
+                            mark: Icons.vibration_rounded,
                             value: p.vibration,
                             onChanged: (v) {
                               store.saveProfile((p) => p.vibration = v);

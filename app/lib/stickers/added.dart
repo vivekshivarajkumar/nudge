@@ -61,7 +61,11 @@ Future<Uint8List?> shrinkSticker(Uint8List bytes) async {
         },
       );
       final image = (await codec.getNextFrame()).image;
-      if (moves && bytes.length <= _keep) return bytes;
+      if (moves && bytes.length <= _keep) {
+        image.dispose();
+        codec.dispose();
+        return bytes;
+      }
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       codec.dispose();

@@ -9,8 +9,30 @@ import 'sticker_data.dart';
 import 'sticker_view.dart';
 
 /// A banner, then shelves of pack cards.
-class StickerShop extends StatelessWidget {
-  const StickerShop({super.key});
+class StickerShop extends StatefulWidget {
+  final bool fromChat;
+  const StickerShop({super.key, this.fromChat = false});
+
+  @override
+  State<StickerShop> createState() => _StickerShopState();
+}
+
+class _StickerShopState extends State<StickerShop> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(StickerPack pack) => [
+    pack.name,
+    pack.shelf,
+    ...pack.tags,
+    for (final sticker in pack.stickers) ...[sticker.caption, ...sticker.words],
+  ].any((value) => value.toLowerCase().contains(_query));
 
   void _open(BuildContext context, StickerPack pack) => showModalBottomSheet(
     context: context,
@@ -27,7 +49,7 @@ class StickerShop extends StatelessWidget {
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
             Text(
-              '${pack.stickers.length} animated stickers, in your tray',
+              '${pack.stickers.length} stickers in your tray',
               style: TextStyle(color: sheet.skin.muted, fontSize: 15),
             ),
             const SizedBox(height: 16),
@@ -36,10 +58,20 @@ class StickerShop extends StatelessWidget {
               spacing: 14,
               runSpacing: 14,
               children: [
-                for (final s in pack.stickers)
-                  StickerView(s.id, size: 100, play: true),
+                for (final s in pack.stickers) StickerView(s.id, size: 100),
               ],
             ),
+            if (widget.fromChat) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Open in chat'),
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  Navigator.pop(context, pack);
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -49,7 +81,8 @@ class StickerShop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final shelves = {for (final p in packs) p.shelf};
+    final visible = _query.isEmpty ? packs : packs.where(_matches).toList();
+    final shelves = {for (final p in visible) p.shelf};
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -79,47 +112,86 @@ class StickerShop extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Material(
-                color: skin.strong,
-                borderRadius: BorderRadius.circular(18),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _open(
-                    context,
-                    packs.firstWhere((p) => p.name == 'Mana Telugu'),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: TextField(
+                controller: _search,
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: 'Search packs, languages or replies',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                  filled: true,
+                  fillColor: skin.card,
+                  border: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  child: CustomPaint(
-                    painter: const DoodlePainter(Color(0x18FFFFFF)),
-                    child: const SizedBox(
-                      height: 158,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          StickerView(
-                            'te_super',
-                            size: 138,
-                            caption: false,
-                            play: true,
-                          ),
-                          SizedBox(width: 14),
-                          Text(
-                            'New: Mana\nTelugu',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 27,
-                              height: 1.1,
-                              letterSpacing: -.5,
-                              fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            if (visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No matching stickers',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            if (_query.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Material(
+                  color: skin.strong,
+                  borderRadius: BorderRadius.circular(18),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _open(context, packs.first),
+                    child: CustomPaint(
+                      painter: const DoodlePainter(Color(0x18FFFFFF)),
+                      child: const SizedBox(
+                        height: 132,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            StickerView(
+                              'yaar_0',
+                              size: 114,
+                              caption: false,
+                              play: true,
                             ),
-                          ),
-                        ],
+                            SizedBox(width: 14),
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'Oye Yaar!\n9 reactions',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    height: 1.1,
+                                    letterSpacing: -.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
             for (final shelf in shelves) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 24, 18, 10),
@@ -133,12 +205,12 @@ class StickerShop extends StatelessWidget {
                 ),
               ),
               SizedBox(
-                height: 186,
+                height: 182,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 11),
                   children: [
-                    for (final p in packs.where((p) => p.shelf == shelf))
+                    for (final p in visible.where((p) => p.shelf == shelf))
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 5),
                         child: Material(
@@ -148,7 +220,9 @@ class StickerShop extends StatelessWidget {
                             borderRadius: BorderRadius.circular(16),
                             onTap: () => _open(context, p),
                             child: SizedBox(
-                              width: 150,
+                              width:
+                                  ((MediaQuery.sizeOf(context).width - 42) / 2)
+                                      .clamp(140.0, 190.0),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
