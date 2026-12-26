@@ -1,0 +1,15 @@
+{
+  // Your own server on Cloudflare: npm run deploy
+  // Its address is <name>.<your account>.workers.dev
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nudge",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Phone"] }],
+  // Per address. Generous, because some mobile networks share addresses.
+  "ratelimits": [{ "name": "CONNECTS", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
+  // No request logs: who connects, and when, is nobody's business.
+  "observability": { "enabled": false }
+}

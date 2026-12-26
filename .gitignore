@@ -1,0 +1,13 @@
+.DS_Store
+# Private. Whoever has these can publish updates as Nudge.
+/signing-keys/
+*.pem
+*.jks
+*.keystore
+key.properties
+.env
+# Finished APKs belong in GitHub Releases.
+/releases/
+*.apk
+# Screenshots of other apps, not ours to share.
+/app/reference/

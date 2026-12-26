@@ -1,0 +1,145 @@
+import '../voice/voice.dart';
+
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    hide Message;
+
+import '../stickers/sticker_data.dart';
+import 'models.dart';
+import 'transport.dart';
+
+/// Phone notifications, made on the phone from messages our own server
+/// delivered. No push company is involved.
+class Alerts {
+  final _plugin = FlutterLocalNotificationsPlugin();
+  (bool, bool)? _tidied;
+
+  /// The chat whose notification was tapped. Empty for a hidden one.
+  final tapped = ValueNotifier<String?>(null);
+
+  /// The app is not on screen.
+  static bool get away =>
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed;
+
+  Future<void> start() async {
+    await _plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('ic_stat_heart'),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
+      ),
+      onDidReceiveNotificationResponse: (r) => tapped.value = r.payload,
+    );
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp ?? false) {
+      tapped.value = launch!.notificationResponse?.payload;
+    }
+  }
+
+  /// Shows the phone's own permission question, once.
+  Future<void> askPermission() async {
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.requestNotificationsPermission();
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
+        ?.requestPermissions(alert: true, sound: true);
+  }
+
+  /// [secret] says only that something arrived, not from whom.
+  Future<void> show(
+    Chat chat,
+    Message m, {
+    required bool secret,
+    required bool sound,
+    required bool vibrate,
+  }) async {
+    final nudge = m.kind == MsgKind.nudge;
+    final (title, body) = secret
+        ? ('Nudge', 'You have a new notification')
+        : (chat.title, describe(m));
+    // Android fixes how a channel rings when it is made, so every choice has
+    // its own. Only the ones in use are kept.
+    String channel(String base, bool s, bool v) =>
+        '$base${s ? '-sound' : ''}${v ? '-buzz' : ''}';
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (_tidied != (sound, vibrate)) {
+      _tidied = (sound, vibrate);
+      for (final base in ['messages', 'nudges']) {
+        for (final s in [true, false]) {
+          for (final v in [true, false]) {
+            // From 1.0.3, too short for some phones to feel.
+            if (v) {
+              await android?.deleteNotificationChannel(
+                channelId: '$base${s ? '-sound' : ''}-tap',
+              );
+            }
+            if ((s, v) == (sound, vibrate)) continue;
+            await android?.deleteNotificationChannel(
+              channelId: channel(base, s, v),
+            );
+          }
+        }
+      }
+    }
+    await _plugin.show(
+      id: secret ? 2 : chat.id.hashCode & 0x7fffffff,
+      title: title,
+      body: body,
+      payload: secret ? '' : chat.id,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          channel(nudge ? 'nudges' : 'messages', sound, vibrate),
+          nudge ? 'Nudges' : 'Messages',
+          sound: RawResourceAndroidNotificationSound(nudge ? 'nudge' : 'bell'),
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.message,
+          visibility: NotificationVisibility.private,
+          color: const Color(0xFFF23B6C),
+          playSound: sound,
+          enableVibration: vibrate,
+          vibrationPattern: Int64List.fromList(
+            nudge ? [0, 50, 90, 50] : [0, 60],
+          ),
+          silent: !sound && !vibrate,
+        ),
+        iOS: DarwinNotificationDetails(presentSound: sound),
+      ),
+    );
+  }
+
+  Future<void> clear(String chatId) =>
+      _plugin.cancel(id: chatId.hashCode & 0x7fffffff);
+
+  Future<void> clearAll() => _plugin.cancelAll();
+
+  Future<void> clearSecret() => _plugin.cancel(id: 2);
+
+  static String describe(Message m) => switch (m.kind) {
+    MsgKind.nudge => m.isHand ? 'nudged you 👉' : 'nudged you 💗',
+    MsgKind.sticker => 'Sticker: ${stickerById(m.body).caption}',
+    MsgKind.words => wordsOf(m.body)?.$2 ?? 'New message',
+    MsgKind.hello => 'is on Nudge now',
+    MsgKind.nick => 'gave you a nickname',
+    MsgKind.added => 'Sticker',
+    MsgKind.named => 'Sticker: ${namedOf(m.body)?.$2 ?? ''}',
+    MsgKind.voice => switch (Voice.parse(m.body)) {
+      final v? => 'Voice message ${minutes(v.length)}',
+      null => 'Voice message',
+    },
+    MsgKind.text => m.body,
+  };
+}

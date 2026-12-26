@@ -1,0 +1,22 @@
+# DOMAIN=chat.example.com docker compose up -d
+services:
+  chat:
+    build: .
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to the name of your server}
+      TRUST_PROXY: "1"
+    volumes: [messages:/app/data]
+
+  # Gets the HTTPS certificate and renews it.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to chat:5280
+    ports: ["80:80", "443:443"]
+    volumes: [certificates:/data]
+    depends_on: [chat]
+
+volumes:
+  messages:
+  certificates:

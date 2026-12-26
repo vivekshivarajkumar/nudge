@@ -1,0 +1,10 @@
+<!-- The app's heart. The face is cut out, so it also works in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="29" android:translateY="30" android:scaleX="0.5" android:scaleY="0.5">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M50,94C20,72 2,54 2,31C2,14 14,3 28,3C37,3 45,8 50,16C55,8 63,3 72,3C86,3 98,14 98,31C98,54 80,72 50,94Z M32,30a5,7.5 0,1 0,0.01 0Z M68,30a5,7.5 0,1 0,0.01 0Z"/>
+        <path android:strokeColor="#FFD61F5C" android:strokeWidth="6" android:strokeLineCap="round"
+            android:pathData="M36,53C40,63 60,63 64,53"/>
+    </group>
+</vector>

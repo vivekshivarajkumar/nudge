@@ -1,0 +1,27 @@
+/** Settings, from process.env on Node or the Worker's variables on Cloudflare. */
+export function readConfig(env) {
+  const num = (name, fallback) => {
+    const n = Number(env[name] ?? fallback);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${name} must be a number`);
+    return n;
+  };
+  return {
+    domain: env.DOMAIN ?? 'localhost',
+    // Where the invite page sends people who do not have the app yet.
+    appSite: env.APP_SITE ?? 'https://nudge.fastapps.workers.dev/',
+    // Loopback only by default. In production a TLS proxy sits in front.
+    host: env.HOST ?? '127.0.0.1',
+    port: num('PORT', 5280),
+    // Only behind your own proxy: take the client address from X-Forwarded-For.
+    trustProxy: env.TRUST_PROXY === '1',
+    dbFile: env.DB_FILE ?? 'data/queue.db',
+    maxStanza: num('MAX_STANZA', 64 * 1024),
+    maxQueue: num('MAX_QUEUE', 1000),
+    queueDays: num('QUEUE_DAYS', 14),
+    maxPerIp: num('MAX_PER_IP', 50),
+    authMs: num('AUTH_MS', 10_000),
+    pingMs: num('PING_MS', 30_000),
+    ratePerSec: num('RATE_PER_SEC', 10),
+    rateBurst: num('RATE_BURST', 60),
+  };
+}

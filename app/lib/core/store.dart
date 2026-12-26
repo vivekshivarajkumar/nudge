@@ -1,0 +1,1189 @@
+import 'phone.dart';
+import '../text/cute_names.dart';
+import '../stickers/added.dart';
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../emoji/emoji_art.dart';
+import '../stickers/emoji_page.dart' show isOnlyEmoji;
+import 'alerts.dart';
+import 'chat_server.dart';
+import 'crypto.dart';
+import 'updates.dart';
+import '../chats/nudge_fight.dart';
+import '../voice/voice.dart';
+import '../voice/voice_player.dart';
+import '../faces/face.dart';
+import '../faces/photo.dart';
+import 'files.dart';
+import 'haptics.dart';
+import 'identity.dart';
+import 'models.dart';
+import 'sound.dart';
+import 'theme.dart';
+import 'transport.dart';
+
+class Store extends ChangeNotifier {
+  final SharedPreferences _prefs;
+  final Account account;
+
+  /// Null when this build has no server.
+  /// Null until you have signed in.
+  ChatTransport? transport;
+
+  /// Makes the connection to a server. Null in tests without one.
+  ChatTransport Function(ChatServer server)? dial;
+  ChatServer? server;
+  late final DemoReplies _demo = DemoReplies(_deliver);
+  final Sounds sounds = Sounds();
+
+  Profile profile = Profile();
+  List<Chat> _chats = [];
+  final _blocked = <String>{};
+  bool hiddenOpen = false;
+  String? openChatId;
+
+  /// Null when the build has no release key.
+  Updates? updates;
+
+  /// Voice messages. Null in tests that have no folder.
+  Files? files;
+  final player = VoicePlayer();
+
+  /// Set on a real phone; tests run without notifications.
+  Alerts? alerts;
+
+  /// Goes up when the heart should beat.
+  final bellRings = ValueNotifier(0);
+
+  /// Goes up when a nudge arrives in the open chat.
+  final nudges = ValueNotifier(0);
+
+  /// Goes up when a nudge fight ends in the open chat.
+  final nudgeFights = ValueNotifier(0);
+
+  /// The message hearts should fly out of, and since when.
+  final hearts = ValueNotifier<(String, DateTime)?>(null);
+  void heart(Message m) => hearts.value = (m.id, DateTime.now());
+
+  /// This phone's public ID, safe to share.
+  String get myId => account.id;
+
+  /// [samples] adds made-up friends, for tests only.
+  Store(this._prefs, this.account, {this.transport, bool samples = false}) {
+    final saved = _load();
+    if (saved == null) {
+      if (samples) _chats = _samples();
+    } else {
+      final j = jsonDecode(saved);
+      profile = Profile.fromJson(j['profile']);
+      _chats = [
+        for (final c in j['chats'])
+          if (samples || !'${c['id']}'.startsWith('demo-')) Chat.fromJson(c),
+      ];
+      myStickers = [
+        for (final p in j['mine'] ?? const []) AddedPack.fromJson(p),
+      ];
+      _blocked.addAll([...?(j['blocked'] as List?)?.cast<String>()]);
+    }
+    sounds.enabled = profile.sounds;
+    Haptics.enabled = profile.vibration;
+    _waitForDusk();
+    _listen();
+  }
+
+  void _listen() {
+    transport
+      ?..onMessage = _receive
+      ..onNote = _noted
+      ..onPart = _parted
+      ..onStored = _stored
+      ..onReady = _sendWaiting
+      ..online.addListener(_onlineChanged)
+      ..start();
+  }
+
+  void _hangUp() {
+    transport?.online.removeListener(_onlineChanged);
+    transport?.dispose();
+    transport = null;
+  }
+
+  void connect(ChatServer to) {
+    _hangUp();
+    server = to;
+    transport = dial?.call(to);
+    _listen();
+    notifyListeners();
+  }
+
+  /// Remembers [to] and connects. One of your own has to answer first, so
+  /// that a typing mistake does not leave you with an app that never connects.
+  Future<bool> signIn(ChatServer to) async {
+    connect(to);
+    final line = transport;
+    if (!to.isMain && line != null) {
+      final up = Completer<bool>();
+      void look() {
+        if (line.online.value && !up.isCompleted) up.complete(true);
+      }
+
+      line.online.addListener(look);
+      final late = Timer(const Duration(seconds: 12), () {
+        if (!up.isCompleted) up.complete(false);
+      });
+      look();
+      final ok = await up.future;
+      late.cancel();
+      if (transport != line) return false;
+      line.online.removeListener(look);
+      if (!ok) {
+        _hangUp();
+        server = null;
+        return false;
+      }
+    }
+    // Nudge's own is remembered as nothing, in case its address ever changes.
+    await (to.isMain
+        ? _prefs.remove('server')
+        : _prefs.setString('server', to.host));
+    return true;
+  }
+
+  var _over = false;
+
+  /// Starts the app again after [logOut].
+  Future<void> Function()? restart;
+
+  /// Deletes this account and everything it has on this phone.
+  Future<void> logOut() async {
+    _over = true;
+    wentAway();
+    _hangUp();
+    _dusk?.cancel();
+    await alerts?.clearAll();
+    await Phone.stayConnected(false);
+    await Account.forget(); // first: without it the rest cannot be read
+    await _prefs.clear();
+    await files?.removeAll();
+    await restart?.call();
+  }
+
+  bool get online => transport?.online.value ?? false;
+
+  /// Chats are encrypted on this phone too, with a key from the Keychain.
+  String? _load() {
+    final sealed = _prefs.getString('state2');
+    if (sealed == null) return _prefs.getString('state');
+    try {
+      return account.openLocal(sealed);
+    } catch (_) {
+      // Another phone's backup. Keep the data, but start fresh.
+      _prefs.setString('state_unreadable', sealed);
+      return null;
+    }
+  }
+
+  Skin get skin => Skin.of(look, dark: isNight(DateTime.now()));
+
+  Look get look => looks[profile.look % looks.length];
+
+  bool isNight(DateTime now) =>
+      profile.dark || profile.autoNight && (now.hour >= 20 || now.hour < 6);
+
+  Timer? _dusk;
+
+  /// Waits for 8 pm or 6 am, whichever is next.
+  void _waitForDusk() {
+    _dusk?.cancel();
+    if (!profile.autoNight) return;
+    final now = DateTime.now();
+    final next = [
+      for (final day in [now.day, now.day + 1])
+        for (final hour in [6, 20]) DateTime(now.year, now.month, day, hour),
+    ].firstWhere((t) => t.isAfter(now));
+    _dusk = Timer(next.difference(now) + const Duration(seconds: 1), () {
+      notifyListeners();
+      _waitForDusk();
+    });
+  }
+
+  bool get onboarded => profile.name.isNotEmpty;
+
+  List<Chat> get visibleChats => friends.where((c) => c.listed).toList();
+
+  /// Also the ones whose chat was deleted. Hidden ones only in hidden mode.
+  List<Chat> get friends {
+    int t(Chat c) => c.last?.at.millisecondsSinceEpoch ?? 0;
+    return _chats.where((c) => hiddenOpen || !c.hidden).toList()..sort(
+      (a, b) =>
+          a.pinned != b.pinned ? (a.pinned ? -1 : 1) : t(b).compareTo(t(a)),
+    );
+  }
+
+  void saveProfile(void Function(Profile p) edit) {
+    final auto = profile.autoNight;
+    final face = profile.face;
+    edit(profile);
+    if (profile.face != face) {
+      _forgetPhoto(face);
+      // Friends who miss this learn it with your next message.
+      for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
+        _tellFace(c);
+      }
+    }
+    if (profile.autoNight != auto) _waitForDusk();
+    sounds.enabled = profile.sounds;
+    Haptics.enabled = profile.vibration;
+    _commit();
+  }
+
+  /// Adds a friend from an invite, or returns the chat they already have.
+  /// Null when that chat is hidden, so an invite can never reveal it.
+  Chat? addFriend(Invite invite) {
+    for (final c in _chats) {
+      if (c.id != invite.id) continue;
+      if (c.hidden && !c.unhide && !hiddenOpen) return null;
+      if (c.request) accept(c);
+      _relist(c);
+      _commit();
+      return c;
+    }
+    _blocked.remove(invite.id);
+    final c = _newChat(invite.id, newFriend);
+    // Tells them who opened their invite, so they get you as well.
+    final hello = Message(MsgKind.hello, '', mine: true);
+    c.messages.add(hello);
+    _sendMessage(c, hello);
+    _commit();
+    return c;
+  }
+
+  Chat _newChat(String id, String name, {bool request = false}) {
+    final c = Chat(
+      id,
+      name,
+      '$firstFace~${_chats.length % faceColors.length}',
+      request: request,
+    );
+    _chats.add(c);
+    return c;
+  }
+
+  void accept(Chat c) {
+    c.request = false;
+    _tellName(c);
+    _tellFace(c);
+    // What they sent while they waited was not kept.
+    _askFace(c, '');
+    _tellDelivered(c);
+    if (openChatId == c.id) _tellSeen(c);
+    _commit();
+  }
+
+  void block(Chat c) {
+    _blocked.add(c.id);
+    _remove(c);
+    _commit();
+  }
+
+  /// Takes the chat and its messages away. A friend stays a friend, and
+  /// search still finds them.
+  void deleteChat(Chat c) {
+    c.unhide = c.hidden;
+    _drop(c);
+    _commit();
+  }
+
+  void _drop(Chat c) {
+    if (c.request) return _remove(c);
+    final last = c.messages
+        .where((m) => m.kind != MsgKind.nick && m.kind != MsgKind.hello)
+        .lastOrNull;
+    if (last != null) {
+      c
+        ..lastMine = last.mine
+        ..lastAt = last.at;
+    }
+    c.messages.forEach(_forgetFile);
+    c.messages.clear();
+    c
+      ..gone = true
+      ..pinned = false
+      ..burst = false
+      ..unread = 0;
+    alerts?.clear(c.id);
+  }
+
+  /// One of you wrote, or the invite was opened again.
+  void _relist(Chat c) {
+    if (c.unhide) c.hidden = false;
+    c
+      ..unhide = false
+      ..gone = false;
+  }
+
+  void _remove(Chat c) {
+    _chats.remove(c);
+    _forgetPhoto(c.face);
+    c.messages.forEach(_forgetFile);
+  }
+
+  void setHidden(Chat c, bool hidden) {
+    c.hidden = hidden;
+    c.unhide = false;
+    if (hidden) alerts?.clear(c.id); // it would still show the name
+    _commit();
+  }
+
+  void togglePin(Chat c) {
+    c.pinned = !c.pinned;
+    _commit();
+  }
+
+  void deleteMessage(Chat c, Message m) {
+    c.messages.remove(m);
+    c.gone = false; // an emptied chat is not a deleted one
+    _forgetFile(m);
+    _commit();
+  }
+
+  /// Empties the chat on this phone. The friend and the nickname stay.
+  void clearChat(Chat c) {
+    c.messages.forEach(_forgetFile);
+    c.messages.clear();
+    c.gone = false;
+    c.unread = 0;
+    alerts?.clear(c.id);
+    _commit();
+  }
+
+  /// The same sticker may be in other messages or among your own.
+  void _forgetFile(Message m) {
+    final file = m.file?.$1;
+    if (file == null) return;
+    scheduleMicrotask(() {
+      if (!_filesInUse.contains(file)) files?.remove(file);
+    });
+  }
+
+  void _forgetPhoto(String face) {
+    final file = PhotoRef.parse(face)?.file;
+    if (file == null) return;
+    scheduleMicrotask(() {
+      if (!_filesInUse.contains(file)) files?.remove(file);
+    });
+  }
+
+  /// Keeps a cut out photo and returns the picture it makes, or null.
+  Future<String?> savePhoto(Uint8List jpeg) async {
+    final into = files;
+    if (into == null || Files.partsOf(jpeg.length) > PhotoRef.most) return null;
+    final id = newId();
+    return '${PhotoRef(id, await into.save(id, jpeg))}';
+  }
+
+  Set<String> get _filesInUse => {
+    ?PhotoRef.parse(profile.face)?.file,
+    for (final c in _chats) ?PhotoRef.parse(c.face)?.file,
+    for (final c in _chats)
+      for (final m in c.messages) ?m.file?.$1,
+    for (final p in myStickers)
+      for (final s in p.stickers) ?AddedRef.parse(s)?.file,
+  };
+
+  /// Throws out files of messages that are long gone.
+  void tidyFiles() => files?.tidy(_filesInUse);
+
+  // Your own stickers -------------------------------------------------------
+
+  /// Newest pack first.
+  List<AddedPack> myStickers = [];
+  static const _loose = 'Yours';
+
+  /// How many of [pictures] could be added. Without a [name] they join the
+  /// ones that were added one by one.
+  Future<int> addStickers(String name, List<Uint8List> pictures) async {
+    final into = files;
+    if (into == null) return 0;
+    final made = <String>[];
+    for (final p in pictures) {
+      final small = await shrinkSticker(p);
+      if (small == null) continue;
+      final id = newId();
+      made.add('${AddedRef(id, await into.save(id, small))}');
+    }
+    if (made.isEmpty) return 0;
+    final title = String.fromCharCodes(name.trim().runes.take(40));
+    title.isEmpty
+        ? _addLoose(made)
+        : myStickers.insert(0, AddedPack(title, made));
+    await _commit();
+    return made.length;
+  }
+
+  void _addLoose(List<String> made) {
+    final loose = myStickers.where((p) => p.name == _loose).firstOrNull;
+    if (loose != null) myStickers.remove(loose);
+    myStickers.insert(0, AddedPack(_loose, [...made, ...?loose?.stickers]));
+  }
+
+  bool hasSticker(String body) =>
+      myStickers.any((p) => p.stickers.contains(body));
+
+  /// Keeps one that a friend sent.
+  void keepSticker(String body) {
+    if (hasSticker(body)) return;
+    _addLoose([body]);
+    _commit();
+  }
+
+  /// Takes out [one], or the whole pack.
+  void removeStickers(AddedPack pack, String? one) {
+    final gone = one == null ? [...pack.stickers] : [one];
+    pack.stickers.removeWhere(gone.contains);
+    if (pack.stickers.isEmpty) myStickers.remove(pack);
+    for (final s in gone) {
+      _forgetFile(Message(MsgKind.added, s, mine: true));
+    }
+    _commit();
+  }
+
+  void setTheme(Chat c, int theme) {
+    c.theme = theme;
+    _commit();
+  }
+
+  void open(Chat c) {
+    openChatId = c.id;
+    c.unread = 0;
+    alerts?.clear(c.id);
+    _tellSeen(c);
+    _ask(c);
+    if (c.burst) {
+      c.burst = false;
+      nudgeFights.value++;
+    }
+    _commit();
+  }
+
+  void closeChat() {
+    player.stop();
+    openChatId = null;
+    _asking?.cancel();
+  }
+
+  // Who is here now ----------------------------------------------------------
+  // Phones ask each other, encrypted, so the server is not told anything new.
+
+  final _here = <String, Timer>{};
+  final _answered = <String, DateTime>{};
+  Timer? _asking;
+  static const _askEvery = Duration(seconds: 15);
+
+  bool isHere(Chat c) => online && _here.containsKey(c.id);
+  bool get _away => _outside || alerts != null && Alerts.away;
+  bool _outside = false;
+
+  /// Null when it is not known, or not shared.
+  String? lastSeen(Chat c) => c.lastSeen == null || !profile.shareSeen
+      ? null
+      : lastSeenText(c.lastSeen!, DateTime.now());
+
+  void setMerge(Chat c, bool on) {
+    c.mergeNudges = on;
+    _commit();
+  }
+
+  void _ask(Chat c) {
+    _asking?.cancel();
+    if (c.isDemo || c.request || transport == null) return;
+    void ask() {
+      if (_away || !profile.shareSeen) return;
+      _answered[c.id] = DateTime.now(); // so they know if we leave
+      transport!.sendNote(c.id, Note(NoteKind.here, newId(), 'ask'));
+    }
+
+    ask();
+    _asking = Timer.periodic(_askEvery, (_) {
+      ask();
+      notifyListeners(); // "last seen" grows older
+    });
+  }
+
+  void _isHere(Chat c, {required bool asks}) {
+    _here[c.id]?.cancel();
+    _here[c.id] = Timer(_askEvery * 2.5, () => _left(c.id));
+    c.lastSeen = DateTime.now();
+    if (asks) _answer(c);
+  }
+
+  /// Here, or when this phone was last used, or that it is not shared.
+  void _answer(Chat c) {
+    final before = _answered[c.id], now = DateTime.now();
+    if (before != null && now.difference(before).inSeconds.abs() < 3) return;
+    _answered[c.id] = now;
+    if (profile.shareSeen && !_away) {
+      transport?.sendNote(c.id, Note(NoteKind.here, newId()));
+      return;
+    }
+    final used = _prefs.getInt('used');
+    if (profile.shareSeen && used == null) return;
+    final ago = max(0, now.millisecondsSinceEpoch - (used ?? 0)) ~/ 1000;
+    transport?.sendNote(
+      c.id,
+      Note(NoteKind.gone, newId(), profile.shareSeen ? '$ago' : 'hide'),
+    );
+  }
+
+  /// They are not in the app, and say since when.
+  void _isGone(Chat c, String body) {
+    final ago = body.isEmpty ? 0 : int.tryParse(body);
+    c.lastSeen = ago == null || ago < 0 || ago > 4e8
+        ? null
+        : DateTime.now().subtract(Duration(seconds: ago));
+    _here.remove(c.id)?.cancel();
+    _commit();
+  }
+
+  void _left(String id) {
+    _here.remove(id)?.cancel();
+    notifyListeners();
+  }
+
+  /// Left the app: friends who were just told you are here learn it at once.
+  void wentAway() {
+    _outside = true;
+    _prefs.setInt('used', DateTime.now().millisecondsSinceEpoch);
+    for (final MapEntry(key: id, value: at) in _answered.entries) {
+      if (DateTime.now().difference(at) > _askEvery * 3) continue;
+      transport?.sendNote(id, Note(NoteKind.gone, newId()));
+    }
+    _answered.clear();
+  }
+
+  void _onlineChanged() {
+    if (!online) {
+      for (final t in _here.values) {
+        t.cancel();
+      }
+      _here.clear();
+    }
+    notifyListeners();
+  }
+
+  /// Back in the app: whatever arrived in the chat on screen is now read.
+  void cameBack() {
+    _outside = false;
+    if (profile.autoNight) {
+      _waitForDusk(); // clocks stand still while a phone sleeps
+      notifyListeners();
+    }
+    transport?.wake();
+    alerts?.clearSecret();
+    final c = chatById(openChatId ?? '');
+    if (c == null) return;
+    c.unread > 0 ? open(c) : _ask(c);
+  }
+
+  /// Null for a hidden chat while hidden mode is locked.
+  Chat? chatById(String id) =>
+      _chats.where((c) => c.id == id && (hiddenOpen || !c.hidden)).firstOrNull;
+
+  /// [bytes] is the sound as it was recorded.
+  Future<void> sendVoice(
+    Chat c,
+    List<int> bytes,
+    Duration length,
+    List<int> wave, {
+    Message? reply,
+  }) async {
+    final id = newId();
+    final parts = await files!.save(id, Uint8List.fromList(bytes));
+    if (!_chats.contains(c)) return files!.remove(id);
+    final body = '${Voice(length, wave, parts)}';
+    _send(
+      c,
+      Message(MsgKind.voice, body, mine: true, id: id, reply: reply?.id),
+    );
+  }
+
+  /// Pieces of a file the server has. The message follows the last one, so it
+  /// can be played the moment it shows.
+  final _pieces = <String, Set<int>>{};
+
+  Future<void> _sendMessage(Chat c, Message m) async {
+    final to = transport;
+    if (to == null) return;
+    final file = m.file;
+    if (file == null) return to.send(c.id, m, profile.name, profile.face);
+    _pieces[m.id] = {};
+    for (var i = 0; i < file.$2; i++) {
+      final bytes = await files?.part(file.$1, i);
+      if (bytes == null) return;
+      to.sendPart(c.id, Part(m.id, file.$1, i, bytes));
+    }
+  }
+
+  void _pieceStored(String message, int i) {
+    if (_photos[message] case final photo?) {
+      photo.left.remove(i);
+      if (photo.left.isNotEmpty) return;
+      _photos.remove(message);
+      return _sayFace(photo.to, photo.face);
+    }
+    final got = _pieces[message]?..add(i);
+    if (got == null) return;
+    for (final c in _chats) {
+      final m = c.message(message);
+      if (m == null) continue;
+      if (got.length < (m.file?.$2 ?? 0)) return;
+      _pieces.remove(message);
+      transport?.send(c.id, m, profile.name, profile.face);
+      return;
+    }
+  }
+
+  Future<void> _parted(Part p) async {
+    final c = _chats.where((c) => c.id == p.from).firstOrNull;
+    if (c == null || c.request) return;
+    await files?.savePart(p.file, p.index, p.bytes);
+  }
+
+  void send(Chat c, MsgKind kind, String body, {Message? reply}) =>
+      _send(c, Message(kind, body, mine: true, reply: reply?.id));
+
+  void _send(Chat c, Message m) {
+    final kind = m.kind;
+    _relist(c);
+    c.messages.add(m);
+    if (endsNudgeFight(c)) nudgeFights.value++;
+    _typedAt = null;
+    if (_isSweet(c, m)) heart(m);
+    sounds.play(kind == MsgKind.nudge ? Tone.nudge : Tone.sent);
+    Haptics.play(kind == MsgKind.nudge ? Haptic.nudge : Haptic.tick);
+    if (c.isDemo) {
+      _demo.send(c.id, m);
+    } else {
+      _sendMessage(c, m);
+    }
+    _commit();
+  }
+
+  /// Puts an emoji on a message, or takes it off when [emoji] is empty.
+  void react(Chat c, Message m, String emoji) {
+    m.myReaction = emoji.isEmpty ? null : emoji;
+    if (!c.isDemo) {
+      m.reactNote = newId();
+      _sendReaction(c, m);
+    }
+    _commit();
+  }
+
+  void _sendReaction(Chat c, Message m) => transport?.sendNote(
+    c.id,
+    Note(NoteKind.react, m.reactNote!, '${m.id}|${m.myReaction ?? ''}'),
+  );
+
+  void _reacted(Chat c, String body) {
+    final cut = body.indexOf('|');
+    final m = cut < 0 ? null : c.message(body.substring(0, cut));
+    final emoji = body.substring(cut + 1);
+    final one = isOnlyEmoji(emoji) && emoji.characters.length == 1;
+    if (m == null || !(emoji.isEmpty || one)) return;
+    m.theirReaction = emoji.isEmpty ? null : emoji;
+    if (one && openChatId == c.id && !_away) {
+      if (NudgeEmoji.of(emoji) == NudgeEmoji.love) heart(m);
+      Haptics.play(Haptic.tick);
+    }
+  }
+
+  /// Gives a friend a nickname both of you see, or takes it away when empty.
+  void setNick(Chat c, String text) {
+    final nick = text.trim().isEmpty ? null : cleanName(text);
+    if (nick == c.nick) return;
+    c.nick = nick;
+    _nickLine(c, nick, mine: true);
+    if (!c.isDemo) {
+      c.nickNote = newId();
+      _sendNick(c);
+    }
+    _commit();
+  }
+
+  void _sendNick(Chat c) =>
+      transport?.sendNote(c.id, Note(NoteKind.nick, c.nickNote!, c.nick ?? ''));
+
+  void _nicked(Chat c, String body) {
+    final nick = body.trim().isEmpty ? null : cleanName(body);
+    if (nick == c.myNick) return;
+    c.myNick = nick;
+    _nickLine(c, nick, mine: false);
+    if (openChatId == c.id && !_away) Haptics.play(Haptic.tap);
+  }
+
+  void _nickLine(Chat c, String? nick, {required bool mine}) {
+    // Trying out a few names leaves one line, not a pile.
+    if (c.last case final m? when m.kind == MsgKind.nick && m.mine == mine) {
+      c.messages.remove(m);
+    }
+    final m = Message(MsgKind.nick, nick ?? '', mine: mine, sent: true);
+    c.messages.add(m);
+    if (nick != null && openChatId == c.id) heart(m);
+  }
+
+  /// Just a sweet name and nothing else deserves hearts.
+  bool _isSweet(Chat c, Message m) =>
+      m.kind == MsgKind.named ||
+      m.kind == MsgKind.text && cuteName(m.body, c.nickIn(m)) != null;
+
+  /// Tells a friend how far you have read. Off means they never learn it.
+  void _tellSeen(Chat c) {
+    if (!profile.shareSeen || c.request || c.isDemo) return;
+    final newest = c.messages.where((m) => !m.mine && !m.isLine).lastOrNull;
+    if (newest == null || newest.id == c.told) return;
+    c.told = newest.id;
+    c.telling = newId();
+    transport?.sendNote(c.id, Note(NoteKind.seen, c.telling!, c.told!));
+  }
+
+  final _telling = <String, Timer>{};
+
+  /// Says a message reached this phone. Strangers are not told, and a pile of
+  /// messages gets one answer.
+  void _tellDelivered(Chat c) {
+    if (c.request || c.isDemo) return;
+    c.got = c.messages
+        .where((m) => !m.mine && m.kind != MsgKind.nick)
+        .lastOrNull
+        ?.id;
+    if (c.got == null) return;
+    c.gotNote = newId();
+    _telling[c.id]?.cancel();
+    _telling[c.id] = Timer(const Duration(milliseconds: 250), () {
+      _telling.remove(c.id);
+      _sendDelivered(c);
+    });
+  }
+
+  void _sendDelivered(Chat c) {
+    final id = c.gotNote, got = c.got;
+    if (id == null || got == null || !_chats.contains(c)) return;
+    transport?.sendNote(c.id, Note(NoteKind.delivered, id, got));
+  }
+
+  /// Invites carry no name, so it comes later, encrypted and signed.
+  void _learnName(Chat c, String name) {
+    if (c.name == newFriend) c.name = name;
+  }
+
+  /// Photos on their way, until the server has every piece.
+  final _photos = <String, ({Chat to, String face, Set<int> left})>{};
+
+  /// Words about a new picture, until the server has them.
+  final _faceNotes = <String, (Chat, String)>{};
+
+  /// A photo goes first and the word that it is there after it. What does not
+  /// make it is sent again on the next connection.
+  Future<void> _tellFace(Chat c) async {
+    c.toldFace = null;
+    final face = profile.face, photo = PhotoRef.parse(face);
+    if (photo == null) return _sayFace(c, face);
+    final id = newId();
+    _photos[id] = (
+      to: c,
+      face: face,
+      left: {for (var i = 0; i < photo.parts; i++) i},
+    );
+    for (var i = 0; i < photo.parts; i++) {
+      final bytes = await files?.part(photo.file, i);
+      if (bytes == null) {
+        _photos.remove(id);
+        return;
+      }
+      transport?.sendPart(c.id, Part(id, photo.file, i, bytes));
+    }
+  }
+
+  void _sayFace(Chat c, String face) {
+    final id = newId();
+    _faceNotes[id] = (c, face);
+    transport?.sendNote(c.id, Note(NoteKind.face, id, face));
+  }
+
+  final _askedFace = <String>{};
+
+  /// Their photo is not here. Asked once for each picture.
+  void _askFace(Chat c, String face) {
+    if (!_askedFace.add('${c.id}$face')) return;
+    transport?.sendNote(c.id, Note(NoteKind.face, newId(), 'ask'));
+  }
+
+  final _answeredFace = <String, int>{};
+
+  Future<void> _faced(Chat c, String face) async {
+    if (face == 'ask') {
+      final n = _answeredFace.update(c.id, (n) => n + 1, ifAbsent: () => 1);
+      if (n > 20 || _photos.values.any((p) => p.to == c)) return;
+      return _tellFace(c);
+    }
+    if (!isFace(face) || face == c.face) return;
+    final photo = PhotoRef.parse(face);
+    if (photo != null && await files?.read(photo.file, photo.parts) == null) {
+      return _askFace(c, face);
+    }
+    final old = c.face;
+    c.face = face;
+    _forgetPhoto(old);
+  }
+
+  void _tellName(Chat c) =>
+      transport?.sendNote(c.id, Note(NoteKind.name, newId(), profile.name));
+
+  final _typing = <String, Timer>{};
+  DateTime? _typedAt;
+  bool isTyping(Chat c) => _typing.containsKey(c.id);
+
+  /// Called on every key press; tells the friend at most every 4 seconds.
+  void typing(Chat c) {
+    if (!profile.shareSeen || c.request || c.isDemo) return;
+    final now = DateTime.now(), before = _typedAt;
+    if (before != null && now.difference(before).inSeconds.abs() < 4) return;
+    _typedAt = now;
+    transport?.sendNote(c.id, Note(NoteKind.typing, newId()));
+  }
+
+  void _stopTyping(String id) => _typing.remove(id)?.cancel();
+
+  Future<void> _noted(Note n) async {
+    final c = _chats.where((c) => c.id == n.from).firstOrNull;
+    if (c == null) return;
+    if (n.kind == NoteKind.name) {
+      _learnName(c, cleanName(n.body));
+      return _commit();
+    }
+    if (c.request) {
+      // Kept for when they are accepted: it is only sent once.
+      if (n.kind != NoteKind.nick) return;
+      c.myNick = n.body.trim().isEmpty ? null : cleanName(n.body);
+      return _commit();
+    }
+    if (n.kind == NoteKind.react) {
+      _reacted(c, n.body);
+      return _commit();
+    }
+    if (n.kind == NoteKind.face) {
+      await _faced(c, n.body);
+      return _commit();
+    }
+    if (n.kind == NoteKind.nick) {
+      _nicked(c, n.body);
+      return _commit();
+    }
+    if (n.kind != NoteKind.delivered && !profile.shareSeen) {
+      if (n.kind == NoteKind.here && n.body == 'ask') _answer(c);
+      return;
+    }
+    if (n.kind == NoteKind.gone) return _isGone(c, n.body);
+    if (n.kind == NoteKind.here) {
+      _isHere(c, asks: n.body == 'ask');
+      return notifyListeners();
+    }
+    if (n.kind == NoteKind.typing) {
+      _isHere(c, asks: false);
+      _stopTyping(c.id);
+      _typing[c.id] = Timer(const Duration(seconds: 6), () {
+        _stopTyping(c.id);
+        notifyListeners();
+      });
+      return notifyListeners();
+    }
+    final upTo = c.messages.lastIndexWhere((m) => m.mine && m.id == n.body);
+    if (upTo < 0) return;
+    c.messages[upTo].sent = true;
+    // One the server never took cannot have arrived with the others.
+    for (final m in c.messages.take(upTo + 1).where((m) => m.mine && m.sent)) {
+      m.delivered = true;
+      if (n.kind == NoteKind.seen) m.read = true;
+    }
+    await _commit();
+  }
+
+  void _sendWaiting() {
+    _photos.clear();
+    _faceNotes.clear();
+    for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
+      // Not sure they have your name until you have written.
+      if (!c.messages.any((m) => m.mine)) _tellName(c);
+      _sendDelivered(c);
+      if (c.toldFace != profile.face) _tellFace(c);
+      if (c.nickNote != null) _sendNick(c);
+      if (c.id == openChatId) _ask(c);
+      if (c.telling case final id? when profile.shareSeen) {
+        transport?.sendNote(c.id, Note(NoteKind.seen, id, c.told!));
+      }
+      for (final m in c.messages.where((m) => m.mine && !m.sent)) {
+        _sendMessage(c, m);
+      }
+      for (final m in c.messages.where((m) => m.reactNote != null)) {
+        _sendReaction(c, m);
+      }
+    }
+  }
+
+  void _stored(String id) {
+    if (Part.readId(id) case (final message, final i)) {
+      return _pieceStored(message, i);
+    }
+    if (_faceNotes.remove(id) case (final c, final face)) {
+      c.toldFace = face;
+      _commit();
+      return;
+    }
+    for (final c in _chats.where((c) => c.gotNote == id)) {
+      c.gotNote = null;
+      _commit();
+      return;
+    }
+    for (final c in _chats.where((c) => c.telling == id)) {
+      c.telling = null;
+      _commit();
+      return;
+    }
+    for (final c in _chats.where((c) => c.nickNote == id)) {
+      c.nickNote = null;
+      _commit();
+      return;
+    }
+    for (final m in _chats.expand((c) => c.messages)) {
+      if (m.reactNote == id) {
+        m.reactNote = null;
+        _commit();
+        return;
+      }
+      if (m.id != id || !m.mine) continue;
+      m.sent = true;
+      _commit();
+      return;
+    }
+  }
+
+  Future<void> _receive(Envelope e) async {
+    if (_blocked.contains(e.from) || e.from == myId) return;
+    final c =
+        _chats.where((c) => c.id == e.from).firstOrNull ??
+        _newChat(e.from, e.name, request: true);
+    if (c.seen.contains(e.message.id)) return;
+    c.seen.add(e.message.id);
+    if (c.seen.length > 2000) c.seen.removeAt(0);
+    // Strangers get a little room, not an endless amount.
+    if (c.request && c.messages.length >= 20) return;
+    _learnName(c, e.name);
+    if (e.face case final face? when !c.request || !face.contains('|')) {
+      await _faced(c, face);
+    }
+    await _deliver(c.id, e.message);
+  }
+
+  Future<void> _deliver(String chatId, Message m) async {
+    final i = _chats.indexWhere((c) => c.id == chatId);
+    if (i < 0) return;
+    final c = _chats[i];
+    final away = alerts != null && Alerts.away;
+    final onScreen = openChatId == chatId && !away;
+    _relist(c);
+    c.messages.add(m);
+    if (!c.request && endsNudgeFight(c)) {
+      onScreen ? nudgeFights.value++ : c.burst = true;
+    }
+    if (onScreen && _isSweet(c, m)) heart(m);
+    _stopTyping(c.id);
+    if (!(onScreen && profile.shareSeen)) _tellDelivered(c);
+    onScreen ? _tellSeen(c) : c.unread++;
+    final secret = c.hidden && !hiddenOpen;
+    // Somebody new rings once. After that they wait for a yes.
+    if (!c.request || c.messages.length == 1) {
+      final quiet = secret && !profile.ringForHidden;
+      final nudge = onScreen && m.kind == MsgKind.nudge;
+      if (!quiet && away) {
+        // Never who or what for a hidden chat, even if hidden mode is open.
+        alerts!.show(
+          c,
+          m,
+          secret: c.hidden,
+          sound: profile.sounds,
+          vibrate: profile.vibration,
+        );
+      } else if (!quiet) {
+        sounds.play(nudge ? Tone.nudge : Tone.bell);
+        Haptics.play(nudge ? Haptic.nudge : Haptic.tap);
+      }
+      // The heart beats for hidden chats too, without saying whose they are.
+      nudge ? nudges.value++ : bellRings.value++;
+    }
+    await _commit();
+  }
+
+  /// A hidden chat has news while hidden mode is locked.
+  bool get secretWaiting =>
+      !hiddenOpen && _chats.any((c) => c.hidden && !c.request && c.unread > 0);
+
+  // Hidden mode -------------------------------------------------------------
+
+  bool get hasPattern => _prefs.getString('pattern') != null;
+
+  String _hash(String salt, List<int> dots) {
+    List<int> h = utf8.encode('$salt:${dots.join('-')}');
+    for (var i = 0; i < 20000; i++) {
+      h = sha256.convert(h).bytes;
+    }
+    return base64Encode(h);
+  }
+
+  void setPattern(List<int> dots) {
+    final r = Random.secure();
+    final salt = base64Encode(List.generate(16, (_) => r.nextInt(256)));
+    _prefs.setString('pattern', '$salt|${_hash(salt, dots)}');
+    hiddenOpen = true;
+    notifyListeners();
+  }
+
+  bool isPattern(List<int> dots) {
+    final saved = _prefs.getString('pattern');
+    if (saved == null) return false;
+    final parts = saved.split('|');
+    return parts[1] == _hash(parts[0], dots);
+  }
+
+  /// Opens hidden mode with a finger. Null when it did, otherwise what to say,
+  /// which is nothing when the user changed their mind.
+  Future<String?> unlockByFinger() async {
+    if (!profile.fingerprint || !hasPattern) return '';
+    switch (await Phone.askFingerprint()) {
+      case 'ok' when hasPattern && profile.fingerprint:
+        hiddenOpen = true;
+        notifyListeners();
+        return null;
+      case 'locked':
+        return 'Too many tries, draw your pattern';
+      case 'changed':
+        // Somebody added a finger to this phone. Only the pattern counts now.
+        saveProfile((p) => p.fingerprint = false);
+        return 'Fingerprints changed, draw your pattern';
+      default:
+        return '';
+    }
+  }
+
+  bool unlock(List<int> dots) {
+    if (!isPattern(dots)) return false;
+    hiddenOpen = true;
+    notifyListeners();
+    return true;
+  }
+
+  void lock() {
+    if (!hiddenOpen) return;
+    hiddenOpen = false;
+    notifyListeners();
+  }
+
+  /// Forgetting the pattern costs you the hidden messages. The friends stay,
+  /// still hidden, for the next pattern.
+  void resetHidden() {
+    _chats.where((c) => c.hidden).toList().forEach(_drop);
+    _prefs.remove('pattern');
+    profile.fingerprint = false;
+    hiddenOpen = false;
+    _commit();
+  }
+
+  Future<void> _commit() async {
+    if (_over) return;
+    final saving = _prefs.setString(
+      'state2',
+      account.sealLocal(
+        jsonEncode({
+          'profile': profile.toJson(),
+          'chats': _chats.map((c) => c.toJson()).toList(),
+          'blocked': _blocked.toList(),
+          'mine': [for (final p in myStickers) p.toJson()],
+        }),
+      ),
+    );
+    notifyListeners();
+    if (!await saving) throw StateError('chats could not be saved');
+    if (_prefs.containsKey('state')) await _prefs.remove('state');
+  }
+
+  static List<Chat> _samples() {
+    DateTime ago(int min) => DateTime.now().subtract(Duration(minutes: min));
+    Message s(String id, int min, {bool mine = false}) =>
+        Message(MsgKind.sticker, id, mine: mine, at: ago(min));
+    Message t(String text, int min, {bool mine = false}) =>
+        Message(MsgKind.text, text, mine: mine, at: ago(min));
+    return [
+      Chat(
+        'demo-meera',
+        'Shalini',
+        'ta_hello',
+        unread: 2,
+        pinned: true,
+        messages: [
+          t('Reached home?', 34),
+          t('Just now. The rain was mad', 31, mine: true),
+          s('cp_hug', 30, mine: true),
+          t('Filter coffee tomorrow?', 6),
+          s('bb_kiss', 5),
+        ],
+      ),
+      Chat(
+        'demo-arjun',
+        'Lini',
+        'hello',
+        messages: [
+          t('Match at 7, turf is booked', 95),
+          s('bb_dance', 92, mine: true),
+        ],
+      ),
+      Chat(
+        'demo-divya',
+        'Shals',
+        'hi_ok',
+        unread: 1,
+        messages: [t('That photo of yours', 190), s('bb_throw', 188)],
+      ),
+    ];
+  }
+
+  @override
+  void dispose() {
+    _dusk?.cancel();
+    for (final t in _typing.values) {
+      t.cancel();
+    }
+    _demo.dispose();
+    _asking?.cancel();
+    for (final t in _here.values) {
+      t.cancel();
+    }
+    _hangUp();
+    super.dispose();
+  }
+}
+
+class StoreScope extends InheritedNotifier<Store> {
+  const StoreScope({super.key, required Store store, required super.child})
+    : super(notifier: store);
+  static Store of(BuildContext c) =>
+      c.dependOnInheritedWidgetOfExactType<StoreScope>()!.notifier!;
+  static Store read(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<StoreScope>()!.notifier!;
+}

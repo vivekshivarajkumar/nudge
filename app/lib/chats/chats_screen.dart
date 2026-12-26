@@ -1,0 +1,714 @@
+import '../stickers/added.dart';
+import '../core/alerts.dart';
+import '../faces/face.dart';
+
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+import '../emoji/emoji_view.dart';
+import '../widgets/cute_icons.dart';
+import '../widgets/heart_reveal.dart';
+
+import '../core/models.dart';
+import '../core/store.dart';
+import '../core/theme.dart';
+import '../core/transport.dart';
+import '../stickers/sticker_data.dart';
+import '../stickers/sticker_view.dart';
+import '../widgets/common.dart';
+import 'add_friend.dart';
+import 'chat_screen.dart';
+import 'look_picker.dart';
+import 'open_locks.dart';
+import 'pattern_lock.dart';
+
+class ChatsScreen extends StatefulWidget {
+  /// True while the card is lowered to show the app themes.
+  final ValueNotifier<bool> dropped;
+  const ChatsScreen({super.key, required this.dropped});
+  @override
+  State<ChatsScreen> createState() => _ChatsScreenState();
+}
+
+class _ChatsScreenState extends State<ChatsScreen> {
+  final _middle = GlobalKey(); // of the theme picker
+  var _locking = false, _searching = false, _query = '';
+
+  void _tapHeart() {
+    final store = StoreScope.read(context);
+    if (store.hiddenOpen) return store.lock();
+    FocusScope.of(context).unfocus();
+    widget.dropped.value = false;
+    setState(() => _locking = !_locking);
+  }
+
+  void _options(Chat c) {
+    final store = StoreScope.read(context);
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) {
+        Widget item(
+          Cute icon,
+          String title,
+          VoidCallback onTap, {
+          String? note,
+        }) => ListTile(
+          leading: CuteIcon(icon, color: sheet.skin.ink),
+          title: Text(title),
+          subtitle: note == null ? null : Text(note),
+          onTap: () {
+            Navigator.pop(sheet);
+            onTap();
+          },
+        );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              item(
+                Cute.pin,
+                c.pinned ? 'Unpin' : 'Pin to top',
+                () => store.togglePin(c),
+              ),
+              item(
+                c.hidden ? Cute.unlock : Cute.lock,
+                c.hidden ? 'Unhide chat' : 'Hide chat',
+                () {
+                  store.setHidden(c, !c.hidden);
+                  if (c.hidden && !store.hasPattern) {
+                    setState(() => _locking = true);
+                  }
+                },
+                note: c.hidden
+                    ? 'Show it in the normal list again'
+                    : 'Tap the heart to see it later',
+              ),
+              item(Cute.trash, 'Delete chat', () async {
+                if (await confirm(
+                  context,
+                  'Delete chat with ${c.title}?',
+                  c.request
+                      ? 'Its messages cannot be recovered.'
+                      : 'Its messages cannot be recovered. ${c.title} stays '
+                            'your friend: find them with search.',
+                  'Delete',
+                )) {
+                  store.deleteChat(c);
+                }
+              }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final skin = context.skin;
+    // Searching also finds friends whose chat was deleted.
+    final chats = (_searching ? store.friends : store.visibleChats)
+        .where(
+          (c) => '${c.title}\n${c.name}'.toLowerCase().contains(
+            _query.toLowerCase(),
+          ),
+        )
+        .toList();
+    return ValueListenableBuilder(
+      valueListenable: widget.dropped,
+      builder: (_, down, child) => LookPage(
+        colors: skin.backdrop,
+        look: store.look,
+        open: down && !store.hiddenOpen,
+        from: _middle,
+        plain: store.hiddenOpen,
+        child: child!,
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _tapHeader,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 14, 8),
+                  child: ValueListenableBuilder(
+                    valueListenable: widget.dropped,
+                    builder: (_, down, bar) => AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      child: down && !store.hiddenOpen
+                          ? const NightSwitch()
+                          : bar!,
+                    ),
+                    child: Row(
+                      children: [
+                        HeartButton(
+                          open: _locking || store.hiddenOpen,
+                          waiting: store.secretWaiting,
+                          onTap: _tapHeart,
+                        ),
+                        Expanded(
+                          child: _searching
+                              ? PillField(
+                                  hint: 'Search friends',
+                                  autofocus: true,
+                                  onChanged: (v) => setState(() => _query = v),
+                                )
+                              : const Text(
+                                  Brand.name,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 32,
+                                    letterSpacing: -1.2,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 10),
+                        RoundButton.onColor(
+                          _searching ? Cute.close : Cute.search,
+                          tooltip: _searching ? 'Close search' : 'Search',
+                          onPressed: () => setState(() {
+                            _searching = !_searching;
+                            _query = '';
+                          }),
+                        ),
+                        const SizedBox(width: 8),
+                        RoundButton.onColor(
+                          Cute.add,
+                          tooltip: 'Add a friend',
+                          onPressed: () => showAddFriend(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ValueListenableBuilder(
+                  valueListenable: widget.dropped,
+                  builder: (_, dropped, _) => LayoutBuilder(
+                    builder: (_, box) => Stack(
+                      children: [
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 260),
+                            child: _locking
+                                ? PatternLock(
+                                    onClose: () =>
+                                        setState(() => _locking = false),
+                                  )
+                                : dropped && !store.hiddenOpen
+                                ? SizedBox(
+                                    height: _lookHeight(box.maxHeight),
+                                    child: LookPicker(middle: _middle),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ),
+                        AnimatedPositioned(
+                          // Behind the fade the card is already up.
+                          duration: Duration(
+                            milliseconds: store.hiddenOpen ? 0 : 460,
+                          ),
+                          curve: Curves.easeInOutCubicEmphasized,
+                          top: _locking
+                              ? PatternLock.height(store)
+                              : dropped && !store.hiddenOpen
+                              ? _lookHeight(box.maxHeight)
+                              : 0,
+                          left: dropped && !_locking ? 14 : 0,
+                          right: dropped && !_locking ? 14 : 0,
+                          height: box.maxHeight,
+                          child: _card(store, skin, chats, dropped || _locking),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Tall, so the page itself shows what a theme looks like.
+  static double _lookHeight(double room) => max(190, room * .54);
+
+  /// Anywhere on the header but its buttons: show or put away the themes.
+  void _tapHeader() {
+    if (_locking) return _raise();
+    if (_searching || StoreScope.read(context).hiddenOpen) return;
+    widget.dropped.value = !widget.dropped.value;
+  }
+
+  void _raise() {
+    widget.dropped.value = false;
+    setState(() => _locking = false);
+  }
+
+  /// The white card with the chats. Pull it down, or tap Chats below, to
+  /// lower it and pick an app theme.
+  Widget _card(
+    Store store,
+    Skin skin,
+    List<Chat> chats,
+    bool dropped,
+  ) => Material(
+    color: skin.page,
+    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    clipBehavior: Clip.antiAlias,
+    child: GestureDetector(
+      onTap: dropped ? _raise : null,
+      onVerticalDragEnd: !dropped
+          ? null
+          : (d) {
+              if ((d.primaryVelocity ?? 0) < 0) _raise();
+            },
+      child: AbsorbPointer(
+        absorbing: dropped,
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) {
+            if (n.dragDetails != null &&
+                n.metrics.pixels < -70 &&
+                !store.hiddenOpen) {
+              widget.dropped.value = true;
+            }
+            return false;
+          },
+          child: CustomPaint(
+            painter: store.hiddenOpen
+                ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
+                : null,
+            child: CustomScrollView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              slivers: [
+                if (store.hiddenOpen)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: TextButton.icon(
+                          onPressed: store.lock,
+                          style: TextButton.styleFrom(
+                            foregroundColor: skin.ink,
+                            backgroundColor: skin.card,
+                            shape: const StadiumBorder(),
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                          ),
+                          icon: CuteIcon(
+                            Cute.unlock,
+                            size: 22,
+                            color: skin.accent,
+                          ),
+                          label: const Text('Lock now'),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (chats.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _Empty(searching: _query.isNotEmpty),
+                  )
+                else ...[
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  SliverList.separated(
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      indent: 90,
+                      endIndent: 16,
+                      color: skin.ink.withValues(alpha: .07),
+                    ),
+                    itemCount: chats.length,
+                    itemBuilder: (_, i) => _ChatRow(
+                      chats[i],
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => ChatScreen(chats[i])),
+                      ),
+                      onLongPress: () => _options(chats[i]),
+                    ),
+                  ),
+                  if (_query.isEmpty && !store.hiddenOpen)
+                    const SliverToBoxAdapter(child: _InviteRow()),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The last row of the list, lined up with the chats above it.
+class _InviteRow extends StatelessWidget {
+  const _InviteRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return InkWell(
+      onTap: () => showAddFriend(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            const StickerView('hello', size: 60, caption: false, play: true),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                'Invite your people',
+                style: TextStyle(
+                  color: skin.accent,
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Builder(
+              builder: (button) => IconButton(
+                tooltip: 'Share my invite link',
+                onPressed: () => shareInvite(button),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(44),
+                  backgroundColor: skin.card,
+                ),
+                icon: CuteIcon(Cute.share, size: 22, color: skin.accent),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The logo to everyone else, the door to hidden chats for you. A second heart
+/// slides out when the door opens.
+class HeartButton extends StatefulWidget {
+  final bool open;
+
+  /// Winks every few seconds until the hidden news is read.
+  final bool waiting;
+  final VoidCallback onTap;
+  const HeartButton({
+    required this.open,
+    required this.waiting,
+    required this.onTap,
+  });
+  @override
+  State<HeartButton> createState() => _HeartButtonState();
+}
+
+class _HeartButtonState extends State<HeartButton>
+    with TickerProviderStateMixin {
+  late final _wink = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+  Timer? _again;
+
+  void _watch() {
+    if (!widget.waiting) {
+      _again?.cancel();
+      _again = null;
+    } else {
+      _again ??= Timer.periodic(const Duration(milliseconds: 3200), (_) {
+        if (!_c.isAnimating) _wink.forward(from: 0);
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(HeartButton old) {
+    super.didUpdateWidget(old);
+    _watch();
+  }
+
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1150),
+  );
+  late final ValueNotifier<int> _rings = StoreScope.read(context).bellRings;
+
+  void _beat() => _c.forward(from: 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _rings.addListener(_beat);
+    _watch();
+  }
+
+  @override
+  void dispose() {
+    _rings.removeListener(_beat);
+    _again?.cancel();
+    _wink.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: Brand.name,
+    padding: const EdgeInsets.all(5),
+    onPressed: widget.onTap,
+    icon: TweenAnimationBuilder(
+      tween: Tween(end: widget.open ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOut,
+      builder: (_, open, _) => AnimatedBuilder(
+        animation: Listenable.merge([_c, _wink]),
+        builder: (_, _) {
+          final t = _c.value, fade = 1 - t;
+          final wink = sin(_wink.value * pi);
+          return CustomPaint(
+            foregroundPainter: _c.isAnimating ? _FlyingHearts(t) : null,
+            child: Transform.rotate(
+              angle: sin(t * pi * 8) * .2 * fade,
+              child: Transform.scale(
+                // Two beats, the first one stronger.
+                scale: 1 + .38 * sin(t * pi * 2).abs() * fade + .14 * wink,
+                child: HeartMark(
+                  size: 44,
+                  color: Colors.white,
+                  face: context.skin.strong,
+                  open: max(open, min(1, wink * 1.4)),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+/// Small hearts that float off the logo when somebody writes.
+class _FlyingHearts extends CustomPainter {
+  final double t;
+  _FlyingHearts(this.t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final from = size.center(Offset.zero);
+    for (final (i, (dx, dy)) in const [
+      (-20.0, -34.0),
+      (6.0, -44.0),
+      (30.0, -30.0),
+      (38.0, -4.0),
+    ].indexed) {
+      final k = Curves.easeOutCubic.transform(
+        ((t - i * .07) / .72).clamp(0.0, 1.0),
+      );
+      if (k == 0 || k == 1) continue;
+      canvas.drawPath(
+        heartPath(from + Offset(dx, dy) * (.45 + .75 * k), 7 - 2.5 * k),
+        Paint()..color = Colors.white.withValues(alpha: 1 - k * k),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FlyingHearts old) => old.t != t;
+}
+
+class _ChatRow extends StatelessWidget {
+  final Chat chat;
+  final VoidCallback onTap, onLongPress;
+  const _ChatRow(this.chat, {required this.onTap, required this.onLongPress});
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final m = chat.last;
+    final unread = chat.unread > 0;
+    final you = m != null && m.mine ? 'You: ' : '';
+    final typing = StoreScope.of(context).isTyping(chat);
+    final text = switch (m?.kind) {
+      _ when typing => 'typing…',
+      null => switch (chat.lastAt) {
+        null => 'Say hi with a sticker',
+        final at =>
+          '${chat.lastMine! ? 'You texted last' : '${chat.title} texted you last'}'
+              ' · ${agoText(at, DateTime.now())}',
+      },
+      MsgKind.text => '$you${m!.body}',
+      MsgKind.sticker => '$you${stickerById(m!.body).caption}',
+      MsgKind.words => '$you${wordsOf(m!.body)?.$2 ?? ''}',
+      MsgKind.hello =>
+        m!.mine ? 'You added ${chat.name}' : 'Opened your invite',
+      MsgKind.nudge =>
+        '${m!.mine ? 'You nudged' : 'Nudged you'} ${m.isHand ? '👉' : '💗'}',
+      MsgKind.nick => nickLine(m!, chat),
+      MsgKind.named => '$you${namedOf(m!.body)?.$2 ?? ''}',
+      MsgKind.voice || MsgKind.added => '$you${Alerts.describe(m!)}',
+    };
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        child: Row(
+          children: [
+            Face(chat.face, size: 60),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    chat.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: skin.ink,
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text.rich(
+                    TextSpan(children: emojiSpans(text, 20)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      color: typing ? skin.accent : skin.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Sticker first: the sticker itself is the preview.
+            if (m?.kind == MsgKind.added) ...[
+              const SizedBox(width: 8),
+              AddedSticker(m!.body, size: 50),
+            ],
+            if (m?.kind == MsgKind.named) ...[
+              const SizedBox(width: 8),
+              StickerView(m!.body.split('|').first, size: 54, caption: false),
+            ],
+            if (m?.kind == MsgKind.sticker) ...[
+              const SizedBox(width: 8),
+              StickerView(m!.body, size: 54, caption: false),
+            ],
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  m == null ? '' : when(m.at),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: unread ? skin.accent : skin.muted,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 22,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (chat.hidden)
+                        CuteIcon(Cute.unlock, size: 18, color: skin.accent),
+                      if (chat.pinned)
+                        CuteIcon(Cute.pin, size: 16, color: skin.muted),
+                      if (unread) ...[
+                        const SizedBox(width: 6),
+                        Badge.count(
+                          count: chat.unread,
+                          largeSize: 22,
+                          padding: const EdgeInsets.symmetric(horizontal: 7),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          textColor: Colors.white,
+                          backgroundColor: skin.strong,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  final bool searching;
+  const _Empty({required this.searching});
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 12, 32, 24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          StickerView(
+            searching ? 'bb_miss' : 'hello',
+            size: searching ? 150 : 210,
+            caption: false,
+            play: true,
+          ),
+          const SizedBox(height: 18),
+          Text(
+            searching ? 'Nobody with that name' : 'Invite your people',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: skin.ink,
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (!searching) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Send your link. When they open it, you can chat.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: skin.muted, fontSize: 16),
+            ),
+            const SizedBox(height: 22),
+            Builder(
+              builder: (button) => FilledButton.icon(
+                onPressed: () => shareInvite(button),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(220, 54),
+                  textStyle: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: const CuteIcon(Cute.share, size: 22, color: Colors.white),
+                label: const Text('Share my link'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

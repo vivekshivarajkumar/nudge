@@ -1,0 +1,86 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+
+/// The Android side: see AppEngine.kt. Every call does nothing on iPhone.
+class Phone {
+  static const _channel = MethodChannel('nudge/android');
+
+  /// Tests may change it.
+  static bool android = Platform.isAndroid;
+
+  static Future<T?> _ask<T>(String method, [Object? args]) async {
+    if (!android) return null;
+    try {
+      return await _channel.invokeMethod<T>(method, args);
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Keeps receiving while the app is closed.
+  static Future<void> stayConnected(bool on) => _ask('stayConnected', on);
+
+  /// False when Android may cut the connection to save battery.
+  static Future<bool> get batteryFree async =>
+      await _ask<bool>('batteryFree') ?? true;
+  static Future<void> askBatteryFree() => _ask('askBatteryFree');
+
+  static Future<void> haptic(String kind) => _ask('haptic', kind);
+
+  /// `ok`, `empty` when no finger was added to the phone, else `none`.
+  static Future<String> get fingerprint async =>
+      await _ask<String>('fingerprint') ?? 'none';
+
+  /// Shows Android's own box: `ok`, `cancel`, `locked` or `changed`.
+  static Future<String> askFingerprint({bool switchOn = false}) async =>
+      await _ask<String>('askFingerprint', switchOn) ?? 'cancel';
+
+  static Future<String?> get filesDir => _ask<String>('filesDir');
+
+  /// `ok`, or `ask` while Android asks for the microphone, `no` when it is
+  /// switched off for good, and null when it is in use.
+  static Future<String?> recordStart() => _ask<String>('recordStart');
+  static Future<int> recordLevel() async => await _ask<int>('recordLevel') ?? 0;
+  static Future<String?> recordStop() => _ask<String>('recordStop');
+  static Future<void> recordCancel() => _ask('recordCancel');
+
+  /// Lets the user choose pictures or pack files. Null when nothing was.
+  static Future<List<(String, List<Uint8List>)>?> pickStickers() =>
+      _stickers('pickStickers');
+
+  /// What another app just shared.
+  static Future<List<(String, List<Uint8List>)>?> takeStickers() =>
+      _stickers('takeStickers');
+
+  static Future<List<(String, List<Uint8List>)>?> _stickers(String how) async {
+    final packs = await _ask<List<Object?>>(how);
+    return packs?.map((p) {
+      final m = p! as Map;
+      return (m['name'] as String, (m['files'] as List).cast<Uint8List>());
+    }).toList();
+  }
+
+  /// One photo, empty when it could not be read, null when none was chosen.
+  static Future<Uint8List?> pickPhoto() => _ask<Uint8List>('pickPhoto');
+
+  static Future<Uint8List?> jpeg(ui.Image image) async {
+    final pixels = await image.toByteData();
+    if (pixels == null) return null;
+    return _ask<Uint8List>('jpeg', {
+      'pixels': pixels.buffer.asUint8List(),
+      'width': image.width,
+      'height': image.height,
+    });
+  }
+
+  static Future<int?> get versionCode => _ask<int>('versionCode');
+  static Future<String?> get updatesDir => _ask<String>('updatesDir');
+  static Future<bool> get canInstall async =>
+      await _ask<bool>('canInstall') ?? false;
+  static Future<void> askInstall() => _ask('askInstall');
+  static Future<void> install(String apk) => _ask('install', apk);
+}

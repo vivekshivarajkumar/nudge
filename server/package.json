@@ -1,0 +1,23 @@
+{
+  "name": "nudge-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "deploy": "wrangler deploy",
+    "deploy:main": "node --env-file=.env node_modules/wrangler/bin/wrangler.js deploy -c wrangler.main.jsonc"
+  },
+  "dependencies": {
+    "ltx": "3.1.2",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  },
+  "license": "AGPL-3.0-only"
+}
