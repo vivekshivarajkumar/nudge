@@ -17,7 +17,7 @@ export function readConfig(env) {
     dbFile: env.DB_FILE ?? 'data/queue.db',
     maxStanza: num('MAX_STANZA', 64 * 1024),
     maxQueue: num('MAX_QUEUE', 1000),
-    queueDays: num('QUEUE_DAYS', 14),
+    queueDays: num('QUEUE_DAYS', 3),
     maxPerIp: num('MAX_PER_IP', 50),
     authMs: num('AUTH_MS', 10_000),
     pingMs: num('PING_MS', 30_000),

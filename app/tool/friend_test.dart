@@ -5,6 +5,8 @@
 // act: say-nudge, say-text with the words inside, do-type, do-react, or do-open (seen).
 import 'dart:io';
 
+import 'package:vodozemac/vodozemac.dart' as olm;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
@@ -16,6 +18,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 void main() {
+  setUpAll(
+    () => olm.init(
+      libraryPath: '${Directory.current.path}/build/olm-host/debug/',
+    ),
+  );
   test('friend', () async {
     final env = Platform.environment, out = env['OUT']!;
     final na = await SodiumSumoInit.init();
@@ -28,6 +35,7 @@ void main() {
         account,
         Uri.parse(env['SERVER'] ?? 'ws://127.0.0.1:${env['PORT']}/ws'),
         env['DOMAIN'] ?? 'localhost',
+        await SharedPreferences.getInstance(),
       ),
     );
     s.sounds.enabled = false;

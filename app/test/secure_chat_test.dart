@@ -2,10 +2,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:vodozemac/vodozemac.dart' as olm;
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/olm.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/faces/photo.dart';
 import 'package:nudge/core/identity.dart';
@@ -79,6 +83,7 @@ class Server {
   }
 }
 
+final sessionStores = <String, SharedPreferences>{};
 Future<Store> phone(Account a, String name, {int? port}) async {
   SharedPreferences.setMockInitialValues({});
   final s = Store(
@@ -88,11 +93,13 @@ Future<Store> phone(Account a, String name, {int? port}) async {
       a,
       Uri.parse('ws://127.0.0.1:${port ?? Server.port}/ws'),
       'localhost',
+      sessionStores[a.id] ??= await SharedPreferences.getInstance(),
     ),
   );
   s.sounds.enabled = false;
   s.saveProfile(
     (p) => p
+      ..shareSeen = true
       ..name = name
       ..sounds = false,
   );
@@ -103,6 +110,45 @@ Chat? chatWith(Store s, Account a) =>
     s.visibleChats.where((c) => c.id == a.id).firstOrNull;
 
 void main() {
+  setUpAll(
+    () => olm.init(
+      libraryPath: '${Directory.current.path}/build/olm-host/debug/',
+    ),
+  );
+  test(
+    'Olm handles simultaneous setup, restart, reordering and replay',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final people = [person(), person()]..sort((x, y) => x.id.compareTo(y.id));
+      final a = people.first, b = people.last;
+      OlmChannel first() => OlmChannel(a, b.id, prefs);
+      OlmChannel second() => OlmChannel(b, a.id, prefs);
+      final x = first(), y = second();
+      final request = x.begin(), offer = y.begin();
+      await x.save();
+      await y.save();
+      expect(second().receive(request, live: false)!.reply, offer);
+      final initiator = first();
+      final pre = initiator.receive(offer, live: false)!.reply!;
+      await initiator.save();
+      final responder = second();
+      final ack = responder.receive(pre, live: false)!.reply!;
+      await responder.save();
+      final sending = first();
+      expect(sending.receive(ack, live: false)!.text, '');
+      final one = sending.encrypt('one'), two = sending.encrypt('two');
+      await sending.save();
+      final receiving = second();
+      expect(receiving.receive(two, live: false)!.text, 'two');
+      await receiving.save();
+      expect(second().receive(two, live: false), isNull);
+      expect(second().receive(one, live: false)!.text, 'one');
+      expect(second().receive(bytes('{"v":1}'), live: false), isNull);
+      expect(first().receive(offer, live: false), isNull);
+    },
+  );
+
   group('encryption', () {
     final a = person(), b = person(), eve = person();
 
@@ -153,6 +199,61 @@ void main() {
       expect(l.length, 1);
     });
   });
+
+  test(
+    'themes sync only within a pair, including offline and concurrent edits',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('nudge-theme');
+      final db = '${dir.path}/q.db';
+      var server = Server(db);
+      await server.start();
+      final a = person(), b = person(), other = person();
+      final pa = await phone(a, 'Asha'), pb = await phone(b, 'Ravi');
+      try {
+        await until(() => pa.online && pb.online, 'both online');
+        final ab = pa.addFriend(Invite(b.id))!;
+        await until(() => chatWith(pb, a) != null, 'invite');
+        final ba = chatWith(pb, a)!;
+        pb.accept(ba);
+        await until(() => ab.name == 'Ravi', 'accepted');
+        final ac = pa.addFriend(Invite(other.id))!;
+        pa.saveProfile((p) => p.shareSeen = false);
+        pb.saveProfile((p) => p.shareSeen = false);
+        final unread = ba.unread;
+        pa.setTheme(ab, 4);
+        await until(() => ba.theme == 4 && !ab.themePending, 'A to B');
+        expect(ba.unread, unread);
+        expect(ac.theme, 0);
+        pb.setTheme(ba, 15);
+        await until(() => ab.theme == 15 && !ba.themePending, 'B to A');
+        expect(ac.theme, 0);
+
+        await server.stop();
+        await until(() => !pa.online && !pb.online, 'both offline');
+        pa.setTheme(ab, 1);
+        pb.setTheme(ba, 2);
+        final winner = ab.themeChange!.compareTo(ba.themeChange!) > 0 ? 1 : 2;
+        server = Server(db);
+        await server.start();
+        await until(
+          () =>
+              ab.theme == winner &&
+              ba.theme == winner &&
+              !ab.themePending &&
+              !ba.themePending,
+          'concurrent edits converge',
+        );
+        expect(ac.theme, 0);
+        pb.setTheme(ba, 0);
+        await until(() => ab.theme == 0 && !ba.themePending, 'shared reset');
+      } finally {
+        pa.transport!.dispose();
+        pb.transport!.dispose();
+        await server.stop();
+        dir.deleteSync(recursive: true);
+      }
+    },
+  );
 
   test('two phones: invite, accept, chat, offline, restart', () async {
     final dir = Directory.systemTemp.createTempSync('nudge');

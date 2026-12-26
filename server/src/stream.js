@@ -192,15 +192,14 @@ export class Stream {
 
   /** Something that is only worth having now. No seq, so nothing to confirm. */
   pass(from, mid, body) {
-    if (this.state === 'ready') this.#write(this.#message(from, mid, body));
+    if (this.state === 'ready') this.#write(this.#message(body));
   }
 
-  #message(from, mid, body, seq) {
+  #message(body, seq) {
     const m = el('message', {
       xmlns: CLIENT,
       type: 'chat',
-      id: mid,
-      from: `${from}@${this.domain}`,
+      // Phones authenticate the sender and message ID inside the ciphertext.
       to: `${this.id}@${this.domain}`,
     });
     m.c('payload', seq === undefined ? { xmlns: E2E } : { xmlns: E2E, seq: String(seq) }).t(body);
@@ -218,7 +217,7 @@ export class Stream {
         const seq = Number(row.seq);
         this.sent = seq;
         this.inFlight.add(seq);
-        this.#write(this.#message(row.sender, row.mid, row.body, seq));
+        this.#write(this.#message(row.body, seq));
       }
     }
   }

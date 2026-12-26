@@ -18,6 +18,7 @@ import 'chat_server.dart';
 import 'crypto.dart';
 import 'updates.dart';
 import '../chats/nudge_fight.dart';
+import '../chats/chat_themes.dart' show chatThemes;
 import '../voice/voice.dart';
 import '../voice/voice_player.dart';
 import '../faces/face.dart';
@@ -88,6 +89,13 @@ class Store extends ChangeNotifier {
         for (final c in j['chats'])
           if (samples || !'${c['id']}'.startsWith('demo-')) Chat.fromJson(c),
       ];
+      if (j['hiddenVault'] case final String sealed) {
+        final records =
+            jsonDecode(account.openLocal(sealed, hidden: true)) as List;
+        _chats.addAll(records.map((c) => Chat.fromJson(c)..hidden = true));
+      } else if (_chats.any((c) => c.hidden)) {
+        scheduleMicrotask(_commit);
+      }
       myStickers = [
         for (final p in j['mine'] ?? const []) AddedPack.fromJson(p),
       ];
@@ -106,6 +114,9 @@ class Store extends ChangeNotifier {
       ..onPart = _parted
       ..onStored = _stored
       ..onReady = _sendWaiting
+      ..retryPeer = _sendWaiting
+      ..isBlocked = _blocked.contains
+      ..onSetupChanged = notifyListeners
       ..online.addListener(_onlineChanged)
       ..start();
   }
@@ -232,6 +243,20 @@ class Store extends ChangeNotifier {
     final auto = profile.autoNight;
     final face = profile.face;
     edit(profile);
+    if (!profile.shareSeen) {
+      _prefs.remove('used');
+      for (final id in _answered.keys) {
+        transport?.sendNote(id, Note(NoteKind.gone, newId(), 'hide'));
+      }
+      _answered.clear();
+      for (final timer in _here.values) {
+        timer.cancel();
+      }
+      _here.clear();
+      for (final chat in _chats) {
+        chat.lastSeen = null;
+      }
+    }
     if (profile.face != face) {
       _forgetPhoto(face);
       // Friends who miss this learn it with your next message.
@@ -279,6 +304,11 @@ class Store extends ChangeNotifier {
 
   void accept(Chat c) {
     c.request = false;
+    if (c.themePending) {
+      _sendTheme(c);
+    } else if (c.themeChange != null) {
+      _confirmTheme(c);
+    }
     _tellName(c);
     _tellFace(c);
     // What they sent while they waited was not kept.
@@ -334,6 +364,21 @@ class Store extends ChangeNotifier {
     _chats.remove(c);
     _forgetPhoto(c.face);
     c.messages.forEach(_forgetFile);
+  }
+
+  Future<bool> verifyContact(Chat c, String code) async {
+    if (!_chats.contains(c) || !account.matchesContact(c.id, code)) {
+      return false;
+    }
+    final previous = c.verified;
+    c.verified = true;
+    try {
+      await _commit();
+      return true;
+    } catch (_) {
+      c.verified = previous;
+      rethrow;
+    }
   }
 
   void setHidden(Chat c, bool hidden) {
@@ -457,12 +502,69 @@ class Store extends ChangeNotifier {
   }
 
   void setTheme(Chat c, int theme) {
+    if (!_chats.contains(c) || theme < 0 || theme >= chatThemes.length) return;
     c.theme = theme;
+    if (!c.isDemo) {
+      c.themeRevision++;
+      c.themeChange = newId();
+      c.themePending = true;
+      _sendTheme(c);
+    }
     _commit();
+  }
+
+  // Wait for the friend's phone to apply the theme. The server may expire
+  // an offline message before delivery, so a storage receipt isn't enough.
+  void _sendTheme(Chat c) {
+    if (!c.themePending || c.request) return;
+    transport?.sendNote(
+      c.id,
+      Note(NoteKind.theme, c.themeChange!, '${c.themeRevision}|${c.theme}'),
+    );
+  }
+
+  void _confirmTheme(Chat c) {
+    if (c.request) return;
+    transport?.sendNote(
+      c.id,
+      Note(NoteKind.themeApplied, newId(), c.themeChange!),
+    );
+  }
+
+  Future<void> _themeChanged(Chat c, Note note) async {
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(note.id)) return;
+    final fields = note.body.split('|');
+    if (fields.length != 2) return;
+    final revision = int.tryParse(fields.first, radix: 10);
+    final theme = int.tryParse(fields.last, radix: 10);
+    if (revision == null ||
+        revision < 1 ||
+        revision > 9007199254740991 ||
+        theme == null ||
+        theme < 0 ||
+        theme >= chatThemes.length) {
+      return;
+    }
+    if (revision < c.themeRevision ||
+        (revision == c.themeRevision &&
+            note.id.compareTo(c.themeChange ?? '') < 0)) {
+      _sendTheme(c);
+      return;
+    }
+    if (note.id != c.themeChange) {
+      c
+        ..theme = theme
+        ..themeRevision = revision
+        ..themeChange = note.id
+        ..themePending = false;
+      await _commit();
+    }
+    _confirmTheme(c);
   }
 
   void open(Chat c) {
     openChatId = c.id;
+    _sendTheme(c);
     c.unread = 0;
     alerts?.clear(c.id);
     _tellSeen(c);
@@ -561,6 +663,7 @@ class Store extends ChangeNotifier {
   /// Left the app: friends who were just told you are here learn it at once.
   void wentAway() {
     _outside = true;
+    if (!profile.shareSeen) return;
     _prefs.setInt('used', DateTime.now().millisecondsSinceEpoch);
     for (final MapEntry(key: id, value: at) in _answered.entries) {
       if (DateTime.now().difference(at) > _askEvery * 3) continue;
@@ -865,6 +968,14 @@ class Store extends ChangeNotifier {
   Future<void> _noted(Note n) async {
     final c = _chats.where((c) => c.id == n.from).firstOrNull;
     if (c == null) return;
+    if (n.kind == NoteKind.theme) return _themeChanged(c, n);
+    if (n.kind == NoteKind.themeApplied) {
+      if (c.themePending && c.themeChange == n.body) {
+        c.themePending = false;
+        await _commit();
+      }
+      return;
+    }
     if (n.kind == NoteKind.name) {
       _learnName(c, cleanName(n.body));
       return _commit();
@@ -887,10 +998,7 @@ class Store extends ChangeNotifier {
       _nicked(c, n.body);
       return _commit();
     }
-    if (n.kind != NoteKind.delivered && !profile.shareSeen) {
-      if (n.kind == NoteKind.here && n.body == 'ask') _answer(c);
-      return;
-    }
+    if (n.kind != NoteKind.delivered && !profile.shareSeen) return;
     if (n.kind == NoteKind.gone) return _isGone(c, n.body);
     if (n.kind == NoteKind.here) {
       _isHere(c, asks: n.body == 'ask');
@@ -916,10 +1024,11 @@ class Store extends ChangeNotifier {
     await _commit();
   }
 
-  void _sendWaiting() {
-    _photos.clear();
-    _faceNotes.clear();
+  void _sendWaiting([String? peer]) {
+    _photos.removeWhere((_, entry) => peer == null || entry.to.id == peer);
+    _faceNotes.removeWhere((_, entry) => peer == null || entry.$1.id == peer);
     for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
+      if (peer != null && peer != c.id) continue;
       // Not sure they have your name until you have written.
       if (!c.messages.any((m) => m.mine)) _tellName(c);
       _sendDelivered(c);
@@ -932,6 +1041,7 @@ class Store extends ChangeNotifier {
       for (final m in c.messages.where((m) => m.mine && !m.sent)) {
         _sendMessage(c, m);
       }
+      _sendTheme(c);
       for (final m in c.messages.where((m) => m.reactNote != null)) {
         _sendReaction(c, m);
       }
@@ -1112,7 +1222,18 @@ class Store extends ChangeNotifier {
       account.sealLocal(
         jsonEncode({
           'profile': profile.toJson(),
-          'chats': _chats.map((c) => c.toJson()).toList(),
+          'chats': [
+            for (final c in _chats)
+              if (!c.hidden) c.toJson(),
+          ],
+          if (_chats.any((c) => c.hidden))
+            'hiddenVault': account.sealLocal(
+              jsonEncode([
+                for (final c in _chats)
+                  if (c.hidden) c.toJson(),
+              ]),
+              hidden: true,
+            ),
           'blocked': _blocked.toList(),
           'mine': [for (final p in myStickers) p.toJson()],
         }),

@@ -95,6 +95,7 @@ class Note {
   final NoteKind kind;
 
   /// delivered, seen: the newest message they have, or have seen. name: what they call themself.
+  /// theme: revision|catalog index. themeApplied: the accepted change ID.
   /// react: `message id|emoji`, with no emoji to take it back.
   /// nick: what they call you, or nothing. face: their profile picture. here: they are in the app, and with
   /// `ask` they would like to know if you are too. gone: they are not, and left
@@ -126,6 +127,8 @@ enum NoteKind {
   seen,
   name,
   react,
+  theme,
+  themeApplied,
   nick,
   face,
   here,
@@ -146,6 +149,12 @@ abstract class ChatTransport {
 
   /// Signed in. Anything still waiting should be sent again.
   late void Function() onReady;
+
+  // Re-read the outbox when setup finishes so deleted messages stay deleted.
+  late void Function(String peer) retryPeer;
+  late bool Function(String peer) isBlocked;
+  late void Function() onSetupChanged;
+  bool settingUp(String peer) => false;
 
   final online = ValueNotifier(false);
   void start();

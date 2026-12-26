@@ -32,8 +32,8 @@ test('two phones chat, and the server confirms storage', async () => {
   assert.equal((await pa.next()).name, 'stored');
   const m = await pb.next();
   assert.equal(read(m), 'cipher');
-  assert.equal(m.attrs.id, mid);
-  assert.equal(m.attrs.from, `${a.id}@${DOMAIN}`);
+  assert.equal(m.attrs.id, undefined);
+  assert.equal(m.attrs.from, undefined);
 });
 
 test('typing reaches a phone that is online, and is never stored', async () => {
@@ -44,7 +44,7 @@ test('typing reaches a phone that is online, and is never stored', async () => {
   typing(`from="${b.id}@${DOMAIN}"`);
   const m = await pb.next();
   assert.equal(read(m), 'typ');
-  assert.equal(m.attrs.from, `${a.id}@${DOMAIN}`);
+  assert.equal(m.attrs.from, undefined);
   assert.equal(m.getChild('payload').attrs.seq, undefined);
   pb.ws.terminate();
   await pb.closed;
@@ -60,7 +60,7 @@ test('a forged sender is ignored', async () => {
   const [a, b, victim] = [person(), person(), person()];
   const [pa, pb] = [await new Phone().login(a), await new Phone().login(b)];
   pa.message(b.id, 'x', undefined, `from="${victim.id}@${DOMAIN}"`);
-  assert.equal((await pb.next()).attrs.from, `${a.id}@${DOMAIN}`);
+  assert.equal((await pb.next()).attrs.from, undefined);
 });
 
 test('offline messages wait, in order, until confirmed', async () => {

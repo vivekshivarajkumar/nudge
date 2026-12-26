@@ -231,7 +231,12 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   Future<void> _pickTheme() async {
-    final i = await pickChatTheme(context, chat.theme, context.skin);
+    final i = await pickChatTheme(
+      context,
+      chat.theme,
+      context.skin,
+      shared: !chat.isDemo,
+    );
     if (i != null) _store.setTheme(chat, i);
   }
 
@@ -478,6 +483,8 @@ class _Friend extends StatelessWidget {
                         ? 'Sample chat'
                         : chat.request
                         ? 'ID ${shortId(chat.id)}'
+                        : store.transport?.settingUp(chat.id) == true
+                        ? 'Waiting for peer • Both need latest app'
                         : store.isTyping(chat)
                         ? 'typing…'
                         : here

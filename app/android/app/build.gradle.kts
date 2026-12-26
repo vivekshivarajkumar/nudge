@@ -14,7 +14,7 @@ val keys = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use 
 android {
     namespace = "com.fastapps.nudge"
     compileSdk = 37 // androidx.core needs it
-    ndkVersion = "28.0.13004108"
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

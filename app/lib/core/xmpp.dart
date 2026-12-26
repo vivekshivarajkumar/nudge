@@ -1,4 +1,8 @@
 import 'files.dart';
+import 'olm.dart';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:crypto/crypto.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -23,10 +27,14 @@ class XmppTransport extends ChatTransport {
   final Account account;
   final Uri server;
   final String domain;
-  XmppTransport(this.account, this.server, this.domain);
+  final SharedPreferences prefs;
+  XmppTransport(this.account, this.server, this.domain, this.prefs);
 
-  factory XmppTransport.to(ChatServer s, Account account) =>
-      XmppTransport(account, s.socket, s.domain);
+  factory XmppTransport.to(
+    ChatServer s,
+    Account account,
+    SharedPreferences prefs,
+  ) => XmppTransport(account, s.socket, s.domain, prefs);
 
   WebSocket? _socket;
   Timer? _retry, _pace;
@@ -48,6 +56,29 @@ class XmppTransport extends ChatTransport {
   }
 
   var _work = Future<void>.value();
+  @override
+  bool settingUp(String peer) => _setup.containsKey(peer);
+  final _setup = <String, Timer>{};
+  final _wireIds = <String, String>{};
+
+  void _clearSetup() {
+    for (final t in _setup.values) {
+      t.cancel();
+    }
+    _setup.clear();
+    _wireIds.clear();
+  }
+
+  void _serial(WebSocket s, Future<void> Function() job) {
+    _work = _work
+        .then((_) async {
+          if (!_closed && s == _socket) await job();
+        })
+        .catchError((Object _) {
+          debugPrint('Secure delivery interrupted');
+          s.close();
+        });
+  }
 
   @override
   void start() => _connect();
@@ -95,6 +126,7 @@ class XmppTransport extends ChatTransport {
     _pace = null;
     _out.clear(); // unsent messages are kept by the Store
     _forgetUnsure();
+    _clearSetup();
     if (_closed) return;
     online.value = false;
     _later();
@@ -167,16 +199,15 @@ class XmppTransport extends ChatTransport {
         onReady();
       case _Step.ready:
         if (name == 'stored' || name == 'refused') {
-          _sure(x.getAttribute('id') ?? '');
-        }
-        if (name == 'stored') {
-          onStored(x.getAttribute('id') ?? '');
+          final wire = x.getAttribute('id');
+          final id = _wireIds.remove(wire);
+          if (id != null) {
+            _sure(id);
+            if (name == 'stored' && !id.startsWith('setup.')) onStored(id);
+            if (name == 'refused') _drop();
+          }
         } else if (name == 'message') {
-          // One at a time, so messages are saved in the order they arrive.
-          _work = _work.then((_) => _message(s, x)).catchError((Object e) {
-            debugPrint('message not saved: $e');
-            s.close(); // not confirmed, so the server will send it again
-          });
+          _serial(s, () => _message(s, x));
         }
     }
   }
@@ -192,24 +223,44 @@ class XmppTransport extends ChatTransport {
       cipher = null;
     }
     final opened = cipher == null ? null : account.decrypt(cipher);
-    final note = opened == null ? null : Note.decode(opened.from, opened.plain);
-    // Only live notes may come without a number, and only without one.
-    final live = note?.kind.live ?? false;
-    if (_closed) return;
-    if (seq == null) return live ? onNote(note!) : null;
-    if (note != null && !live) await onNote(note);
-    final part = opened == null || note != null
-        ? null
-        : Part.decode(opened.from, opened.plain);
-    if (_closed) return;
-    if (part != null) await onPart(part);
-    final e = opened == null || note != null || part != null
-        ? null
-        : Envelope.decode(opened.from, opened.plain);
-    if (_closed) return;
-    if (e != null) await onMessage(e);
+    if (opened != null &&
+        opened.from != account.id &&
+        !isBlocked(opened.from)) {
+      final peer = opened.from;
+      final channel = OlmChannel(account, peer, prefs);
+      final result = channel.receive(opened.plain, live: seq == null);
+      if (result != null) {
+        final text = result.text;
+        if (text != null && text.isNotEmpty) {
+          await _deliver(peer, utf8.encode(text), seq == null);
+        }
+        if (_closed) return;
+        await channel.save();
+        if (s != _socket || _closed) return;
+        if (result.reply case final reply?) _control(peer, reply);
+        if (channel.ready && _setup.containsKey(peer)) {
+          _setup.remove(peer)!.cancel();
+          retryPeer(peer);
+          onSetupChanged();
+        }
+      }
+    }
+    if (seq == null) return;
     // Broken messages are confirmed too, or they would come back for ever.
     if (s == _socket) _write('<received xmlns="$_e2e" seq="$seq"/>');
+  }
+
+  Future<void> _deliver(String peer, Uint8List plain, bool live) async {
+    final note = Note.decode(peer, plain);
+    if (note != null) {
+      if (note.kind.live == live) await onNote(note);
+      return;
+    }
+    if (live) return;
+    final part = Part.decode(peer, plain);
+    if (part != null) return onPart(part);
+    final message = Envelope.decode(peer, plain);
+    if (message != null) await onMessage(message);
   }
 
   @override
@@ -221,30 +272,83 @@ class XmppTransport extends ChatTransport {
 
   @override
   void sendNote(String friendId, Note n) {
-    if (!n.kind.live) return _queue(friendId, n.id, n.encode);
-    if (!online.value) return;
-    _write(
-      _stanza(friendId, n.id, n.encode(), '<no-store xmlns="urn:xmpp:hints"/>'),
-    );
+    _queue(friendId, n.id, n.encode, live: n.kind.live);
   }
 
-  void _queue(String friendId, String id, List<int> Function() plain) {
-    if (!online.value || _out.containsKey(id)) return;
-    if (_unsure.containsKey(id)) return;
-    _out[id] = _stanza(friendId, id, plain());
+  void _queue(
+    String peer,
+    String id,
+    List<int> Function() plain, {
+    bool live = false,
+  }) {
+    final s = _socket;
+    if (s == null || !online.value) return;
+    final data = plain();
+    _serial(s, () => _sendSecure(s, peer, id, data, live));
+  }
+
+  Future<void> _sendSecure(
+    WebSocket s,
+    String peer,
+    String id,
+    List<int> plain,
+    bool live,
+  ) async {
+    if (s != _socket ||
+        _closed ||
+        isBlocked(peer) ||
+        _out.containsKey(id) ||
+        _unsure.containsKey(id)) {
+      return;
+    }
+    final channel = OlmChannel(account, peer, prefs);
+    if (!channel.ready) {
+      if (live) return;
+      if (_setup.containsKey(peer)) return;
+      final frame = channel.begin();
+      await channel.save();
+      if (s != _socket || _closed) return;
+      _control(peer, frame);
+      _setup[peer] = Timer(const Duration(minutes: 2), () {
+        _setup.remove(peer);
+        if (!_closed && s == _socket) {
+          retryPeer(peer);
+          onSetupChanged();
+        }
+      });
+      onSetupChanged();
+      return;
+    }
+    final frame = channel.encrypt(utf8.decode(plain));
+    // Persist the next sending key before releasing any ciphertext.
+    await channel.save();
+    if (s == _socket && !_closed) _emit(peer, id, frame, live);
+  }
+
+  void _control(String peer, Uint8List frame) {
+    final id = 'setup.${sha256.convert([...ascii.encode(peer), ...frame])}';
+    if (!_out.containsKey(id) && !_unsure.containsKey(id)) {
+      _emit(peer, id, frame, false);
+    }
+  }
+
+  void _emit(String peer, String id, Uint8List frame, bool live) {
+    // Opaque retry-stable IDs hide file chunk indices from the relay.
+    final wire = Hmac(
+      sha256,
+      account.sessionKey,
+    ).convert(utf8.encode('$peer:$id')).toString();
+    final hint = live ? '<no-store xmlns="urn:xmpp:hints"/>' : '';
+    final text =
+        '<message xmlns="jabber:client" type="chat" id="$wire" '
+        'to="$peer@$domain"><payload xmlns="$_e2e">'
+        '${base64Encode(account.encryptFor(peer, frame))}</payload>'
+        '$hint</message>';
+    if (live) return _write(text);
+    _wireIds[wire] = id;
+    _out[id] = text;
     if (_pace == null) _next();
   }
-
-  String _stanza(
-    String friendId,
-    String id,
-    List<int> plain, [
-    String hint = '',
-  ]) =>
-      '<message xmlns="jabber:client" type="chat" id="$id" '
-      'to="$friendId@$domain"><payload xmlns="$_e2e">'
-      '${base64Encode(account.encryptFor(friendId, plain))}</payload>'
-      '$hint</message>';
 
   /// Slow enough that a long backlog never trips the server's flood limit.
   void _next() {
@@ -265,6 +369,7 @@ class XmppTransport extends ChatTransport {
     _retry?.cancel();
     _pace?.cancel();
     _forgetUnsure();
+    _clearSetup();
     _socket?.close();
     online.dispose();
   }

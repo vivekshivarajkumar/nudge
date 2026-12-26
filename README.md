@@ -17,6 +17,8 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 
 **Add a friend:** tap **Share my link** and send it to them. They install Nudge, tap the same link again, then choose **Open in Nudge** and **Add friend**.
 
+**Chat themes:** Tap the palette in a chat. Either person can change the theme for that conversation. Both phones need a version with shared themes. Changes sync after reconnecting. Plain follows each phone's own app colors.
+
 **Update:** Profile, then **Check for updates**.
 
 There is no backup. Logging out, uninstalling or losing the phone means starting again with a new ID.
@@ -47,19 +49,23 @@ Then open Nudge, choose **Self-hosted** and enter the address. Friends must be o
 
 ## How messages are protected
 
-Messages are signed and sealed on your phone in the style of the original Session protocol, using libsodium. The server passes them on and cannot read them.
+**Upgrade both phones together.** Let pending messages arrive before upgrading. This source version preserves saved chats and IDs. It rejects old-format messages still in transit. The first new message waits for both phones to exchange setup messages through the server. After setup, either person can send while the other is offline.
 
-What it does not do:
+New messages, attachments and chat signals use the Olm double ratchet through vodozemac. Nudge signs and seals each frame to the other phone with libsodium. After a message key is consumed and discarded, stealing the long-term identity key alone does not reveal that message from recorded traffic. Older traffic and history saved on a phone have different protections.
 
-- The server sees who messages whom, when, and roughly how much.
-- There is no forward secrecy. Somebody who steals a phone's private key can read old messages they had recorded.
-- It has not had an independent security review. Do not rely on it where being wrong is dangerous.
+**Verify a friend in person.** Open their profile from the chat, choose **Verify identity** on both phones and take turns scanning the other screen. Each QR code signs both IDs in a specific order. Each phone saves its own verification result. Verify again if either ID changes. A screenshot can be forwarded, so check the phone in person.
+
+**On the phone.** Hidden chat records use a separate random key in platform secure storage. The app can load this key for background delivery. The pattern and fingerprint control the screen. They do not prevent an attacker controlling the running app from reading hidden chats. Media has its own key shared across chats. Existing media upgrades when first read.
+
+**Privacy limits.** New profiles start with read receipts, presence and typing indicators off. The relay still sees routing IDs, network addresses, approximate sizes and timing. Queued records use pseudonyms and hourly timestamps. See the [server retention details](server/README.md#limits).
+
+[Least Authority reviewed vodozemac](https://leastauthority.com/blog/audit-of-matrix-vodozemac/). Nudge's setup exchange, storage, bindings and app integration have not had an independent security review. Avoid high-risk use.
 
 Found a hole? See [SECURITY.md](SECURITY.md).
 
 ## Build the app
 
-Needs Flutter 3.50 and the Android SDK.
+Needs Flutter 3.50, the Android SDK, NDK 28.2.13676358 and a current stable Rust toolchain installed through rustup.
 
 ```sh
 cd app
@@ -86,7 +92,7 @@ cd server && npm install && npm test
 ```
 
 ```sh
-cd app && flutter test
+cd app && flutter pub get && tool/build-olm-host.sh && flutter test
 ```
 
 ## Licence

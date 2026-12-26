@@ -128,6 +128,7 @@ class Chat {
   String face; // their profile picture
   final List<Message> messages;
   bool hidden, pinned;
+  bool verified;
 
   /// Someone new wrote first. They wait here until you accept.
   bool request;
@@ -136,6 +137,10 @@ class Chat {
   final List<String> seen;
   int unread;
   int theme;
+  // Order concurrent edits by (revision, change ID) on both phones.
+  int themeRevision;
+  String? themeChange;
+  bool themePending;
 
   /// The newest of their messages they were told you saw.
   String? told;
@@ -179,11 +184,15 @@ class Chat {
     this.face, {
     List<Message>? messages,
     this.hidden = false,
+    this.verified = false,
     this.pinned = false,
     this.request = false,
     List<String>? seen,
     this.unread = 0,
     this.theme = 0,
+    this.themeRevision = 0,
+    this.themeChange,
+    this.themePending = false,
     this.told,
     this.telling,
     this.got,
@@ -226,11 +235,15 @@ class Chat {
     'n': name,
     'f': face,
     'h': hidden,
+    'verified': verified,
     'pin': pinned,
     'rq': request,
     'seen': seen,
     'u': unread,
     'th': theme,
+    if (themeRevision > 0) 'themeRevision': themeRevision,
+    'themeChange': ?themeChange,
+    if (themePending) 'themePending': true,
     'to': told,
     'tg': telling,
     'go': got,
@@ -253,11 +266,15 @@ class Chat {
     sampleNames[j['id']] ?? j['n'],
     _sampleFaces[j['id']] ?? j['f'],
     hidden: j['h'],
+    verified: j['verified'] == true,
     pinned: j['pin'] ?? false,
     request: j['rq'] ?? false,
     seen: [...?(j['seen'] as List?)?.cast<String>()],
     unread: j['u'],
     theme: j['th'],
+    themeRevision: j['themeRevision'] ?? 0,
+    themeChange: j['themeChange'],
+    themePending: j['themePending'] ?? false,
     told: j['to'],
     telling: j['tg'],
     got: j['go'],
@@ -305,7 +322,7 @@ class Profile {
     this.sounds = true,
     this.vibration = true,
     this.ringForHidden = true,
-    this.shareSeen = true,
+    this.shareSeen = false,
     this.fingerprint = false,
     this.autoNight = false,
     this.dark = false,
@@ -334,7 +351,7 @@ class Profile {
     sounds: j['s'],
     vibration: j['v'] ?? true,
     ringForHidden: j['rh'] ?? true,
-    shareSeen: j['ss'] ?? true,
+    shareSeen: j['ss'] ?? false,
     fingerprint: j['fp'] ?? false,
     autoNight: j['an'] ?? false,
     dark: j['d'] ?? false,

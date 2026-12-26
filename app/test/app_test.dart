@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -212,7 +213,7 @@ void main() {
     await t.tap(find.text('Log out'));
     await t.pumpAndSettle();
     expect(again, 1);
-    expect(wiped, ['delete']);
+    expect(wiped, List.filled(4, 'delete'));
     expect(prefs.getKeys(), isEmpty);
     // Nothing late may write the old account back.
     s.saveProfile((p) => p.name = 'Lini');
@@ -250,6 +251,51 @@ void main() {
   });
 
   group('store', () {
+    test(
+      'verification requires the peer signature for this specific pair',
+      () async {
+        final s = await makeStore(samples: false);
+        expect(s.profile.shareSeen, isFalse);
+        final peer = Account.fromSeed(
+          SodiumSumoInit.init() as SodiumSumo,
+          Uint8List(32),
+        );
+        final c = s.addFriend(Invite(peer.id))!;
+        expect(await s.verifyContact(c, account.contactCode(peer.id)), isFalse);
+        expect(await s.verifyContact(c, peer.contactCode(friendId)), isFalse);
+        expect(await s.verifyContact(c, 'invalid'), isFalse);
+        expect(await s.verifyContact(c, peer.contactCode(account.id)), isTrue);
+        final copy = await makeStore(fresh: false, samples: false);
+        expect(copy.visibleChats.single.verified, isTrue);
+      },
+    );
+
+    test('legacy hidden chats migrate under an independent key', () async {
+      final s = await makeStore(samples: false);
+      final c = s.addFriend(Invite(friendId))!..hidden = true;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'state2',
+        account.sealLocal(
+          jsonEncode({
+            'profile': s.profile.toJson(),
+            'chats': [c.toJson()],
+          }),
+        ),
+      );
+      final updated = await makeStore(fresh: false, samples: false);
+      await Future<void>.delayed(Duration.zero);
+      expect(updated.visibleChats, isEmpty);
+      final state = jsonDecode(account.openLocal(prefs.getString('state2')!));
+      expect(state['chats'], isEmpty);
+      final blob = state['hiddenVault'] as String;
+      expect(() => account.openLocal(blob), throwsA(anything));
+      expect(account.openLocal(blob, hidden: true), contains(friendId));
+      final restored = await makeStore(fresh: false, samples: false);
+      restored.hiddenOpen = true;
+      expect(restored.visibleChats.single.id, friendId);
+    });
+
     test('hidden chats need the right pattern', () async {
       final s = await makeStore();
       final c = s.visibleChats.first;
@@ -285,6 +331,38 @@ void main() {
       expect(s.hasPattern, isFalse);
       expect(s.visibleChats.length, total - 1);
     });
+
+    test(
+      'a pending theme survives restart and ignores old or invalid changes',
+      () async {
+        final s = await makeStore(samples: false);
+        final c = s.addFriend(Invite(friendId))!;
+        s.setTheme(c, 1);
+        s.setTheme(c, 2);
+        final line = FakeLine(false);
+        final restored = Store(
+          await SharedPreferences.getInstance(),
+          account,
+          transport: line,
+        );
+        final chat = restored.visibleChats.single;
+        expect(chat.themePending, isTrue);
+        expect(chat.themeChange, c.themeChange);
+        expect(chat.themeRevision, 2);
+        await line.onNote(
+          Note(NoteKind.themeApplied, newId(), newId(), friendId),
+        );
+        expect(chat.themePending, isTrue);
+        await line.onNote(Note(NoteKind.theme, newId(), '3|999999', friendId));
+        await line.onNote(Note(NoteKind.theme, newId(), '1|3', friendId));
+        expect(chat.theme, 2);
+        expect(chat.themeRevision, 2);
+        await line.onNote(
+          Note(NoteKind.themeApplied, newId(), c.themeChange!, friendId),
+        );
+        expect(chat.themePending, isFalse);
+      },
+    );
 
     test('everything is still there after a restart', () async {
       final s = await makeStore();

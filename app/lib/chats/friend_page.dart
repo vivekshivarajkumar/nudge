@@ -1,4 +1,5 @@
 import '../faces/face.dart';
+import 'verify_contact.dart';
 
 import 'package:flutter/material.dart';
 
@@ -98,6 +99,26 @@ class FriendPage extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
+                        if (Invite.isValidId(chat.id))
+                          TextButton.icon(
+                            style: TextButton.styleFrom(foregroundColor: white),
+                            icon: Icon(
+                              chat.verified
+                                  ? Icons.verified_user
+                                  : Icons.qr_code_scanner,
+                            ),
+                            label: Text(
+                              chat.verified
+                                  ? 'Identity verified'
+                                  : 'Verify identity',
+                            ),
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => VerifyContact(chat),
+                              ),
+                            ),
+                          ),
                         if (chat.nick != null)
                           Text(
                             chat.name,

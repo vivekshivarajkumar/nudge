@@ -23,14 +23,9 @@ Uint8List? keyFromId(String id) {
   return encodeId(key) == id ? key : null;
 }
 
-/// This phone's keys. Private keys stay in the Keychain or Keystore and in
-/// libsodium's guarded memory. They are never sent anywhere.
-///
-/// Messages use the format of the original Session protocol, built only from
-/// libsodium calls: sign with your Ed25519 key, then seal the message, your
-/// key and the signature to the friend's key. The server cannot read it, and
-/// the friend can check who wrote it. It has no forward secrecy: somebody who
-/// steals a phone's private key can read past messages they had recorded.
+/// The platform's secure storage holds the identity seed and independent
+/// storage keys. Olm frames are signed and sealed to the recipient using
+/// libsodium. The inner Olm session supplies forward secrecy.
 class Account {
   static const _vaultKey = 'identity_seed_v2';
   static const _pad = 160;
@@ -39,12 +34,22 @@ class Account {
   final KeyPair _sign;
   final KeyPair _box;
   final SecureKey _local;
+  late SecureKey _hidden;
+  late SecureKey _media;
+  late Uint8List sessionKey;
+
   final String id;
 
   Account._(this._na, this._sign, this._box, this._local)
     : id = encodeId(_sign.publicKey);
 
-  factory Account.fromSeed(SodiumSumo na, Uint8List seedBytes) {
+  factory Account.fromSeed(
+    SodiumSumo na,
+    Uint8List seedBytes, {
+    Uint8List? hidden,
+    Uint8List? media,
+    Uint8List? sessions,
+  }) {
     final seed = na.secureCopy(seedBytes);
     final sign = na.crypto.sign.seedKeyPair(seed);
     final box = KeyPair(
@@ -58,7 +63,10 @@ class Account {
       ),
     );
     seed.dispose();
-    return Account._(na, sign, box, local);
+    return Account._(na, sign, box, local)
+      .._hidden = na.secureCopy(hidden ?? na.randombytes.buf(32))
+      .._media = na.secureCopy(media ?? na.randombytes.buf(32))
+      ..sessionKey = sessions ?? na.randombytes.buf(32);
   }
 
   static const _vault = FlutterSecureStorage(
@@ -68,16 +76,61 @@ class Account {
   );
 
   /// Without its keys, everything saved on this phone is unreadable for good.
-  static Future<void> forget() => _vault.delete(key: _vaultKey);
+  static Future<void> forget() async {
+    for (final key in [_vaultKey, 'hidden_v1', 'media_v1', 'sessions_v1']) {
+      await _vault.delete(key: key);
+    }
+  }
 
   /// Loads this phone's keys, making them on first run.
   static Future<Account> load() async {
     final na = await SodiumSumoInit.init();
-    final saved = await _vault.read(key: _vaultKey);
-    if (saved != null) return Account.fromSeed(na, base64Decode(saved));
-    final seed = na.randombytes.buf(32);
-    await _vault.write(key: _vaultKey, value: base64Encode(seed));
-    return Account.fromSeed(na, seed);
+    Future<Uint8List> secret(String name) async {
+      final saved = await _vault.read(key: name);
+      if (saved != null) return base64Decode(saved);
+      final value = na.randombytes.buf(32);
+      await _vault.write(key: name, value: base64Encode(value));
+      return value;
+    }
+
+    return Account.fromSeed(
+      na,
+      await secret(_vaultKey),
+      hidden: await secret('hidden_v1'),
+      media: await secret('media_v1'),
+      sessions: await secret('sessions_v1'),
+    );
+  }
+
+  // Direction matters. Scanning one's own code cannot verify the peer.
+  Uint8List _qrBody(String sender, String recipient) =>
+      utf8.encode('nudge-contact-v1\n$sender\n$recipient');
+
+  String contactCode(String peer) {
+    final proof = _na.crypto.sign.detached(
+      message: _qrBody(id, peer),
+      secretKey: _sign.secretKey,
+    );
+    return 'nudge-verify-v1:${base64UrlEncode(proof)}';
+  }
+
+  bool matchesContact(String peer, String code) {
+    const prefix = 'nudge-verify-v1:';
+    if (peer == id ||
+        keyFromId(peer) == null ||
+        !code.startsWith(prefix) ||
+        code.length != prefix.length + 88) {
+      return false;
+    }
+    try {
+      return verify(
+        base64Url.decode(code.substring(prefix.length)),
+        _qrBody(peer, id),
+        peer.substring(0, 64),
+      );
+    } on FormatException {
+      return false;
+    }
   }
 
   /// Proves to the server that this phone holds the key behind [id].
@@ -158,20 +211,20 @@ class Account {
     final nonce = _na.randombytes.buf(box.nonceBytes);
     return Uint8List.fromList([
       ...nonce,
-      ...box.easy(message: plain, nonce: nonce, key: _local),
+      ...box.easy(message: plain, nonce: nonce, key: _media),
     ]);
   }
 
-  Uint8List openBytes(Uint8List sealed) {
+  Uint8List openBytes(Uint8List sealed, {bool legacy = false}) {
     final n = _na.crypto.secretBox.nonceBytes;
     return _na.crypto.secretBox.openEasy(
       cipherText: sealed.sublist(n),
       nonce: sealed.sublist(0, n),
-      key: _local,
+      key: legacy ? _local : _media,
     );
   }
 
-  String sealLocal(String text) {
+  String sealLocal(String text, {bool hidden = false}) {
     final box = _na.crypto.secretBox;
     final nonce = _na.randombytes.buf(box.nonceBytes);
     return base64Encode([
@@ -179,19 +232,19 @@ class Account {
       ...box.easy(
         message: Uint8List.fromList(utf8.encode(text)),
         nonce: nonce,
-        key: _local,
+        key: hidden ? _hidden : _local,
       ),
     ]);
   }
 
-  String openLocal(String sealed) {
+  String openLocal(String sealed, {bool hidden = false}) {
     final all = base64Decode(sealed);
     final n = _na.crypto.secretBox.nonceBytes;
     return utf8.decode(
       _na.crypto.secretBox.openEasy(
         cipherText: Uint8List.fromList(all.sublist(n)),
         nonce: Uint8List.fromList(all.sublist(0, n)),
-        key: _local,
+        key: hidden ? _hidden : _local,
       ),
     );
   }

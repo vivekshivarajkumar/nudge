@@ -428,7 +428,12 @@ class _Small extends CustomPainter {
 }
 
 /// ThemeArt first, then the simple ones. Returns the place of the chosen theme.
-Future<int?> pickChatTheme(BuildContext context, int now, Skin app) {
+Future<int?> pickChatTheme(
+  BuildContext context,
+  int now,
+  Skin app, {
+  bool shared = true,
+}) {
   Widget tile(BuildContext sheet, int i) {
     final t = chatThemes[i], skin = t.skinFrom(app, app);
     final page = t.page ?? [skin.page, skin.page];
@@ -550,6 +555,15 @@ Future<int?> pickChatTheme(BuildContext context, int now, Skin app) {
         height: MediaQuery.sizeOf(sheet).height * .72,
         child: CustomScrollView(
           slivers: [
+            if (shared)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: Text(
+                    'Changes the theme for both of you in this chat.',
+                  ),
+                ),
+              ),
             ...group(
               sheet,
               'Everyday',

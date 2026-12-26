@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter_vodozemac/flutter_vodozemac.dart' as olm;
+
 import 'core/phone.dart';
 import 'core/files.dart';
 
@@ -19,6 +21,7 @@ import 'splash/splash_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  await olm.init();
   await _begin();
 }
 
@@ -26,7 +29,7 @@ Future<void> _begin() async {
   final prefs = await SharedPreferences.getInstance();
   final account = await Account.load();
   final store = Store(prefs, account)
-    ..dial = ((server) => XmppTransport.to(server, account))
+    ..dial = ((server) => XmppTransport.to(server, account, prefs))
     ..restart = _begin;
   if (await Phone.filesDir case final dir?) {
     store.files = Files(Directory(dir), account);

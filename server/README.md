@@ -47,5 +47,8 @@ It has its own sign-in mechanism and no rosters, presence, groups or federation,
 ## Limits
 - The Node version runs as one process. Growing past one machine means replacing `Router` and `Queue` with shared versions.
 - The server can still see who messages whom, when, and roughly how much.
-- There is no forward secrecy: someone who steals a phone's private key can read any old messages they had recorded.
+- Upgraded phones use Olm for forward secrecy. The relay treats encrypted frames as opaque. Coordinate both app upgrades and drain old-format traffic first.
+- The relay hashes mailbox identifiers, scopes sender tags to a mailbox and hashes retry IDs. Someone who knows the public IDs can still match them. The Cloudflare runtime uses the receiving phone's ID for routing. The queue does not store IP addresses.
+- Existing queue rows migrate when the queue opens. Account for older database copies and backups separately. Rolling back the server without migrating the tags back will strand queued rows.
+- Acknowledgement deletes the row. Pending messages default to three days (previously 14). Set `QUEUE_DAYS` to override. Timestamps round down to the hour, and expiration runs on a schedule. The Worker sweeps daily, so delivery and deletion times can vary.
 - Get an independent security review.

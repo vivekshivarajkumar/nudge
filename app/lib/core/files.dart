@@ -44,7 +44,18 @@ class Files {
 
   Future<Uint8List?> part(String id, int i) async {
     try {
-      return _account.openBytes(await _part(id, i).readAsBytes());
+      final file = _part(id, i);
+      final bytes = await file.readAsBytes();
+      try {
+        return _account.openBytes(bytes);
+      } catch (_) {
+        // Upgrade old attachments when first accessed.
+        final plain = _account.openBytes(bytes, legacy: true);
+        final temp = File('${file.path}.upgrade');
+        await temp.writeAsBytes(_account.sealBytes(plain), flush: true);
+        await temp.rename(file.path);
+        return plain;
+      }
     } catch (_) {
       return null;
     }
