@@ -1,3 +1,6 @@
+import 'package:nudge/core/updates.dart';
+import 'package:nudge/profile/profile_screen.dart';
+import 'package:nudge/widgets/update_bar.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/stickers/tray_history.dart';
 
@@ -68,6 +71,16 @@ Future<Store> makeStore({bool fresh = true, bool samples = true}) async {
   s.profile.sounds = false;
   s.sounds.enabled = false;
   return s;
+}
+
+class TestUpdates extends Updates {
+  TestUpdates(Account account)
+    : super(account, Uri.parse('https://x.test/'), '');
+  int checks = 0;
+  @override
+  Future<void> lookSometimes() async {
+    checks++;
+  }
 }
 
 class StickerTestFiles extends Files {
@@ -678,6 +691,63 @@ void main() {
     }
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'update banner stays on both chat lists and out of conversations and Profile',
+    (t) async {
+      const events = MethodChannel('com.llfbandit.app_links/events');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        events,
+        (_) async => null,
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          events,
+          null,
+        ),
+      );
+      final s = await makeStore();
+      final c = s.visibleChats.first;
+      final updates = TestUpdates(s.account)
+        ..offer = const Update(15, '1.3.6', 'A new update', 9, 'ab');
+      s.updates = updates;
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(theme: buildTheme(s.skin), home: const Home()),
+        ),
+      );
+      await t.pump();
+      expect(updates.checks, 1);
+      expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
+      s.setPattern([0, 1, 2, 5]);
+      s.setHidden(c, true);
+      await t.pump();
+      expect(s.hiddenOpen, isTrue);
+      expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
+      await t.tap(find.text(c.title).first);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byType(ChatScreen), findsOneWidget);
+      expect(find.byType(UpdateBar), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.byType(UpdateBar), findsOneWidget);
+      await t.tap(find.text('Profile'));
+      await t.pump();
+      expect(find.byType(UpdateBar), findsNothing);
+      t.widget<ProfileScreen>(find.byType(ProfileScreen)).onUpdateAvailable!();
+      await t.pump();
+      expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
+      await t.tap(find.byTooltip('Not now'));
+      await t.pump();
+      s.lock();
+      await t.pump();
+      expect(find.text('Nudge 1.3.6 is here'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      s.dispose();
+    },
+  );
 
   testWidgets('sticker picker preserves the hidden chat for one trip only', (
     t,

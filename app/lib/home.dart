@@ -59,14 +59,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// Asks for what nudges need, then stays connected behind the closed app.
   Future<void> _setUpAlerts() async {
+    if (!mounted) return;
     final store = StoreScope.read(context), alerts = store.alerts;
+    // Update checks must not wait for Android notification permissions.
+    unawaited(store.updates?.lookSometimes());
     if (store.classics == null) store.syncPacks();
     if (alerts == null) return;
     _alerts = alerts..tapped.addListener(_openTapped);
     _openTapped();
     await alerts.askPermission();
     await Phone.stayConnected(true);
-    await store.updates?.lookSometimes();
   }
 
   void _openTapped() {
@@ -146,7 +148,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               index: _tab,
               children: [
                 ChatsScreen(dropped: _dropped),
-                const ProfileScreen(),
+                ProfileScreen(
+                  onUpdateAvailable: () {
+                    if (_tab == 1) _go(0);
+                  },
+                ),
               ],
             ),
             bottomNavigationBar: Material(
@@ -157,8 +163,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (store.updates case final updates?
-                        when !store.hiddenOpen)
+                    if (store.updates case final updates? when _tab == 0)
                       UpdateBar(updates),
                     Container(
                       height: 64,

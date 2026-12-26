@@ -114,7 +114,15 @@ void main() {
       await u.look(asked: true);
       expect(u.hidden, isFalse);
 
-      await u.download();
+      final pending = u.download();
+      u.hide();
+      expect(await u.look(asked: true), true);
+      expect(
+        u.hidden,
+        false,
+        reason: 'a manual check reveals a running download',
+      );
+      await pending;
       expect((u.ready, u.part), (null, null));
       expect(u.problem, isNotNull);
       damaged = false;
@@ -139,6 +147,10 @@ void main() {
       final offline = make();
       await server.close(force: true);
       expect(await offline.look(), isNull, reason: 'offline is not up to date');
+      later.hide();
+      expect(await later.look(asked: true), isTrue);
+      expect(later.hidden, isFalse);
+      expect(later.ready, isNotNull);
     } finally {
       Phone.android = false;
       await server.close(force: true);

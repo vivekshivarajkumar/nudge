@@ -64,16 +64,21 @@ class Updates extends ChangeNotifier {
     await look();
   }
 
-  /// True when there is a newer version, null when the server did not answer.
+  /// True for a verified update, null if no verified result is available.
   Future<bool?> look({bool asked = false}) async {
+    if (asked && hidden && offer != null) {
+      hidden = false;
+      notifyListeners();
+    }
     if (part != null) return true;
     final mine = await Phone.versionCode;
     final raw = await _get(server.resolve('update/latest'), 64 << 10);
-    if (mine == null || raw == null) return null;
-    _checked = DateTime.now();
-    final u = read(utf8.decode(raw, allowMalformed: true));
     if (part != null) return true;
-    final newer = u != null && u.code > mine;
+    final u = raw == null ? null : read(utf8.decode(raw, allowMalformed: true));
+    // Keep the last verified offer available if the latest check failed.
+    if (mine == null || u == null) return offer == null ? null : true;
+    _checked = DateTime.now();
+    final newer = u.code > mine;
     if (!newer || u.code != offer?.code) {
       offer = newer ? u : null;
       ready = null;

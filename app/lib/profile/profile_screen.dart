@@ -17,7 +17,8 @@ import '../widgets/common.dart';
 import 'log_out.dart';
 
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  final VoidCallback? onUpdateAvailable;
+  const ProfileScreen({super.key, this.onUpdateAvailable});
 
   @override
   Widget build(BuildContext context) {
@@ -227,9 +228,12 @@ class ProfileScreen extends StatelessWidget {
                                 Cute.check,
                                 'Check for updates',
                                 onTap: () async {
-                                  // A newer one shows in the bar below.
                                   final newer = await updates.look(asked: true);
-                                  if (newer == true || !context.mounted) return;
+                                  if (!context.mounted) return;
+                                  if (newer == true) {
+                                    onUpdateAvailable?.call();
+                                    return;
+                                  }
                                   toast(
                                     context,
                                     newer == null
