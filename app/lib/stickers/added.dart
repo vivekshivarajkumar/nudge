@@ -1,3 +1,6 @@
+import 'sticker_data.dart';
+import 'sticker_view.dart';
+
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -118,6 +121,22 @@ Future<void> addStickers(BuildContext context, StickerSource source) async {
 
 Future<void> pickStickers(BuildContext context) =>
     addStickers(context, StoreScope.read(context).chooseStickers);
+
+/// A single saved sticker keeps its original format when sent again.
+class TraySticker extends StatelessWidget {
+  final String body;
+  final double size;
+  const TraySticker(this.body, {super.key, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    if (isSticker(body)) return StickerView(body, size: size);
+    if (namedOf(body) case (final id, final name)) {
+      return StickerView(id, name: name, size: size);
+    }
+    return AddedSticker(body, size: size);
+  }
+}
 
 class AddedSticker extends StatefulWidget {
   final String body;

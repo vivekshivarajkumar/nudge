@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/store.dart';
 import '../core/theme.dart';
-import '../emoji/emoji_view.dart';
+
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'added.dart';
@@ -57,7 +57,11 @@ class AddedPage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const EmojiView.ours('😋', size: 76, play: true),
+            Icon(
+              Icons.collections_bookmark_outlined,
+              size: 54,
+              color: skin.accent,
+            ),
             const SizedBox(height: 8),
             Text(
               'Add your own stickers',
@@ -120,7 +124,7 @@ class AddedPage extends StatelessWidget {
                     borderRadius: BorderRadius.circular(16),
                     onTap: () => onPick(s),
                     onLongPress: () => _remove(context, store, s, pack),
-                    child: Center(child: AddedSticker(s, size: 78)),
+                    child: Center(child: TraySticker(s, size: 78)),
                   ),
               ],
             ),

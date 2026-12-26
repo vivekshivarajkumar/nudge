@@ -1,3 +1,6 @@
+import 'package:nudge/core/files.dart';
+import 'package:nudge/stickers/tray_history.dart';
+
 import 'dart:async';
 
 import 'package:nudge/stickers/sticker_tray.dart';
@@ -65,6 +68,13 @@ Future<Store> makeStore({bool fresh = true, bool samples = true}) async {
   s.profile.sounds = false;
   s.sounds.enabled = false;
   return s;
+}
+
+class StickerTestFiles extends Files {
+  StickerTestFiles() : super(Directory.systemTemp, account);
+  @override
+  Future<Uint8List?> read(String id, int parts) async =>
+      File('../sticker-packs/tamil/tamil_1.webp').readAsBytesSync();
 }
 
 /// A server that answers, or not.
@@ -934,6 +944,139 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  test(
+    'mixed Recents and pack ranking survive restart without hidden activity',
+    () async {
+      final s = await makeStore(samples: false);
+      final c = s.addFriend(Invite(friendId))!;
+      final local = AddedPack('Test', ['${newId()}|1'], localId: 'sample');
+      s.myStickers.add(local);
+      s.send(c, MsgKind.added, local.stickers.single);
+      s.send(c, MsgKind.sticker, 'yaar_1');
+      s.send(c, MsgKind.sticker, 'tamil_1');
+      s.send(c, MsgKind.sticker, 'tamil_1');
+      s.send(c, MsgKind.text, 'hello 🥰');
+      s.send(c, MsgKind.text, 'https://giphy.com/gifs/hello-abc123?tracking=1');
+      s.trayHistory.placed.add('pals_0');
+      s.setHidden(c, true);
+      s.send(c, MsgKind.sticker, 'mochi_2');
+      s.rememberEmoji(c, '💕');
+      final copy = await makeStore(fresh: false, samples: false);
+      final history = copy.trayHistory;
+      expect(history.items, [
+        (RecentKind.gif, 'https://giphy.com/gifs/hello-abc123'),
+        (RecentKind.emoji, '🥰'),
+        (RecentKind.sticker, 'tamil_1'),
+        (RecentKind.sticker, 'yaar_1'),
+        (RecentKind.sticker, local.stickers.single),
+      ]);
+      expect(history.scores(), {'local:sample': 1, 'yaar_0': 1, 'tamil_0': 2});
+      expect(
+        history.ranked(
+          ['yaar_0', 'mochi_0', 'pals_0', 'tamil_0', 'local:sample'],
+          {'mochi_0'},
+          history.scores(),
+        ),
+        ['mochi_0', 'tamil_0', 'pals_0', 'yaar_0', 'local:sample'],
+      );
+      copy.removeStickers(copy.myStickers.single, null);
+      expect(history.items.length, 4);
+      expect(history.scores().containsKey('local:sample'), false);
+      copy.clearRecents();
+      expect(history.items, isEmpty);
+      copy.dispose();
+      s.dispose();
+    },
+  );
+
+  testWidgets(
+    'tap a received sticker, save it, send it again and open Recents',
+    (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 2.625;
+      addTearDown(t.view.reset);
+      final s = await makeStore(samples: false);
+      final c = s.addFriend(Invite(friendId))!;
+      final m = Message(MsgKind.sticker, 'tamil_1', mine: false);
+      c.messages.add(m);
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(theme: buildTheme(s.skin), home: ChatScreen(c)),
+        ),
+      );
+      await t.pumpAndSettle();
+      final received = find.byWidgetPredicate(
+        (w) => w is StickerView && w.id == 'tamil_1' && w.size == 150,
+      );
+      await t.tap(received);
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save sticker'));
+      await t.pumpAndSettle();
+      expect(s.hasSticker(m.body), isTrue);
+      expect(m.myReaction, isNull);
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.add_reaction_rounded));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(TraySticker).first);
+      await t.pumpAndSettle();
+      expect((c.last!.kind, c.last!.body), (MsgKind.sticker, m.body));
+      await t.tap(find.byIcon(Icons.history_rounded));
+      await t.pumpAndSettle();
+      expect(find.text('Recents'), findsOneWidget);
+      expect(find.byType(TraySticker), findsOneWidget);
+      await t.tap(find.text('Clear'));
+      await t.pumpAndSettle();
+      expect(s.trayHistory.items, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      s.dispose();
+    },
+  );
+
+  testWidgets('custom sticker double tap reacts and single tap saves once', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final s = await makeStore(samples: false);
+    s.files = StickerTestFiles();
+    final c = s.addFriend(Invite(friendId))!;
+    final m = Message(MsgKind.added, '${newId()}|1', mine: false);
+    c.messages.add(m);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(s.skin), home: ChatScreen(c)),
+      ),
+    );
+    await t.pumpAndSettle();
+    final received = find.byType(AddedSticker);
+    await t.tap(received);
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tap(received);
+    await t.pump(const Duration(seconds: 2));
+    expect(m.myReaction, NudgeEmoji.love.text);
+    expect(find.text('Save sticker'), findsNothing);
+    Future<void> preview() async {
+      await t.tap(received);
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pump(const Duration(milliseconds: 450));
+    }
+
+    await preview();
+    await t.tap(find.text('Save sticker'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(s.myStickers.single.stickers, [m.body]);
+    await preview();
+    expect(find.text('Already in your stickers'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
   testWidgets('emojis go into the message, erase whole, and send', (t) async {
     final s = await makeStore();
     final c = s.visibleChats.last;
@@ -949,14 +1092,20 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     String typed() =>
         t.widget<TextField>(find.byType(TextField)).controller!.text;
-    expect(find.text('😀'), findsNothing, reason: 'further down');
+    expect(
+      find.bySemanticsLabel('Love').evaluate().length,
+      lessThanOrEqualTo(1),
+    );
     expect(find.text('🥰'), findsOneWidget, reason: 'the usual one');
     await t.tap(find.text('🥰'));
     await t.pump();
-    await t.tap(find.bySemanticsLabel('Love').first);
+    await t.tap(find.text('❤️').first);
     await t.pump();
-    expect(typed(), '🥰${NudgeEmoji.love.text}');
-    expect(s.profile.emojis, ['🥰'], reason: 'recent, without our own');
+    expect(typed(), '🥰❤️');
+    expect(s.trayHistory.items, [
+      (RecentKind.emoji, '❤️'),
+      (RecentKind.emoji, '🥰'),
+    ]);
     await t.tap(find.byTooltip('Erase'));
     await t.pump();
     expect(typed(), '🥰');
@@ -1228,7 +1377,7 @@ void main() {
     await t.tap(find.bySemanticsLabel('Add 🥺'));
     await t.pump();
     final field = t.widget<TextField>(find.byType(TextField));
-    expect(field.controller!.text, ourEmoji('🥺'));
+    expect(field.controller!.text, '🥺');
     expect(
       find.bySemanticsLabel('Add 💔'),
       findsNothing,

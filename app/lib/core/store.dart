@@ -1,3 +1,5 @@
+import '../stickers/tray_history.dart';
+
 import 'dart:io' show Directory;
 
 import '../stickers/sticker_data.dart' show StickerPack, packs;
@@ -100,6 +102,8 @@ class Store extends ChangeNotifier {
       } else if (_chats.any((c) => c.hidden)) {
         scheduleMicrotask(_commit);
       }
+      trayHistory.restore(j['trayHistory'], profile.emojis);
+      profile.emojis = [];
       packOrder = List<String>.from(j['packOrder'] ?? []);
       favorites = Set<String>.from(j['favoritePacks'] ?? []);
       myStickers = [
@@ -607,6 +611,18 @@ class Store extends ChangeNotifier {
     ];
   }
 
+  final trayHistory = TrayHistory();
+  void rememberEmoji(Chat chat, String emoji) {
+    if (chat.hidden) return;
+    trayHistory.remember(RecentKind.emoji, emoji);
+    _commit(notify: false);
+  }
+
+  void clearRecents() {
+    trayHistory.items.clear();
+    _commit();
+  }
+
   List<String> packOrder = [];
   Set<String> favorites = {};
   void arrangePacks(List<String> ids, Set<String> stars) {
@@ -742,10 +758,15 @@ class Store extends ChangeNotifier {
       final index = old == null ? 0 : myStickers.indexOf(old);
       if (old != null) myStickers.remove(old);
       myStickers.insert(index, replacement);
+      final priorItems = [...trayHistory.items];
+      if (old != null) trayHistory.forgetFiles(old.stickers);
       try {
         await _commit(notify: false);
       } catch (_) {
         myStickers.remove(replacement);
+        trayHistory.items
+          ..clear()
+          ..addAll(priorItems);
         if (old != null) myStickers.insert(index, old);
         rethrow;
       }
@@ -773,18 +794,28 @@ class Store extends ChangeNotifier {
       myStickers.any((p) => p.stickers.contains(body));
 
   /// Keeps one that a friend sent.
-  void keepSticker(String body) {
+  Future<void> keepSticker(String body) async {
     if (hasSticker(body)) return;
     _addLoose([body]);
-    _commit();
+    try {
+      await _commit();
+    } catch (_) {
+      final loose = myStickers.where((p) => p.loose).firstOrNull;
+      loose?.stickers.remove(body);
+      if (loose != null && loose.stickers.isEmpty) myStickers.remove(loose);
+      if (!_over) notifyListeners();
+      rethrow;
+    }
   }
 
   /// Takes out [one], or the whole pack.
   void removeStickers(AddedPack pack, String? one) {
     final gone = one == null ? [...pack.stickers] : [one];
     pack.stickers.removeWhere(gone.contains);
+    trayHistory.forgetFiles(gone);
     if (pack.stickers.isEmpty) {
       myStickers.remove(pack);
+      trayHistory.forgetPack(pack.key);
       favorites.remove(pack.key);
       packOrder.remove(pack.key);
     }
@@ -1058,6 +1089,7 @@ class Store extends ChangeNotifier {
 
   void _send(Chat c, Message m) {
     final kind = m.kind;
+    if (!c.hidden) trayHistory.sent(m, myStickers);
     _relist(c);
     c.messages.add(m);
     if (endsNudgeFight(c)) nudgeFights.value++;
@@ -1537,6 +1569,7 @@ class Store extends ChangeNotifier {
               hidden: true,
             ),
           'blocked': _blocked.toList(),
+          'trayHistory': trayHistory.toJson(),
           'packOrder': packOrder,
           'favoritePacks': favorites.toList(),
           'mine': [for (final p in myStickers) p.toJson()],

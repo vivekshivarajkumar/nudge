@@ -152,10 +152,70 @@ class _ChatScreenState extends State<ChatScreen>
     final (before, after) = _around;
     if (before.length + after.length + e.length > 4000) return;
     _write('$before$e$after', before.length + e.length);
-    if (NudgeEmoji.of(e) != null) return; // those are always on top
-    _store.saveProfile(
-      (p) => p.emojis = [e, ...p.emojis.where((x) => x != e)].take(16).toList(),
+    _store.rememberEmoji(chat, e);
+  }
+
+  void _sendSaved(String body) {
+    final kind = isSticker(body)
+        ? MsgKind.sticker
+        : namedOf(body) != null
+        ? MsgKind.named
+        : MsgKind.added;
+    _send(kind, body);
+  }
+
+  bool _canSave(Message m) =>
+      !chat.request &&
+      !m.mine &&
+      (m.kind == MsgKind.sticker ||
+          m.kind == MsgKind.added ||
+          m.kind == MsgKind.named);
+
+  Future<void> _previewSticker(Message m) async {
+    final save = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) {
+        final saved = StoreScope.of(sheet).hasSticker(m.body);
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TraySticker(m.body, size: 180),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    icon: Icon(
+                      saved ? Icons.check_rounded : Icons.bookmark_add_outlined,
+                    ),
+                    label: Text(
+                      saved ? 'Already in your stickers' : 'Save sticker',
+                    ),
+                    onPressed: saved ? null : () => Navigator.pop(sheet, true),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
+    if (save == true && mounted && chat.messages.contains(m)) _saveSticker(m);
+  }
+
+  Future<void> _saveSticker(Message m) async {
+    if (!_canSave(m) || !chat.messages.contains(m)) return;
+    try {
+      await _store.keepSticker(m.body);
+      if (mounted) toast(context, 'Saved to Your stickers');
+    } catch (_) {
+      if (mounted) toast(context, 'Couldn’t save this sticker. Try again.');
+    }
   }
 
   void _erase() {
@@ -187,11 +247,12 @@ class _ChatScreenState extends State<ChatScreen>
           MessageAction(Icons.copy_rounded, 'Copy', () {
             Clipboard.setData(ClipboardData(text: m.body));
           }),
-        if (m.kind == MsgKind.added && !_store.hasSticker(m.body))
-          MessageAction(Icons.favorite_border_rounded, 'Add to yours', () {
-            _store.keepSticker(m.body);
-            toast(context, 'It is with your stickers now');
-          }),
+        if (_canSave(m) && !_store.hasSticker(m.body))
+          MessageAction(
+            Icons.bookmark_add_outlined,
+            'Save sticker',
+            () => _saveSticker(m),
+          ),
         MessageAction(
           Icons.delete_outline_rounded,
           'Delete',
@@ -389,6 +450,9 @@ class _ChatScreenState extends State<ChatScreen>
                                           m,
                                           chat,
                                           count: run.length,
+                                          onSticker: _canSave(m)
+                                              ? () => _previewSticker(m)
+                                              : null,
                                           onLongPress: (at) =>
                                               _options(run, at),
                                           onLove: chat.request || m.isLine
@@ -450,6 +514,7 @@ class _ChatScreenState extends State<ChatScreen>
                     _text.clear();
                   },
                   onEmoji: (e) {
+                    _store.rememberEmoji(chat, e);
                     final t = withFeeling(_text.text, e);
                     _write(t, t.length);
                   },
@@ -461,7 +526,7 @@ class _ChatScreenState extends State<ChatScreen>
               if (_tray && !chat.request)
                 StickerTray(
                   onPick: (id) => _send(MsgKind.sticker, id),
-                  onAdded: (body) => _send(MsgKind.added, body),
+                  onAdded: _sendSaved,
                   onLink: (url) => _send(MsgKind.text, url),
                   onEmoji: _addEmoji,
                   onErase: _erase,
@@ -767,10 +832,10 @@ class _Composer extends StatelessWidget {
                           excludeSemantics: true,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(16),
-                            onTap: () => onEmoji(ourEmoji(e)),
+                            onTap: () => onEmoji(e),
                             child: SizedBox(
                               width: 48,
-                              child: Center(child: EmojiView.ours(e, size: 36)),
+                              child: Center(child: EmojiView(e, size: 36)),
                             ),
                           ),
                         ),
@@ -881,13 +946,14 @@ class _Bubble extends StatelessWidget {
 
   /// Where the message is on the screen.
   final ValueChanged<Rect? Function()> onLongPress;
-  final VoidCallback? onLove;
+  final VoidCallback? onLove, onSticker;
   const _Bubble(
     this.m,
     this.chat, {
     this.count = 1,
     required this.onLongPress,
     required this.onLove,
+    required this.onSticker,
   });
 
   @override
@@ -1072,6 +1138,7 @@ class _Bubble extends StatelessWidget {
         alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
         child: Builder(
           builder: (here) => GestureDetector(
+            onTap: onSticker,
             onDoubleTap: onLove,
             onLongPress: () => onLongPress(() {
               if (!here.mounted) return null;

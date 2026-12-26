@@ -2,7 +2,9 @@ import '../core/store.dart';
 import 'added.dart';
 import 'added_page.dart';
 import '../links/browser_page.dart';
-import '../emoji/emoji_view.dart';
+import 'tray_history.dart';
+import '../links/giphy.dart';
+import '../links/gif_card.dart';
 
 import 'package:flutter/material.dart';
 
@@ -32,7 +34,10 @@ class StickerTray extends StatefulWidget {
 }
 
 class _StickerTrayState extends State<StickerTray> {
-  final _pages = PageController(initialPage: 2);
+  static const _firstPack = 3;
+  final _pages = PageController(initialPage: _firstPack);
+  // Snapshot counts so a send never moves a tab under the user's finger.
+  late final _scores = StoreScope.read(context).trayHistory.scores();
   final _strip = ScrollController();
   String? _selectedKey;
   List<_Pack> _tabs = [];
@@ -40,8 +45,8 @@ class _StickerTrayState extends State<StickerTray> {
   void _selectKey(String id) {
     final index = _tabs.indexWhere((p) => p.id == id);
     if (index < 0 || !_pages.hasClients) return;
-    _pages.jumpToPage(index + 2);
-    _selected(index + 2);
+    _pages.jumpToPage(index + _firstPack);
+    _selected(index + _firstPack);
   }
 
   void _save(
@@ -73,6 +78,7 @@ class _StickerTrayState extends State<StickerTray> {
     if (from == to) return;
     final list = [..._tabs];
     final moved = list.removeAt(from);
+    store.trayHistory.placed.add(moved.id);
     final stars = {...store.favorites};
     final boundary = list.where((p) => stars.contains(p.id)).length;
     if (to < boundary) {
@@ -85,7 +91,7 @@ class _StickerTrayState extends State<StickerTray> {
     _save(store, list, stars, moved.id);
   }
 
-  var _page = 2; // emojis, your own, then the packs
+  var _page = _firstPack;
 
   @override
   void dispose() {
@@ -110,8 +116,8 @@ class _StickerTrayState extends State<StickerTray> {
 
   void _selected(int page) {
     if (!mounted) return;
-    _selectedKey = page >= 2 && page - 2 < _tabs.length
-        ? _tabs[page - 2].id
+    _selectedKey = page >= _firstPack && page - _firstPack < _tabs.length
+        ? _tabs[page - _firstPack].id
         : null;
     setState(() => _page = page);
     if (!_strip.hasClients) return;
@@ -160,21 +166,20 @@ class _StickerTrayState extends State<StickerTray> {
       for (final pack in store.availablePacks) _Pack.classic(pack),
     ];
     final byId = {for (final p in tabs) p.id: p};
-    final ordered = [
-      for (final key in store.packOrder)
-        if (byId.containsKey(key)) byId.remove(key)!,
-      ...byId.values,
-    ];
+    final ids = {
+      ...store.packOrder.where(byId.containsKey),
+      ...byId.keys,
+    }.toList();
     final next = [
-      ...ordered.where((p) => store.favorites.contains(p.id)),
-      ...ordered.where((p) => !store.favorites.contains(p.id)),
+      for (final id in store.trayHistory.ranked(ids, store.favorites, _scores))
+        byId[id]!,
     ];
     if (!_dragging) {
       _tabs = next;
       final id = _selectedKey;
       if (id != null &&
           _tabs.any((p) => p.id == id) &&
-          _tabs.indexWhere((p) => p.id == id) + 2 != _page) {
+          _tabs.indexWhere((p) => p.id == id) + _firstPack != _page) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _selectKey(id);
         });
@@ -191,12 +196,14 @@ class _StickerTrayState extends State<StickerTray> {
               Expanded(
                 child: PageView.builder(
                   controller: _pages,
-                  itemCount: _tabs.isEmpty ? 3 : _tabs.length + 2,
+                  itemCount: _firstPack + (_tabs.isEmpty ? 1 : _tabs.length),
                   onPageChanged: _selected,
                   itemBuilder: (_, page) => page == 0
                       ? EmojiPage(onPick: widget.onEmoji)
                       : page == 1
                       ? AddedPage(onPick: widget.onAdded)
+                      : page == 2
+                      ? _recents(store)
                       : _tabs.isEmpty
                       ? Center(
                           child: store.classics?.failed == true
@@ -207,7 +214,7 @@ class _StickerTrayState extends State<StickerTray> {
                                 )
                               : const Text('Loading sticker packs…'),
                         )
-                      : _packPage(store, _tabs[page - 2]),
+                      : _packPage(store, _tabs[page - _firstPack]),
                 ),
               ),
               SizedBox(
@@ -227,7 +234,10 @@ class _StickerTrayState extends State<StickerTray> {
                               0,
                               'Emojis',
                               const ExcludeSemantics(
-                                child: EmojiView.ours('😍', size: 38),
+                                child: Icon(
+                                  Icons.emoji_emotions_outlined,
+                                  size: 29,
+                                ),
                               ),
                             ),
                             _tab(
@@ -254,6 +264,15 @@ class _StickerTrayState extends State<StickerTray> {
                                 ),
                               ),
                             ),
+                            _tab(
+                              2,
+                              'Recents',
+                              Icon(
+                                Icons.history_rounded,
+                                size: 29,
+                                color: skin.accent,
+                              ),
+                            ),
                           ],
                         ),
                         onReorderStart: (_) => _dragging = true,
@@ -266,7 +285,7 @@ class _StickerTrayState extends State<StickerTray> {
                             key: ValueKey(p.id),
                             index: i,
                             child: _tab(
-                              i + 2,
+                              i + _firstPack,
                               p.name,
                               Stack(
                                 alignment: Alignment.center,
@@ -309,7 +328,7 @@ class _StickerTrayState extends State<StickerTray> {
                           widget.onLink(link.toString());
                       },
                     ),
-                    if (_page == 0)
+                    if (_page == 0 || _page == 2)
                       IconButton(
                         tooltip: 'Erase',
                         onPressed: widget.onErase,
@@ -329,6 +348,125 @@ class _StickerTrayState extends State<StickerTray> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _previewGif(String body) async {
+    final link = GiphyLink.find(body);
+    if (link == null) return;
+    final send = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GifCard(link),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(sheet, true),
+                icon: const Icon(Icons.send_rounded),
+                label: const Text('Send GIF'),
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (send == true && mounted) widget.onLink(body);
+  }
+
+  Widget _recents(Store store) {
+    final items = store.trayHistory.items;
+    final skin = context.skin;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 16, right: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Recents',
+                  style: TextStyle(
+                    color: skin.muted,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (items.isNotEmpty)
+                TextButton(
+                  onPressed: store.clearRecents,
+                  child: const Text('Clear'),
+                )
+              else
+                const SizedBox(height: 48),
+            ],
+          ),
+        ),
+        Expanded(
+          child: items.isEmpty
+              ? Center(
+                  child: Text(
+                    'Recently used stickers, emoji and GIFs appear here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: skin.muted),
+                  ),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 96,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (_, i) {
+                    final (kind, body) = items[i];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => switch (kind) {
+                        RecentKind.emoji => widget.onEmoji(body),
+                        RecentKind.sticker => widget.onAdded(body),
+                        RecentKind.gif => _previewGif(body),
+                      },
+                      child: Center(
+                        child: switch (kind) {
+                          RecentKind.emoji => Text(
+                            body,
+                            textScaler: TextScaler.noScaling,
+                            style: const TextStyle(fontSize: 36),
+                          ),
+                          RecentKind.sticker => TraySticker(body, size: 74),
+                          RecentKind.gif => Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.gif_box_outlined,
+                                size: 32,
+                                color: skin.accent,
+                              ),
+                              Text(
+                                Uri.parse(body).pathSegments.last
+                                    .replaceAll('-', ' '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: skin.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
