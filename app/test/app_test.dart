@@ -373,6 +373,55 @@ void main() {
       },
     );
 
+    test('delete for both survives restart and respects authorship and late arrivals', () async {
+      final s = await makeStore(samples: false);
+      final c = s.addFriend(Invite(friendId))!;
+      s.send(c, MsgKind.nudge, Message.hand);
+      s.send(c, MsgKind.nudge, Message.hand);
+      final run = messageRuns(c.messages, merge: true).last;
+      expect(run.length, 2);
+      await s.deleteForBoth(c, run);
+      final line = FakeLine(false);
+      final restored = Store(
+        await SharedPreferences.getInstance(),
+        account,
+        transport: line,
+      );
+      final chat = restored.visibleChats.single;
+      expect(chat.pendingDeletes, run.map((m) => m.id).toSet());
+      expect(chat.messages.any((m) => m.kind == MsgKind.nudge), false);
+      await line.onNote(
+        Note(NoteKind.retracted, newId(), run.first.id, newId()),
+      );
+      expect(chat.pendingDeletes.length, 2);
+      await line.onNote(
+        Note(NoteKind.retracted, newId(), run.first.id, friendId),
+      );
+      expect(chat.pendingDeletes, {run.last.id});
+      restored.send(chat, MsgKind.text, 'mine');
+      final mine = chat.last!;
+      Future<void> retract(String id) =>
+          line.onNote(Note(NoteKind.retract, newId(), id, friendId));
+      await retract(mine.id);
+      expect(chat.last, same(mine));
+      final other = Message(MsgKind.text, 'theirs', mine: false);
+      await line.onMessage(Envelope(friendId, 'Friend', other));
+      expect(chat.unread, 1);
+      await restored.deleteForBoth(chat, [other]);
+      expect(chat.last, same(other));
+      await retract(other.id);
+      await retract(other.id);
+      expect(chat.unread, 0);
+      expect(chat.last, same(mine));
+      final late = Message(MsgKind.sticker, 'yaar_1', mine: false);
+      await retract(late.id);
+      await line.onMessage(Envelope(friendId, 'Friend', late));
+      expect(chat.message(late.id), isNull);
+      expect(chat.unread, 0);
+      restored.dispose();
+      s.dispose();
+    });
+
     test('everything is still there after a restart', () async {
       final s = await makeStore();
       final c = s.visibleChats.first;
@@ -1186,6 +1235,46 @@ void main() {
       reason: 'one is enough',
     );
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('only sent messages offer Delete for both', (t) async {
+    final s = await makeStore(samples: false);
+    final c = s.addFriend(Invite(friendId))!;
+    s.send(c, MsgKind.text, 'sent text');
+    final sent = c.last!;
+    c.messages.add(Message(MsgKind.text, 'received text', mine: false));
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(Skin.light), home: ChatScreen(c)),
+      ),
+    );
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    Future<void> menu(String text) async {
+      await t.longPress(find.text(text));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text('Delete'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Delete for me'), findsOneWidget);
+    }
+
+    await menu('received text');
+    expect(find.text('Delete for both'), findsNothing);
+    await t.tap(find.text('Delete for me'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(c.pendingDeletes, isEmpty);
+    await menu('sent text');
+    await t.tap(find.text('Delete for both'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(c.pendingDeletes, {sent.id});
+    expect(c.message(sent.id), isNull);
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
   });
 
   testWidgets('a long press reacts, changes and takes back', (t) async {

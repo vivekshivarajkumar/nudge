@@ -135,6 +135,9 @@ class Chat {
 
   /// Ids already received, so a repeated message is never shown twice.
   final List<String> seen;
+
+  /// Sent message IDs awaiting deletion acknowledgement from this contact.
+  final Set<String> pendingDeletes;
   int unread;
   int theme;
   // Order concurrent edits by (revision, change ID) on both phones.
@@ -188,6 +191,7 @@ class Chat {
     this.pinned = false,
     this.request = false,
     List<String>? seen,
+    Set<String>? pendingDeletes,
     this.unread = 0,
     this.theme = 0,
     this.themeRevision = 0,
@@ -209,6 +213,7 @@ class Chat {
     this.mergeNudges = true,
     this.lastSeen,
   }) : messages = messages ?? [],
+       pendingDeletes = pendingDeletes ?? {},
        seen = seen ?? [];
 
   Message? message(String id) => messages.where((m) => m.id == id).firstOrNull;
@@ -239,6 +244,7 @@ class Chat {
     'pin': pinned,
     'rq': request,
     'seen': seen,
+    if (pendingDeletes.isNotEmpty) 'pendingDeletes': pendingDeletes.toList(),
     'u': unread,
     'th': theme,
     if (themeRevision > 0) 'themeRevision': themeRevision,
@@ -269,6 +275,7 @@ class Chat {
     verified: j['verified'] == true,
     pinned: j['pin'] ?? false,
     request: j['rq'] ?? false,
+    pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
     seen: [...?(j['seen'] as List?)?.cast<String>()],
     unread: j['u'],
     theme: j['th'],

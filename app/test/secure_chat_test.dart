@@ -255,6 +255,59 @@ void main() {
     },
   );
 
+  test(
+    'withdraw a sticker and merged nudges after both phones reconnect',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('nudge-delete');
+      final db = '${dir.path}/q.db';
+      var server = Server(db);
+      await server.start();
+      final a = person(), b = person();
+      final pa = await phone(a, 'Asha'), pb = await phone(b, 'Ravi');
+      try {
+        await until(() => pa.online && pb.online, 'online');
+        final ab = pa.addFriend(Invite(b.id))!;
+        await until(() => chatWith(pb, a) != null, 'invite');
+        final ba = chatWith(pb, a)!;
+        pb.accept(ba);
+        await until(() => ab.name == 'Ravi', 'accepted');
+        pb.saveProfile((p) => p.shareSeen = false);
+        pa.send(ab, MsgKind.text, 'keep');
+        final keep = ab.last!;
+        pa.send(ab, MsgKind.sticker, 'yaar_1');
+        final sticker = ab.last!;
+        pa.send(ab, MsgKind.nudge, Message.hand);
+        pa.send(ab, MsgKind.nudge, Message.hand);
+        final run = messageRuns(ab.messages, merge: true).last;
+        await until(() => ba.last?.id == run.last.id, 'received nudges');
+        final unread = ba.unread;
+        await pa.deleteForBoth(ab, [sticker]);
+        await until(
+          () => ba.message(sticker.id) == null && ab.pendingDeletes.isEmpty,
+          'sticker deletion confirmed',
+        );
+        expect(ba.unread, unread - 1);
+        await server.stop();
+        await until(() => !pa.online && !pb.online, 'offline');
+        await pa.deleteForBoth(ab, run);
+        expect(ab.pendingDeletes.length, 2);
+        expect(ba.last?.id, run.last.id);
+        server = Server(db);
+        await server.start();
+        await until(
+          () => ba.last?.id == keep.id && ab.pendingDeletes.isEmpty,
+          'offline deletes applied and acknowledged',
+        );
+        expect(ba.unread, unread - 3);
+      } finally {
+        pa.transport!.dispose();
+        pb.transport!.dispose();
+        await server.stop();
+        dir.deleteSync(recursive: true);
+      }
+    },
+  );
+
   test('two phones: invite, accept, chat, offline, restart', () async {
     final dir = Directory.systemTemp.createTempSync('nudge');
     final db = '${dir.path}/q.db';
@@ -413,6 +466,14 @@ void main() {
       pb.keepSticker(own);
       pb.keepSticker(own);
       expect(pb.myStickers.single.stickers, [own]);
+      final withdrawn = onA.last!;
+      await pa.deleteForBoth(onA, [withdrawn]);
+      await until(
+        () => onB.message(withdrawn.id) == null && onA.pendingDeletes.isEmpty,
+        'withdraw a saved sticker',
+      );
+      expect(onB.messages.where((m) => m.body == own).length, 1);
+      expect(await got.read(id, parts), sound);
       for (final m in [...onB.messages.where((m) => m.body == own)]) {
         pb.deleteMessage(onB, m);
       }

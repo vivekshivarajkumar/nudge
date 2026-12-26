@@ -102,7 +102,10 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _onFightEnd() => Haptics.play(Haptic.nudge);
 
-  Message? _answering;
+  String? _replyId;
+  Message? get _answering => _replyId == null ? null : chat.message(_replyId!);
+  set _answering(Message? m) => _replyId = m?.id;
+
   void _answer(Message m) {
     setState(() => _answering = m);
     if (!_tray) _focus.requestFocus();
@@ -223,17 +226,50 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _delete(List<Message> run) async {
     final one = run.length == 1;
-    if (await confirm(
-      context,
-      one ? 'Delete message?' : 'Delete ${run.length} nudges?',
-      '${one ? 'It is' : 'They are'} removed from this phone only. '
-          '${chat.title} keeps ${one ? 'it' : 'them'}.',
-      'Delete',
-    )) {
-      for (final m in run.toList()) {
+    final both = run.every((m) => _store.canDeleteForBoth(chat, m));
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(one ? 'Delete message?' : 'Delete ${run.length} nudges?'),
+        content: Text(
+          both
+              ? 'Deleting for both requires an updated Nudge on both phones. Copies already saved will remain.'
+              : 'This removes ${one ? "the message" : "these nudges"} from your phone only.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Delete for me'),
+          ),
+          if (both)
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(
+                'Delete for both',
+                style: TextStyle(color: Theme.of(dialog).colorScheme.error),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice) {
+      try {
+        await _store.deleteForBoth(chat, run);
+        if (mounted && run.any((m) => chat.pendingDeletes.contains(m.id))) {
+          toast(context, 'Deletion requested for both phones');
+        }
+      } catch (_) {
+        if (mounted) toast(context, 'Couldn’t delete. Try again.');
+      }
+    } else {
+      for (final m in run) {
         _store.deleteMessage(chat, m);
       }
-      if (run.contains(_answering)) setState(() => _answering = null);
     }
   }
 

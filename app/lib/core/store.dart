@@ -410,6 +410,85 @@ class Store extends ChangeNotifier {
     _commit();
   }
 
+  bool canDeleteForBoth(Chat c, Message m) =>
+      _chats.contains(c) &&
+      !c.isDemo &&
+      !c.request &&
+      m.mine &&
+      !m.isLine &&
+      c.messages.contains(m) &&
+      Files.isId(m.id);
+
+  Future<void> deleteForBoth(Chat c, List<Message> messages) async {
+    final selected = messages.toSet();
+    if (selected.isEmpty || !selected.every((m) => canDeleteForBoth(c, m))) {
+      return;
+    }
+    final ids = selected.map((m) => m.id).toSet();
+    final previous = [...c.messages];
+    c.pendingDeletes.addAll(ids);
+    c.messages.removeWhere(selected.contains);
+    try {
+      await _commit(notify: false);
+    } catch (_) {
+      c.pendingDeletes.removeAll(ids);
+      for (final m in selected) {
+        c.messages.insert(min(previous.indexOf(m), c.messages.length), m);
+      }
+      rethrow;
+    }
+    if (_over) return;
+    for (final m in selected) {
+      _pieces.remove(m.id);
+      _forgetFile(m);
+      _requestDelete(c, m.id);
+    }
+    notifyListeners();
+  }
+
+  void _requestDelete(Chat c, String id) {
+    if (c.pendingDeletes.contains(id) && _chats.contains(c)) {
+      transport?.sendNote(c.id, Note(NoteKind.retract, newId(), id));
+    }
+  }
+
+  // A peer can withdraw only its own messages in this conversation.
+  // Remember early requests in the same replay window as received messages.
+  Future<void> _retract(Chat c, String id) async {
+    if (!Files.isId(id)) return;
+    final m = c.message(id);
+    if (m != null && (m.mine || m.isLine)) return;
+    final unseen = !c.seen.contains(id);
+    if (unseen) {
+      c.seen.add(id);
+      if (c.seen.length > 2000) c.seen.removeAt(0);
+    }
+    if (m != null) {
+      final recent = c.messages.reversed.where(
+        (item) => !item.mine && item.kind != MsgKind.nick,
+      );
+      if (recent.take(c.unread).contains(m)) c.unread--;
+      if (recent.firstOrNull == m) alerts?.clear(c.id);
+      c.messages.remove(m);
+      if (c.got == id) {
+        c.got = null;
+        c.gotNote = null;
+      }
+      if (c.told == id) {
+        c.told = null;
+        c.telling = null;
+      }
+      if (c.hidden && !_chats.any((item) => item.hidden && item.unread > 0)) {
+        alerts?.clearSecret();
+      }
+    }
+    if (m != null || unseen) await _commit();
+    if (m != null) _forgetFile(m);
+    if (!c.request && !_over) {
+      transport?.sendNote(c.id, Note(NoteKind.retracted, newId(), id));
+    }
+  }
+
   void deleteMessage(Chat c, Message m) {
     c.messages.remove(m);
     c.gone = false; // an emptied chat is not a deleted one
@@ -944,7 +1023,7 @@ class Store extends ChangeNotifier {
     _pieces[m.id] = {};
     for (var i = 0; i < file.$2; i++) {
       final bytes = await files?.part(file.$1, i);
-      if (bytes == null) return;
+      if (bytes == null || !c.messages.contains(m)) return;
       to.sendPart(c.id, Part(m.id, file.$1, i, bytes));
     }
   }
@@ -1182,6 +1261,11 @@ class Store extends ChangeNotifier {
   Future<void> _noted(Note n) async {
     final c = _chats.where((c) => c.id == n.from).firstOrNull;
     if (c == null) return;
+    if (n.kind == NoteKind.retract) return _retract(c, n.body);
+    if (n.kind == NoteKind.retracted) {
+      if (c.pendingDeletes.remove(n.body)) await _commit(notify: false);
+      return;
+    }
     if (n.kind == NoteKind.theme) return _themeChanged(c, n);
     if (n.kind == NoteKind.themeApplied) {
       if (c.themePending && c.themeChange == n.body) {
@@ -1243,6 +1327,9 @@ class Store extends ChangeNotifier {
     _faceNotes.removeWhere((_, entry) => peer == null || entry.$1.id == peer);
     for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
       if (peer != null && peer != c.id) continue;
+      for (final id in c.pendingDeletes) {
+        _requestDelete(c, id);
+      }
       // Not sure they have your name until you have written.
       if (!c.messages.any((m) => m.mine)) _tellName(c);
       _sendDelivered(c);
