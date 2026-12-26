@@ -1,0 +1,112 @@
+import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/files.dart';
+import 'package:nudge/core/store.dart';
+import 'package:nudge/core/updates.dart';
+import 'package:nudge/stickers/added.dart';
+import 'package:nudge/stickers/catalog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sodium/sodium_sumo.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('signed downloads survive restart and reject tampering before replacing a pack', () async {
+    HttpOverrides.global = null;
+    final na = await SodiumSumoInit.init();
+    final key = na.crypto.sign.keyPair();
+    final account = Account.fromSeed(na, na.randombytes.buf(32));
+    final hex = key.publicKey
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final dir = Directory.systemTemp.createTempSync('stickers');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final updates = Updates(
+      account,
+      Uri.parse('http://127.0.0.1:${server.port}/'),
+      hex,
+    );
+    final store = Store(prefs, account)
+      ..updates = updates
+      ..files = Files(dir, account);
+    addTearDown(store.dispose);
+    final catalog = StickerCatalog(updates);
+    late List<int> zip;
+    late String index;
+    void prepare(int i) {
+      final bytes = File('assets/stickers/bangaram_$i.webp').readAsBytesSync();
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile.bytes('00.webp', bytes)
+            ..compression = CompressionType.none,
+        )
+        ..addFile(ArchiveFile.string('title.txt', 'Hi'));
+      zip = ZipEncoder().encode(archive);
+      final manifest = jsonEncode({
+        'version': 1,
+        'packs': [
+          {
+            'id': 'hi',
+            'name': 'Hi',
+            'tags': ['Hello'],
+            'cover': base64Encode(bytes),
+            'count': 1,
+            'size': zip.length,
+            'hash': sha256.convert(zip).toString(),
+          },
+        ],
+      });
+      index = jsonEncode({
+        'manifest': manifest,
+        'sig': base64Encode(
+          na.crypto.sign.detached(
+            message: Uint8List.fromList(
+              utf8.encode('nudge-stickers-v1\n$manifest'),
+            ),
+            secretKey: key.secretKey,
+          ),
+        ),
+      });
+    }
+
+    server.listen((r) {
+      if (r.uri.path == '/stickers/catalog.json') {
+        r.response.write(index);
+      } else {
+        r.response.add(zip);
+      }
+      r.response.close();
+    });
+    prepare(0);
+    index = index.replaceFirst('Hello', 'Bad');
+    await expectLater(catalog.load(), throwsFormatException);
+    prepare(0);
+    final first = (await catalog.load()).single;
+    expect(first.matches('hello'), isTrue);
+    await store.installPack(first);
+    prepare(1);
+    final second = (await catalog.load()).single;
+    zip[0] ^= 1;
+    await expectLater(store.installPack(second), throwsFormatException);
+    expect(store.myStickers.single.hash, first.hash);
+    zip[0] ^= 1;
+    await store.installPack(second);
+    final restored = Store(prefs, account);
+    addTearDown(restored.dispose);
+    expect(restored.myStickers.single.hash, second.hash);
+    final ref = AddedRef.parse(restored.myStickers.single.stickers.single)!;
+    expect(
+      await store.files!.read(ref.file, ref.parts),
+      File('assets/stickers/bangaram_1.webp').readAsBytesSync(),
+    );
+  });
+}

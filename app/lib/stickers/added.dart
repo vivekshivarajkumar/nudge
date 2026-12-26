@@ -31,11 +31,21 @@ class AddedRef {
 class AddedPack {
   final String name;
   final List<String> stickers;
-  AddedPack(this.name, this.stickers);
+  final String? catalogId, hash;
+  AddedPack(this.name, this.stickers, {this.catalogId, this.hash});
 
-  Map<String, dynamic> toJson() => {'n': name, 's': stickers};
-  factory AddedPack.fromJson(Map<String, dynamic> j) =>
-      AddedPack(j['n'], [...(j['s'] as List).cast<String>()]);
+  Map<String, dynamic> toJson() => {
+    'n': name,
+    's': stickers,
+    'catalog': ?catalogId,
+    'hash': ?hash,
+  };
+  factory AddedPack.fromJson(Map<String, dynamic> j) => AddedPack(
+    j['n'],
+    [...(j['s'] as List).cast<String>()],
+    catalogId: j['catalog'],
+    hash: j['hash'],
+  );
 }
 
 const _keep = 500 * 1000;

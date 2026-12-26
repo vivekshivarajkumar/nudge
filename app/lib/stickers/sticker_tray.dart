@@ -1,3 +1,4 @@
+import 'added.dart';
 import 'added_page.dart';
 import '../links/browser_page.dart';
 import '../emoji/emoji_view.dart';
@@ -32,6 +33,7 @@ class StickerTray extends StatefulWidget {
 class _StickerTrayState extends State<StickerTray> {
   final _pages = PageController(initialPage: 2);
   final _strip = ScrollController();
+  String? _firstId;
   var _page = 2; // emojis, your own, then the packs
 
   @override
@@ -42,11 +44,16 @@ class _StickerTrayState extends State<StickerTray> {
   }
 
   Future<void> _browse() async {
-    final selected = await Navigator.of(context).push<StickerPack>(
+    final selected = await Navigator.of(context).push<Object>(
       MaterialPageRoute(builder: (_) => const StickerShop(fromChat: true)),
     );
     if (!mounted || selected == null) return;
-    _pages.jumpToPage(packs.indexOf(selected) + 2);
+    if (selected is AddedPack) {
+      setState(() => _firstId = selected.catalogId);
+      _pages.jumpToPage(1);
+    } else if (selected is StickerPack) {
+      _pages.jumpToPage(packs.indexOf(selected) + 2);
+    }
   }
 
   void _selected(int page) {
@@ -106,7 +113,11 @@ class _StickerTrayState extends State<StickerTray> {
                   itemBuilder: (_, page) => page == 0
                       ? EmojiPage(onPick: widget.onEmoji)
                       : page == 1
-                      ? AddedPage(onPick: widget.onAdded)
+                      ? AddedPage(
+                          key: ValueKey(_firstId),
+                          firstId: _firstId,
+                          onPick: widget.onAdded,
+                        )
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [

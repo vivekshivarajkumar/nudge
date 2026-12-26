@@ -1,3 +1,6 @@
+import '../core/store.dart';
+import 'catalog.dart';
+
 import 'package:flutter/material.dart';
 
 import '../widgets/cute_icons.dart';
@@ -20,6 +23,110 @@ class StickerShop extends StatefulWidget {
 class _StickerShopState extends State<StickerShop> {
   final _search = TextEditingController();
   String _query = '';
+
+  List<CatalogPack> _online = [];
+  bool _loading = false, _failed = false;
+  final _busy = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final updates = StoreScope.read(context).updates;
+    if (updates == null || _loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      _online = await StickerCatalog(updates).load();
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _add(Store store, CatalogPack pack) async {
+    setState(() => _busy.add(pack.id));
+    try {
+      await store.installPack(pack);
+      if (!mounted) return;
+      if (widget.fromChat) {
+        Navigator.pop(context, store.installedPack(pack.id));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${pack.name} is in Your stickers')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Couldn’t save this pack. Try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy.remove(pack.id));
+    }
+  }
+
+  Widget _row(Store store, CatalogPack pack) {
+    final installed = store.installedPack(pack.id);
+    final current =
+        installed?.hash == pack.hash &&
+        installed?.stickers.length == pack.count;
+    return Card(
+      color: context.skin.card,
+      elevation: 0,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        leading: Image.memory(
+          pack.cover,
+          width: 56,
+          height: 56,
+          fit: BoxFit.contain,
+        ),
+        title: Text(
+          pack.name,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          '${pack.count} stickers · ${current
+              ? "Offline"
+              : pack.size < 1000000
+              ? "${(pack.size / 1000).ceil()} KB"
+              : "${(pack.size / 1000000).toStringAsFixed(1)} MB"}',
+        ),
+        trailing: _busy.contains(pack.id)
+            ? const SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : FilledButton.tonal(
+                onPressed: current
+                    ? widget.fromChat
+                          ? () => Navigator.pop(context, installed)
+                          : null
+                    : () => _add(store, pack),
+                child: Text(
+                  current
+                      ? widget.fromChat
+                            ? 'Open'
+                            : 'Added'
+                      : installed == null
+                      ? 'Add'
+                      : installed.hash == pack.hash
+                      ? 'Restore'
+                      : 'Update',
+                ),
+              ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -81,6 +188,8 @@ class _StickerShopState extends State<StickerShop> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final store = StoreScope.of(context);
+    final remote = _online.where((p) => p.matches(_query)).toList();
     final visible = _query.isEmpty ? packs : packs.where(_matches).toList();
     final shelves = {for (final p in visible) p.shelf};
     return Scaffold(
@@ -139,7 +248,38 @@ class _StickerShopState extends State<StickerShop> {
                 ),
               ),
             ),
-            if (visible.isEmpty)
+            if (store.updates != null && store.files != null) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _failed ? 'Can’t load new packs' : 'New packs',
+                        style: TextStyle(
+                          color: skin.ink,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 19,
+                        ),
+                      ),
+                    ),
+                    if (_loading)
+                      const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      IconButton(
+                        tooltip: 'Refresh packs',
+                        onPressed: _refresh,
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                  ],
+                ),
+              ),
+              for (final pack in remote) _row(store, pack),
+            ],
+            if (visible.isEmpty && remote.isEmpty && !_loading)
               const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(

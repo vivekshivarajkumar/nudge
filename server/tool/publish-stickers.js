@@ -1,0 +1,70 @@
+// npm run stickers [-- --publish]. The default only builds local artifacts.
+import { execFileSync } from 'node:child_process';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const { values: { publish } } = parseArgs({ options: { publish: { type: 'boolean' } } });
+const root = resolve('../sticker-packs');
+const out = resolve('../app/build/sticker-catalog');
+mkdirSync(out, { recursive: true });
+const key = publish ? createPrivateKey(readFileSync(process.env.NUDGE_RELEASE_KEY || '../signing-keys/nudge-updates.pem'))
+  : generateKeyPairSync('ed25519').privateKey;
+const pub = createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+if (publish && pub !== readFileSync('../signing-keys/nudge-updates.pub', 'utf8').trim())
+  throw Error('Wrong catalog signing key');
+if (!publish) writeFileSync(join(out,'test.pub'),pub);
+
+function build(id) {
+  if (!/^[a-z0-9-]{1,48}$/.test(id)) throw Error('Invalid pack folder: ' + id);
+  const dir = join(root,id);
+  const { name, tags = [] } = JSON.parse(readFileSync(join(dir,'pack.json')));
+  const files = readdirSync(dir).filter(f => f.endsWith('.webp')).sort();
+  if (typeof name !== 'string' || !name.trim() || name.length > 40 || !Array.isArray(tags)
+      || tags.some(t => typeof t !== 'string') || files.length < 1 || files.length > 60)
+    throw Error('Invalid metadata or sticker count: ' + id);
+  const work = mkdtempSync(join(tmpdir(),'nudge-pack-'));
+  try {
+    const names = ['title.txt'];
+    writeFileSync(join(work,'title.txt'),name);
+    for (const [i,f] of files.entries()) {
+      const bytes = readFileSync(join(dir,f));
+      if (bytes.length > 500000 || bytes.toString('ascii',0,4) !== 'RIFF' || bytes.toString('ascii',8,12) !== 'WEBP')
+        throw Error('Expected a WebP up to 500 KB: ' + f);
+      const file = String(i).padStart(2,'0') + '.webp';
+      writeFileSync(join(work,file),bytes);
+      names.push(file);
+      const info = execFileSync('webpinfo',[join(work,file)],{ encoding:'utf8' });
+      const dims = [...info.matchAll(/(?:Width|Height):\s*(\d+)/g)];
+      if (!dims.length || dims.some(m=>Number(m[1])>1024)) throw Error('Image dimensions must be at most 1024: '+f);
+    }
+    for (const file of names) utimesSync(join(work,file),946684800,946684800);
+    const zip = execFileSync('zip',['-X','-0','-q','-',...names],{
+      cwd:work, maxBuffer: 12_000_000, env:{...process.env,TZ:'UTC'},
+    });
+    if(zip.length > 10000000) throw Error('Pack exceeds 10 MB: '+id);
+    const hash = createHash('sha256').update(zip).digest('hex');
+    writeFileSync(join(out,hash+'.zip'),zip);
+    const cover = execFileSync('cwebp',['-quiet','-resize','128','0','-q','78',join(work,'00.webp'),'-o','-']);
+    console.log(id, files.length, 'stickers', hash+'.zip');
+    return { id,name,tags,count:files.length,hash,size:zip.length,cover:cover.toString('base64') };
+  } finally { rmSync(work,{recursive:true,force:true}); }
+}
+
+const packs = readdirSync(root,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().map(build);
+if (!packs.length) throw Error('No packs');
+const manifest = JSON.stringify({version:1,packs});
+const sig = sign(null,Buffer.from('nudge-stickers-v1\n'+manifest),key).toString('base64');
+const index = JSON.stringify({manifest,sig});
+if (Buffer.byteLength(index)>2_000_000) throw Error('Catalog exceeds 2 MB');
+writeFileSync(join(out,'catalog.json'),index);
+if (publish) {
+  function put(file) {
+    execFileSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','--config=wrangler.main.jsonc',
+      'r2','object','put','nudge-releases/stickers/'+file,'--file='+join(out,file),'--remote'],{stdio:'inherit'});
+  }
+  for(const pack of packs) put(pack.hash+'.zip');
+  put('catalog.json');
+} else console.log('Preview only, signed with a temporary key:',out);

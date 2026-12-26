@@ -10,7 +10,8 @@ import 'added.dart';
 /// The tab with everybody's own stickers.
 class AddedPage extends StatelessWidget {
   final ValueChanged<String> onPick;
-  const AddedPage({super.key, required this.onPick});
+  final String? firstId;
+  const AddedPage({super.key, this.firstId, required this.onPick});
 
   Future<void> _remove(
     BuildContext context,
@@ -62,9 +63,15 @@ class AddedPage extends StatelessWidget {
         ),
       );
     }
+    final packs = [...store.myStickers];
+    final first = firstId == null ? null : store.installedPack(firstId!);
+    if (first != null) {
+      packs.remove(first);
+      packs.insert(0, first);
+    }
     return CustomScrollView(
       slivers: [
-        for (final (i, pack) in store.myStickers.indexed) ...[
+        for (final (i, pack) in packs.indexed) ...[
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 2, 4, 0),

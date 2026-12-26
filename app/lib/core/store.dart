@@ -1,6 +1,7 @@
 import 'phone.dart';
 import '../text/cute_names.dart';
 import '../stickers/added.dart';
+import '../stickers/catalog.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -484,8 +485,63 @@ class Store extends ChangeNotifier {
     return made.length;
   }
 
+  AddedPack? installedPack(String id) =>
+      myStickers.where((p) => p.catalogId == id).firstOrNull;
+
+  final _installing = <String>{};
+
+  /// Switch versions only after every sticker has been downloaded and saved.
+  Future<void> installPack(CatalogPack pack) async {
+    final into = files;
+    if (into == null || updates == null || !_installing.add(pack.id)) {
+      throw StateError('Sticker storage unavailable');
+    }
+    final made = <String>[];
+    try {
+      final pictures = await StickerCatalog(updates!).download(pack);
+      for (final picture in pictures) {
+        if (_over || await shrinkSticker(picture) == null) {
+          throw const FormatException('Unreadable sticker');
+        }
+        final id = newId();
+        made.add('${AddedRef(id, await into.save(id, picture))}');
+      }
+      if (_over) throw StateError('Signed out');
+      final old = installedPack(pack.id);
+      final replacement = AddedPack(
+        pack.name,
+        made,
+        catalogId: pack.id,
+        hash: pack.hash,
+      );
+      final index = old == null ? 0 : myStickers.indexOf(old);
+      if (old != null) myStickers.remove(old);
+      myStickers.insert(index, replacement);
+      try {
+        await _commit(notify: false);
+      } catch (_) {
+        myStickers.remove(replacement);
+        if (old != null) myStickers.insert(index, old);
+        rethrow;
+      }
+      if (!_over) notifyListeners();
+      for (final body in old?.stickers ?? const <String>[]) {
+        _forgetFile(Message(MsgKind.added, body, mine: true));
+      }
+    } catch (_) {
+      for (final body in made) {
+        _forgetFile(Message(MsgKind.added, body, mine: true));
+      }
+      rethrow;
+    } finally {
+      _installing.remove(pack.id);
+    }
+  }
+
   void _addLoose(List<String> made) {
-    final loose = myStickers.where((p) => p.name == _loose).firstOrNull;
+    final loose = myStickers
+        .where((p) => p.catalogId == null && p.name == _loose)
+        .firstOrNull;
     if (loose != null) myStickers.remove(loose);
     myStickers.insert(0, AddedPack(_loose, [...made, ...?loose?.stickers]));
   }
