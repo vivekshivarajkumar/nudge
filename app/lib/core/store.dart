@@ -468,6 +468,31 @@ class Store extends ChangeNotifier {
 
   /// Newest pack first.
   List<AddedPack> myStickers = [];
+  // Only a picker launched from the current hidden conversation may
+  // consume one trip out of the app. Reading the ZIP can outlast resume.
+  Object? _pickerToken;
+  String? _pickerChat;
+
+  Future<List<(String, List<Uint8List>)>?> chooseStickers() async {
+    final chat = chatById(openChatId ?? '');
+    if (chat?.hidden != true) return Phone.pickStickers();
+    if (_pickerToken != null) return null;
+    final token = _pickerToken = Object();
+    _pickerChat = chat!.id;
+    try {
+      return await Phone.pickStickers();
+    } finally {
+      if (identical(token, _pickerToken)) _pickerToken = null;
+    }
+  }
+
+  bool consumeStickerPicker() {
+    final picking = _pickerToken != null && _pickerChat == openChatId;
+    _pickerToken = null;
+    _pickerChat = null;
+    return picking;
+  }
+
   ClassicCache? classics;
   Future<void> syncPacks() async {
     if (updates == null || files == null || _over) return;
@@ -1321,6 +1346,7 @@ class Store extends ChangeNotifier {
   }
 
   void lock() {
+    consumeStickerPicker();
     if (!hiddenOpen) return;
     hiddenOpen = false;
     notifyListeners();

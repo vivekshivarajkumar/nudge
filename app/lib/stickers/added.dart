@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../core/files.dart';
-import '../core/phone.dart';
 import '../core/store.dart';
 import '../widgets/common.dart';
 
@@ -125,7 +124,7 @@ Future<void> addStickers(
 }
 
 Future<void> pickStickers(BuildContext context) =>
-    addStickers(context, Phone.pickStickers());
+    addStickers(context, StoreScope.read(context).chooseStickers());
 
 class AddedSticker extends StatefulWidget {
   final String body;

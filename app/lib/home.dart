@@ -44,11 +44,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // Includes the link that launched the app, even if it arrived at sign-up.
     _links = AppLinks().uriLinkStream.listen((uri) {
       if (!mounted) return;
+      if (uri.host == 'stickers') {
+        addStickers(context, Phone.takeStickers());
+        return;
+      }
       Navigator.of(context).popUntil((r) => r.isFirst);
       if (uri.host == 'share') {
         receiveShare(context, uri.queryParameters['u'] ?? '');
-      } else if (uri.host == 'stickers') {
-        addStickers(context, Phone.takeStickers());
       } else {
         openInvite(context, uri.toString());
       }
@@ -87,11 +89,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  String? _pickerTrip;
+
   /// A screenshot toolbar can take focus while the chat is still visible.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final store = StoreScope.read(context);
     if (state == AppLifecycleState.resumed) {
+      _pickerTrip = null;
+      store.consumeStickerPicker();
       store.cameBack();
       if (store.classics?.failed == true) store.syncPacks();
       store.updates?.cameBack();
@@ -102,6 +108,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         state == AppLifecycleState.resumed) {
       return;
     }
+    // Android may deliver the result before or after paused → hidden →
+    // inactive → resumed. Only exempt the picker round trip, never detach.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (store.consumeStickerPicker()) _pickerTrip = store.openChatId;
+      if (_pickerTrip != null && _pickerTrip == store.openChatId) return;
+    }
+    _pickerTrip = null;
     Navigator.of(context).popUntil((r) => r.isFirst);
     store.lock();
   }

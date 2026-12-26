@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:nudge/stickers/sticker_tray.dart';
 import 'package:nudge/stickers/added.dart';
 
@@ -616,6 +618,102 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('sticker picker preserves the hidden chat for one trip only', (
+    t,
+  ) async {
+    const events = MethodChannel('com.llfbandit.app_links/events');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      events,
+      (_) async => null,
+    );
+    addTearDown(
+      () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        events,
+        null,
+      ),
+    );
+    final s = await makeStore();
+    final c = s.visibleChats.first;
+    s.setPattern([0, 1, 2, 5]);
+    s.setHidden(c, true);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(Skin.light), home: const Home()),
+      ),
+    );
+    await t.pump();
+    await t.tap(find.text(c.title).first);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ChatScreen), findsOneWidget);
+    const android = MethodChannel('nudge/android');
+    final oldAndroid = Phone.android;
+    Phone.android = true;
+    var reply = Completer<Object?>();
+    var calls = 0;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(android, (
+      call,
+    ) async {
+      if (call.method == 'pickStickers') {
+        calls++;
+        return reply.future;
+      }
+      return null;
+    });
+    addTearDown(() {
+      Phone.android = oldAndroid;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(android, null);
+    });
+    await t.tap(find.byIcon(Icons.add_reaction_rounded));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    Future<void> lifecycle(AppLifecycleState state) async {
+      t.binding.handleAppLifecycleStateChanged(state);
+      await t.pump();
+    }
+
+    Future<void> leave() async {
+      await lifecycle(AppLifecycleState.inactive);
+      await lifecycle(AppLifecycleState.hidden);
+      await lifecycle(AppLifecycleState.paused);
+    }
+
+    Future<void> resume() async {
+      await lifecycle(AppLifecycleState.hidden);
+      await lifecycle(AppLifecycleState.inactive);
+      await lifecycle(AppLifecycleState.resumed);
+    }
+
+    await t.tap(find.text('Add stickers'));
+    await t.pump();
+    expect(calls, 1);
+    await leave();
+    reply.complete(null);
+    await t.pump();
+    await resume();
+    expect(s.hiddenOpen, isTrue);
+    expect(s.openChatId, c.id);
+    expect(find.byType(ChatScreen), findsOneWidget);
+    reply = Completer<Object?>();
+    await t.tap(find.text('Add stickers'));
+    await t.pump();
+    expect(calls, 2);
+    await leave();
+    await resume();
+    expect(s.hiddenOpen, isTrue);
+    expect(s.openChatId, c.id);
+    // A second trip while Android is still reading a ZIP must lock.
+    await leave();
+    expect(s.hiddenOpen, isFalse);
+    reply.complete([]);
+    await resume();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byType(ChatScreen), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets(
