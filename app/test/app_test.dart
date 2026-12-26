@@ -1,6 +1,9 @@
 import 'package:nudge/core/updates.dart';
-import 'package:nudge/profile/profile_screen.dart';
+import 'package:nudge/stickers/pack_tab.dart';
 import 'package:nudge/widgets/update_bar.dart';
+import 'package:nudge/widgets/nudge_orb.dart';
+import 'package:nudge/widgets/cute_icons.dart' show HeartMark;
+import 'package:nudge/widgets/wordmark.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/stickers/tray_history.dart';
 
@@ -76,6 +79,8 @@ class TestUpdates extends Updates {
   TestUpdates(Account account)
     : super(account, Uri.parse('https://x.test/'), '');
   int checks = 0;
+  @override
+  Future<bool?> look({bool asked = false}) async => offer != null;
   @override
   Future<void> lookSometimes() async {
     checks++;
@@ -230,6 +235,14 @@ void main() {
         ),
       ),
     );
+    await t.tap(find.text('ask'));
+    await t.pumpAndSettle();
+    expect(find.text('Your friends'), findsOneWidget);
+    expect(find.text('Your conversations'), findsOneWidget);
+    expect(find.text('Confirm log out'), findsOneWidget);
+    await t.tap(find.text('Stay'));
+    await t.pumpAndSettle();
+    expect(wiped, isEmpty);
     await t.tap(find.text('ask'));
     await t.pumpAndSettle();
     await t.tap(find.text('Log out'), warnIfMissed: false);
@@ -392,6 +405,21 @@ void main() {
           Note(NoteKind.themeApplied, newId(), c.themeChange!, friendId),
         );
         expect(chat.themePending, isFalse);
+        expect(
+          chat.messages.where((m) => m.kind == MsgKind.theme),
+          hasLength(1),
+        );
+        final change = Note(NoteKind.theme, newId(), '3|1', friendId);
+        await line.onNote(change);
+        await line.onNote(change);
+        expect(
+          themeLine(chat.last!, chat),
+          '${chat.title} changed the theme to Marigold',
+        );
+        expect(
+          chat.messages.where((m) => m.kind == MsgKind.theme),
+          hasLength(2),
+        );
       },
     );
 
@@ -456,7 +484,9 @@ void main() {
       );
       final again = await makeStore(fresh: false);
       final c2 = again.visibleChats.firstWhere((x) => x.id == c.id);
-      expect(c2.last!.body, 'ta_hello');
+      expect(c2.messages.where((m) => !m.isLine).last.body, 'ta_hello');
+      expect(c2.last!.kind, MsgKind.theme);
+      expect(themeLine(c2.last!, c2), 'You changed the theme to Mint');
       expect(c2.theme, 2);
       expect(again.profile.dark, isTrue);
     });
@@ -534,8 +564,24 @@ void main() {
     expect(id('no link here'), isNull);
   });
 
+  test(
+    'Nudge Friends is available without a catalog and uses unique IDs',
+    () async {
+      final s = await makeStore();
+      s.updates = TestUpdates(s.account);
+      expect(s.availablePacks, contains(friendsPack));
+      expect(friendsPack.stickers.length, 8);
+      for (final reply in friendsPack.stickers) {
+        expect(isSticker(reply.id), isTrue);
+        expect(stickerById(reply.id), same(reply));
+        expect(suggestStickers(reply.words.first), contains(reply));
+      }
+      s.dispose();
+    },
+  );
+
   test('sticker ids are unique and words suggest stickers', () {
-    final ids = [for (final p in packs) ...p.stickers.map((s) => s.id)];
+    final ids = [for (final p in builtInPacks) ...p.stickers.map((s) => s.id)];
     expect(ids.toSet().length, ids.length);
     List<String> hits(String t) => suggestStickers(t).map((s) => s.id).toList();
     expect(hits('Good night!'), contains('pals_4'));
@@ -707,6 +753,9 @@ void main() {
       );
       final s = await makeStore();
       final c = s.visibleChats.first;
+      final android = Phone.android;
+      Phone.android = true;
+      addTearDown(() => Phone.android = android);
       final updates = TestUpdates(s.account)
         ..offer = const Update(15, '1.3.6', 'A new update', 9, 'ab');
       s.updates = updates;
@@ -735,7 +784,9 @@ void main() {
       await t.tap(find.text('Profile'));
       await t.pump();
       expect(find.byType(UpdateBar), findsNothing);
-      t.widget<ProfileScreen>(find.byType(ProfileScreen)).onUpdateAvailable!();
+      await t.ensureVisible(find.text('Check for updates'));
+      await t.tap(find.text('Check for updates'));
+      await t.pumpAndSettle();
       await t.pump();
       expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
       await t.tap(find.byTooltip('Not now'));
@@ -745,6 +796,91 @@ void main() {
       expect(find.text('Nudge 1.3.6 is here'), findsNothing);
       await t.pumpWidget(const SizedBox());
       s.dispose();
+    },
+  );
+
+  test('restoring Recents discards old GIF entries', () {
+    final h = TrayHistory()
+      ..restore({
+        'items': [
+          ['gif', 'old'],
+          ['sticker', 'yaar_1'],
+        ],
+        'placed': [],
+        'uses': [],
+      }, []);
+    expect(h.items, [(RecentKind.sticker, 'yaar_1')]);
+  });
+
+  testWidgets(
+    'Stickers shows only available packs and shares order with chat',
+    (t) async {
+      t.view.physicalSize = const Size(340, 680);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      const channel = MethodChannel('com.llfbandit.app_links/events');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (_) async => null,
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final s = await makeStore();
+      s.myStickers.add(AddedPack('Yours', ['yaar_1']));
+      s.trayHistory.remember(RecentKind.emoji, '🥰');
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(theme: buildTheme(s.skin), home: const Home()),
+        ),
+      );
+      await t.pumpAndSettle();
+      final tab = find.text('Stickers');
+      expect(
+        t.getCenter(tab).dx,
+        greaterThan(t.getCenter(find.text('Chats')).dx),
+      );
+      expect(
+        t.getCenter(tab).dx,
+        lessThan(t.getCenter(find.text('Profile')).dx),
+      );
+      await t.tap(tab);
+      await t.pumpAndSettle();
+      expect(find.text('Yours'), findsNothing);
+      expect(find.text('Recents'), findsNothing);
+      expect(find.text('Your stickers'), findsNothing);
+      await t.tap(find.text(friendsPack.name));
+      await t.pumpAndSettle();
+      expect(find.text('8 stickers in your tray'), findsOneWidget);
+      Navigator.of(t.element(find.text('8 stickers in your tray'))).pop();
+      await t.pumpAndSettle();
+      await t.tap(find.text('Add'));
+      await t.pumpAndSettle();
+      expect(find.text('Import from this device'), findsOneWidget);
+      await t.tap(find.text('Browse sticker packs'));
+      await t.pumpAndSettle();
+      expect(find.byType(StickerShop), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      final handles = find.byIcon(Icons.drag_handle_rounded);
+      final drag = await t.startGesture(t.getCenter(handles.first));
+      await t.pump();
+      await drag.moveBy(const Offset(0, 25));
+      await t.pump(const Duration(milliseconds: 300));
+      await drag.moveTo(t.getCenter(handles.at(1)) + const Offset(0, 20));
+      await t.pump(const Duration(milliseconds: 300));
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(PackTab.ordered(s).first.name, packs.first.name);
+      final copy = await makeStore(fresh: false);
+      expect(PackTab.ordered(copy)[1].name, friendsPack.name);
+      await t.pumpWidget(const SizedBox());
+      s.dispose();
+      copy.dispose();
     },
   );
 
@@ -909,6 +1045,12 @@ void main() {
     for (var i = 0; i < 56; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
+    expect(find.byType(NudgeOrb), findsNWidgets(4));
+    expect(find.byType(Wordmark), findsOneWidget);
+    await t.tap(find.text('Ayo'));
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.text('Hey!'), findsOneWidget);
+    expect(find.text('Hi!'), findsOneWidget);
     await t.tap(find.text('Get started'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -943,13 +1085,32 @@ void main() {
       expect(s.profile.dark, value);
       expect(t.element(dark).skin.isLight, !value);
     }
-    expect(find.text('Sounds'), findsNothing);
+    for (final label in [
+      'Sounds',
+      'Vibration',
+      'Hear the chime',
+      'Seen, typing and online',
+      'Ring for hidden chats',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await t.ensureVisible(find.text('Vibration'));
+    await t.tap(find.text('Vibration'));
+    await t.pump();
+    expect(s.profile.vibration, isFalse);
+    await t.tap(find.text('Vibration'));
+    await t.pump();
     await t.ensureVisible(find.text('Advanced settings'));
     await t.tap(find.text('Advanced settings'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Sounds'), findsOneWidget);
+    expect(find.text('Sounds'), findsNothing);
+    expect(find.text('Seen, typing and online'), findsNothing);
     expect(find.text('Log out'), findsNothing);
+    final server = t.getCenter(find.text('Server'));
+    final label = t.getCenter(find.text('Nudge main'));
+    expect(label.dx, greaterThan(server.dx));
+    expect(label.dy, closeTo(server.dy, 2));
     await t.pageBack();
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
@@ -1004,6 +1165,16 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(
       find.byWidgetPredicate(
+        (w) => w is StickerView && w.id == 'orbs_laugh' && w.play,
+      ),
+    );
+    await t.pump();
+    expect(c.last!.body, 'orbs_laugh');
+    await t.tap(find.byKey(const ValueKey('yaar_0')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(
+      find.byWidgetPredicate(
         (w) => w is StickerView && w.id == 'yaar_1' && !w.play,
       ),
     );
@@ -1018,7 +1189,7 @@ void main() {
     await t.tap(find.byTooltip('Send'));
     await t.pump();
     expect(c.last!.body, 'hello');
-    expect(c.messages.length, before + 3);
+    expect(c.messages.length, before + 4);
     await t.pump(const Duration(seconds: 2)); // sample replies arrive
     expect(c.last!.mine, isFalse);
     expect(t.takeException(), isNull);
@@ -1044,7 +1215,6 @@ void main() {
       final copy = await makeStore(fresh: false, samples: false);
       final history = copy.trayHistory;
       expect(history.items, [
-        (RecentKind.gif, 'https://giphy.com/gifs/hello-abc123'),
         (RecentKind.emoji, '🥰'),
         (RecentKind.sticker, 'tamil_1'),
         (RecentKind.sticker, 'yaar_1'),
@@ -1060,7 +1230,7 @@ void main() {
         ['mochi_0', 'tamil_0', 'pals_0', 'yaar_0', 'local:sample'],
       );
       copy.removeStickers(copy.myStickers.single, null);
-      expect(history.items.length, 4);
+      expect(history.items.length, 3);
       expect(history.scores().containsKey('local:sample'), false);
       copy.clearRecents();
       expect(history.items, isEmpty);
@@ -1216,6 +1386,50 @@ void main() {
     }
     for (final g in emojiGroups.values) {
       expect(g.split(' ').where((e) => !isBigEmoji(e)), isEmpty);
+    }
+  });
+
+  test('Dusk is first for new profiles and saved looks keep their IDs', () {
+    final profile = Profile();
+    expect(looks[profile.look], dusk);
+    expect(shownLooks.first, dusk);
+    expect(profile.face, firstFace);
+    expect(isFace(profile.face), isTrue);
+    expect(Profile.fromJson(profile.toJson()..remove('l')).look, profile.look);
+    for (final (i, name) in const [
+      'Candy',
+      'Mango',
+      'Mojito',
+      'Monsoon',
+      'Lavender',
+      'Jamun',
+      'Valentine',
+      'Sunrise',
+      'Peacock',
+      'Chai',
+      'Galaxy',
+      'Cricket',
+      'Breeze',
+    ].indexed) {
+      final old = Profile.fromJson(
+        profile.toJson()
+          ..['l'] = i
+          ..['f'] = 'heart-love',
+      );
+      expect(looks[old.look].name, name);
+      expect(old.face, 'heart-love');
+    }
+    for (final dark in [true, false]) {
+      final skin = Skin.of(dusk, dark: dark);
+      expect(chatThemes.first.painter(skin), isNull);
+      expect(chatThemes[1].painter(skin), isNotNull);
+      expect(
+        chatThemes.first.painter(Skin.of(looks.first, dark: dark)),
+        isNotNull,
+      );
+      for (final c in [...skin.backdrop, ...skin.actionGradient!.colors]) {
+        expect(1.05 / (c.computeLuminance() + .05), greaterThan(4.5));
+      }
     }
   });
 
@@ -1956,6 +2170,11 @@ void main() {
     s.send(c, MsgKind.nudge, Message.hand);
     await t.pump();
     expect(find.byType(NudgeMark), findsNWidgets(2));
+    final hearts = find.descendant(
+      of: find.byType(NudgeMark),
+      matching: find.byType(HeartMark),
+    );
+    expect(hearts, findsNWidgets(2));
     s.setMerge(c, true);
     s.clearChat(c);
     for (var i = 0; i < 4; i++) {
@@ -1963,6 +2182,7 @@ void main() {
     }
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('×4'), findsOneWidget);
+    expect(hearts, findsOneWidget);
     // Two taps on the heart itself are one more, not a reaction.
     final at = t.getCenter(
       find.ancestor(of: find.text('×4'), matching: find.byType(NudgeMark)),
@@ -2035,6 +2255,8 @@ void main() {
       'hello',
       'cp_kiss~0',
       'heart-love',
+      ...orbFaces.keys,
+      'orb-mint~4',
       'heart-sad~11',
       '${photo}1',
     ]) {
@@ -2047,6 +2269,8 @@ void main() {
       'hello~-1',
       'hello~',
       'heart-x',
+      'orb-red',
+      'orb~12',
       '${photo}0',
       '${photo}9',
       'photo|../x|1',
@@ -2093,6 +2317,9 @@ void main() {
     );
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('Picture orb-mint'));
+    await t.pump();
+    expect(t.widget<NudgeOrb>(find.byType(NudgeOrb).first).orb, Orb.mint);
     await t.tap(find.bySemanticsLabel('Picture heart-cool'));
     await t.tap(find.bySemanticsLabel('Background 3'));
     await t.pumpAndSettle();

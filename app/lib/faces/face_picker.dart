@@ -26,16 +26,19 @@ class _Picker extends StatefulWidget {
 }
 
 class _PickerState extends State<_Picker> {
-  static final _hearts = [for (final e in NudgeEmoji.values) 'heart-${e.name}'];
+  static final _avatars = [
+    ...orbFaces.keys,
+    for (final e in NudgeEmoji.values) 'heart-${e.name}',
+  ];
   late final _photo = PhotoRef.parse(widget.now) == null ? null : widget.now;
 
   /// Null while your photo is still the one.
   late String? _base = _photo != null
       ? null
-      : isHeartFace(widget.now)
+      : isAvatar(widget.now)
       ? faceBase(widget.now)
       : firstFace;
-  late int? _color = isHeartFace(widget.now) && widget.now.contains('~')
+  late int? _color = isAvatar(widget.now) && widget.now.contains('~')
       ? int.tryParse(widget.now.split('~').last)
       : null;
 
@@ -112,27 +115,27 @@ class _PickerState extends State<_Picker> {
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 86,
               ),
-              itemCount: _hearts.length,
+              itemCount: _avatars.length,
               itemBuilder: (_, i) => Semantics(
                 button: true,
-                selected: _hearts[i] == _base,
-                label: 'Picture ${_hearts[i]}',
+                selected: _avatars[i] == _base,
+                label: 'Picture ${_avatars[i]}',
                 excludeSemantics: true,
                 child: GestureDetector(
-                  onTap: () => setState(() => _base = _hearts[i]),
+                  onTap: () => setState(() => _base = _avatars[i]),
                   child: Center(
                     child: Container(
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: _hearts[i] == _base
+                          color: _avatars[i] == _base
                               ? skin.accent
                               : Colors.transparent,
                           width: 3,
                         ),
                       ),
-                      child: Face(_hearts[i], size: 64),
+                      child: Face(_avatars[i], size: 64),
                     ),
                   ),
                 ),

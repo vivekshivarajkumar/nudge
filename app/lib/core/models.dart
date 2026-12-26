@@ -2,10 +2,23 @@ import 'dart:math';
 
 import '../stickers/added.dart';
 import '../voice/voice.dart';
+import 'theme.dart';
 
-/// `hello` is sent once, when someone opens your invite. `nick` never travels:
-/// each phone writes that line itself when a nickname changes.
-enum MsgKind { text, sticker, nudge, hello, words, nick, voice, added, named }
+/// Each phone writes nickname and theme announcements locally.
+enum MsgKind {
+  text,
+  sticker,
+  nudge,
+  hello,
+  words,
+  nick,
+  voice,
+  added,
+  named,
+  theme;
+
+  bool get localOnly => this == nick || this == theme;
+}
 
 final _random = Random.secure();
 String newId() => List.generate(
@@ -67,7 +80,7 @@ class Message {
   static const hand = 'hand';
 
   /// A line about the chat rather than something said.
-  bool get isLine => kind == MsgKind.hello || kind == MsgKind.nick;
+  bool get isLine => kind == MsgKind.hello || kind.localOnly;
 
   Map<String, dynamic> toJson() => {
     'k': kind.name,
@@ -111,6 +124,9 @@ const _sampleFaces = {
   'demo-arjun': 'mochi_8',
   'demo-divya': 'pals_1',
 };
+
+String themeLine(Message m, Chat c) =>
+    "${m.mine ? 'You' : c.title} changed the theme to ${m.body}";
 
 /// What a nickname line says.
 String nickLine(Message m, Chat c) => switch ((m.mine, m.body.isEmpty)) {
@@ -324,7 +340,7 @@ class Profile {
   Profile({
     this.name = '',
     this.bio = '',
-    this.face = 'heart-love',
+    this.face = Brand.avatar,
     this.sounds = true,
     this.vibration = true,
     this.ringForHidden = true,
@@ -332,9 +348,9 @@ class Profile {
     this.fingerprint = false,
     this.autoNight = false,
     this.dark = false,
-    this.look = 0,
+    int? look,
     this.emojis = const [],
-  });
+  }) : look = look ?? looks.indexOf(dusk);
 
   Map<String, dynamic> toJson() => {
     'n': name,
@@ -361,7 +377,7 @@ class Profile {
     fingerprint: j['fp'] ?? false,
     autoNight: j['an'] ?? false,
     dark: j['d'] ?? false,
-    look: j['l'] ?? 0,
+    look: j['l'],
     emojis: [...?(j['e'] as List?)?.cast<String>()],
   );
 }

@@ -1,3 +1,5 @@
+import '../widgets/dusk_sky.dart';
+
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -158,7 +160,14 @@ class _Button extends StatelessWidget {
         height: 52 + 24 * near,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: .3 + .7 * near),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              for (final c in look.page) Color.lerp(c, Colors.white, near)!,
+            ],
+          ),
+          border: Border.all(color: Colors.white, width: 2),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: .2 * near),
@@ -232,7 +241,7 @@ class LookPage extends StatefulWidget {
   final Widget child;
 
   /// Without the drawings, for hidden mode.
-  final bool plain;
+  final bool plain, planet;
   const LookPage({
     super.key,
     required this.colors,
@@ -240,6 +249,7 @@ class LookPage extends StatefulWidget {
     this.open = false,
     this.from,
     this.plain = false,
+    this.planet = false,
     required this.child,
   });
 
@@ -293,6 +303,7 @@ class _LookPageState extends State<LookPage>
       _from,
       _flow,
       widget.plain,
+      widget.planet,
     ),
     child: widget.child,
   );
@@ -302,21 +313,37 @@ class _PagePainter extends CustomPainter {
   final (List<Color>, Look) old, now;
   final Offset from;
   final Animation<double> flow;
-  final bool plain;
-  _PagePainter(this.old, this.now, this.from, this.flow, this.plain)
-    : super(repaint: flow);
+  final bool plain, planet;
+  _PagePainter(
+    this.old,
+    this.now,
+    this.from,
+    this.flow,
+    this.plain,
+    this.planet,
+  ) : super(repaint: flow);
 
   void _page(Canvas canvas, Rect all, (List<Color>, Look) page) {
+    if (page.$2 == dusk && !plain) {
+      DuskSky(
+        night: page.$1.first != dusk.top,
+        planet: planet,
+      ).paint(canvas, all.size);
+      return;
+    }
+    final horizontal = page.$2 == breeze && !plain;
     canvas.drawRect(
       all,
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          begin: horizontal ? Alignment.centerLeft : Alignment.topCenter,
+          end: horizontal ? Alignment.centerRight : Alignment.bottomCenter,
           colors: page.$1,
         ).createShader(all),
     );
-    if (!plain) paintSymbols(canvas, all.size, page.$2, .13);
+    if (!plain && page.$2 != breeze) {
+      paintSymbols(canvas, all.size, page.$2, .13);
+    }
   }
 
   @override
@@ -351,5 +378,9 @@ class _PagePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PagePainter o) =>
-      o.plain != plain || o.now != now || o.old != old || o.from != from;
+      o.planet != planet ||
+      o.plain != plain ||
+      o.now != now ||
+      o.old != old ||
+      o.from != from;
 }

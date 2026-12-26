@@ -2,29 +2,31 @@ import 'package:flutter/material.dart';
 
 import '../core/store.dart';
 import '../core/theme.dart';
-import '../widgets/common.dart';
+import '../widgets/cute_icons.dart';
 
 /// Red that can be read on the light and the dark page.
 Color warning(BuildContext context) =>
     context.skin.isLight ? const Color(0xFFB3261E) : const Color(0xFFFF8A80);
 
-/// There is no password to come back with, so this asks for a word first.
+/// Only explicit confirmation can erase local data. Back and Stay are safe.
 Future<void> askLogOut(BuildContext context) async {
   final store = StoreScope.read(context);
-  final yes = await showDialog<bool>(
-    context: context,
-    builder: (_) => const _LogOutDialog(),
+  final yes = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => const _LogOutScreen(),
+    ),
   );
   if (yes == true) await store.logOut();
 }
 
-class _LogOutDialog extends StatefulWidget {
-  const _LogOutDialog();
+class _LogOutScreen extends StatefulWidget {
+  const _LogOutScreen();
   @override
-  State<_LogOutDialog> createState() => _LogOutDialogState();
+  State<_LogOutScreen> createState() => _LogOutScreenState();
 }
 
-class _LogOutDialogState extends State<_LogOutDialog> {
+class _LogOutScreenState extends State<_LogOutScreen> {
   static const _word = 'nudge';
   final _typed = TextEditingController();
 
@@ -37,73 +39,178 @@ class _LogOutDialogState extends State<_LogOutDialog> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    return AlertDialog(
-      scrollable: true,
-      icon: Icon(
-        Icons.warning_amber_rounded,
-        size: 40,
-        color: warning(context),
+    final danger = warning(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Log out of Nudge?'),
+        backgroundColor: skin.page,
+        surfaceTintColor: Colors.transparent,
       ),
-      title: const Text('Log out of Nudge?', textAlign: TextAlign.center),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Your ID, friends, chats, hidden chats and stickers are deleted '
-            'from this phone. Nobody can bring them back.\n\n'
-            'You start again with a new ID, and friends have to add you again. '
-            'They keep their own copy of your chats.',
-            style: TextStyle(color: skin.ink, fontSize: 15.5, height: 1.4),
-          ),
-          const SizedBox(height: 18),
-          Text.rich(
-            TextSpan(
-              text: 'Type ',
-              children: [
-                TextSpan(
-                  text: _word,
-                  style: TextStyle(
-                    color: skin.ink,
-                    fontWeight: FontWeight.w800,
-                  ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'You’ll lose this ID permanently',
+                      style: TextStyle(
+                        color: danger,
+                        fontSize: 24,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Nudge has no password or backup. Once you log out, you can’t sign back in to this account.',
+                      style: TextStyle(
+                        color: skin.ink,
+                        fontSize: 16,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: skin.card,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: const Column(
+                        children: [
+                          _Consequence(
+                            Cute.profile,
+                            'Your friends',
+                            'Your friend list is erased. You’ll need a new ID and a new invite link to reconnect.',
+                          ),
+                          SizedBox(height: 18),
+                          _Consequence(
+                            Cute.chats,
+                            'Your conversations',
+                            'All chats, including hidden chats, are deleted from this phone. Friends keep their copies.',
+                          ),
+                          SizedBox(height: 18),
+                          _Consequence(
+                            Cute.sticker,
+                            'Your saved items',
+                            'Saved stickers, voice messages and settings are removed from this phone.',
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Text('Confirm log out', style: skin.rowTitle),
+                    const SizedBox(height: 8),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Type '),
+                          TextSpan(
+                            text: _word,
+                            style: TextStyle(
+                              color: skin.ink,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const TextSpan(text: ' below to enable Log out.'),
+                        ],
+                      ),
+                      style: skin.rowNote,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _typed,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        hintText: 'Type here',
+                        filled: true,
+                        fillColor: skin.card,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide(color: skin.accent, width: 2),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const TextSpan(text: ' to log out'),
-              ],
-            ),
-            style: TextStyle(color: skin.muted, fontSize: 15.5),
-          ),
-          const SizedBox(height: 8),
-          Theme(
-            data: Theme.of(context),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: skin.page,
-                borderRadius: BorderRadius.circular(27),
               ),
-              child: PillField(controller: _typed, hint: _word, clear: true),
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 52),
+                        foregroundColor: skin.accent,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Stay'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: _typed,
+                      builder: (_, _) => FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 52),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          backgroundColor: const Color(0xFFB3261E),
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: skin.card,
+                          disabledForegroundColor: skin.muted,
+                        ),
+                        onPressed: _typed.text.trim().toLowerCase() == _word
+                            ? () => Navigator.pop(context, true)
+                            : null,
+                        child: const Text('Log out'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Stay'),
-        ),
-        ListenableBuilder(
-          listenable: _typed,
-          builder: (_, _) => FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: _typed.text.trim().toLowerCase() == _word
-                ? () => Navigator.pop(context, true)
-                : null,
-            child: const Text('Log out'),
-          ),
-        ),
-      ],
     );
   }
+}
+
+class _Consequence extends StatelessWidget {
+  final Cute icon;
+  final String title, body;
+  const _Consequence(this.icon, this.title, this.body);
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      CuteIcon(icon, color: context.skin.accent),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: context.skin.rowTitle),
+            const SizedBox(height: 4),
+            Text(body, style: context.skin.rowNote.copyWith(height: 1.35)),
+          ],
+        ),
+      ),
+    ],
+  );
 }

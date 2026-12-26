@@ -1,3 +1,5 @@
+import '../widgets/dusk_sky.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,13 +9,11 @@ import '../profile/log_out.dart';
 import '../main.dart';
 import '../core/haptics.dart';
 import '../core/theme.dart';
-import '../faces/face.dart';
+import '../widgets/wordmark.dart';
 import '../widgets/common.dart';
-import '../widgets/cute_icons.dart';
-import '../widgets/doodles.dart';
 import 'open_chats.dart';
 
-/// Glides in after Welcome, whose heart flies up into the header.
+/// Glides in after Welcome, whose mascot becomes the first avatar.
 Route<void> yourProfileRoute() => PageRouteBuilder(
   transitionDuration: const Duration(milliseconds: 650),
   reverseTransitionDuration: const Duration(milliseconds: 400),
@@ -41,7 +41,7 @@ class YourProfileScreen extends StatefulWidget {
 class _YourProfileScreenState extends State<YourProfileScreen> {
   final _name = TextEditingController();
   final _faceKey = GlobalKey();
-  var _face = firstFace;
+  var _face = Brand.avatar;
   var _leaving = false;
 
   final _address = TextEditingController();
@@ -119,36 +119,36 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                   children: [
                     Positioned.fill(
                       bottom: face / 2,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: const BorderRadius.vertical(
-                            bottom: Radius.elliptical(260, 46),
-                          ),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: skin.backdrop,
-                          ),
-                        ),
-                        child: const ClipRect(
-                          child: CustomPaint(
-                            painter: DoodlePainter(Color(0x1FFFFFFF)),
-                          ),
-                        ),
-                      ),
+                      child: skin.isDusk
+                          ? ClipRRect(
+                              borderRadius: const BorderRadius.vertical(
+                                bottom: Radius.elliptical(260, 46),
+                              ),
+                              child: CustomPaint(
+                                painter: DuskSky(
+                                  night: !skin.isLight,
+                                  planet: false,
+                                ),
+                              ),
+                            )
+                          : DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: const BorderRadius.vertical(
+                                  bottom: Radius.elliptical(260, 46),
+                                ),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: skin.backdrop,
+                                ),
+                              ),
+                            ),
                     ),
                     AnimatedPositioned(
                       duration: const Duration(milliseconds: 260),
                       curve: Curves.easeOutCubic,
                       top: typing ? -80 : top + 34,
-                      child: Hero(
-                        tag: 'heart',
-                        child: HeartMark(
-                          size: 62,
-                          color: Colors.white,
-                          face: skin.strong,
-                        ),
-                      ),
+                      child: const Wordmark(width: 136),
                     ),
                     Positioned(
                       bottom: 0,
@@ -166,10 +166,13 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                             ),
                           ],
                         ),
-                        child: FaceButton(
-                          face: _face,
-                          size: face - 12,
-                          onChanged: (f) => setState(() => _face = f),
+                        child: Hero(
+                          tag: 'mascot',
+                          child: FaceButton(
+                            face: _face,
+                            size: face - 12,
+                            onChanged: (f) => setState(() => _face = f),
+                          ),
                         ),
                       ),
                     ),

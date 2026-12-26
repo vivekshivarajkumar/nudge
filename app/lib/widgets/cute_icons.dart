@@ -67,9 +67,7 @@ class CuteIcon extends StatelessWidget {
                 color == Colors.white ||
                 color == skin.accent && skin.isLight
             ? color.withValues(alpha: color.a * .35)
-            : skin.isLight
-            ? skin.accent
-            : const Color(0xFFFF7FA5));
+            : skin.accent);
     final art = CustomPaint(
       size: Size.square(size),
       painter: _CutePainter(icon, color, soft, filled),
@@ -621,7 +619,7 @@ class _Pen {
   }
 }
 
-/// The app's mark: one heart with a small face. [open] closes its eyes
+/// A heart nudge with a small face. [open] closes its eyes
 /// happily, [beat] is one heartbeat.
 class HeartMark extends StatelessWidget {
   const HeartMark({

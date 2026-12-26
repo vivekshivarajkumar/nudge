@@ -134,6 +134,7 @@ class Alerts {
     MsgKind.words => wordsOf(m.body)?.$2 ?? 'New message',
     MsgKind.hello => 'is on Nudge now',
     MsgKind.nick => 'gave you a nickname',
+    MsgKind.theme => 'changed the theme to ${m.body}',
     MsgKind.added => 'Sticker',
     MsgKind.named => 'Sticker: ${namedOf(m.body)?.$2 ?? ''}',
     MsgKind.voice => switch (Voice.parse(m.body)) {

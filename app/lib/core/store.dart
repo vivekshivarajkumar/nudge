@@ -2,7 +2,8 @@ import '../stickers/tray_history.dart';
 
 import 'dart:io' show Directory;
 
-import '../stickers/sticker_data.dart' show StickerPack, packs;
+import '../stickers/sticker_data.dart'
+    show StickerPack, packs, friendsPack, builtInPacks;
 import 'phone.dart';
 import '../text/cute_names.dart';
 import '../stickers/added.dart';
@@ -67,7 +68,7 @@ class Store extends ChangeNotifier {
   /// Set on a real phone; tests run without notifications.
   Alerts? alerts;
 
-  /// Goes up when the heart should beat.
+  /// Goes up when the mascot should bounce.
   final bellRings = ValueNotifier(0);
 
   /// Goes up when a nudge arrives in the open chat.
@@ -355,9 +356,7 @@ class Store extends ChangeNotifier {
 
   void _drop(Chat c) {
     if (c.request) return _remove(c);
-    final last = c.messages
-        .where((m) => m.kind != MsgKind.nick && m.kind != MsgKind.hello)
-        .lastOrNull;
+    final last = c.messages.where((m) => !m.isLine).lastOrNull;
     if (last != null) {
       c
         ..lastMine = last.mine
@@ -469,7 +468,7 @@ class Store extends ChangeNotifier {
     }
     if (m != null) {
       final recent = c.messages.reversed.where(
-        (item) => !item.mine && item.kind != MsgKind.nick,
+        (item) => !item.mine && !item.kind.localOnly,
       );
       if (recent.take(c.unread).contains(m)) c.unread--;
       if (recent.firstOrNull == m) alerts?.clear(c.id);
@@ -590,13 +589,14 @@ class Store extends ChangeNotifier {
   }
 
   List<StickerPack> get availablePacks {
-    if (updates == null) return packs;
+    if (updates == null) return builtInPacks;
     final cache = classics;
-    if (cache == null) return [];
+    if (cache == null) return [friendsPack];
     final byId = {
       for (final p in packs) p.stickers.first.id.split('_').first: p,
     };
     return [
+      friendsPack,
       for (final entry in cache.entries)
         if (entry.classic &&
             !entry.hidden &&
@@ -827,7 +827,8 @@ class Store extends ChangeNotifier {
 
   void setTheme(Chat c, int theme) {
     if (!_chats.contains(c) || theme < 0 || theme >= chatThemes.length) return;
-    c.theme = theme;
+    if (theme == c.theme) return;
+    _applyTheme(c, theme, mine: true);
     if (!c.isDemo) {
       c.themeRevision++;
       c.themeChange = newId();
@@ -835,6 +836,18 @@ class Store extends ChangeNotifier {
       _sendTheme(c);
     }
     _commit();
+  }
+
+  void _applyTheme(Chat c, int theme, {required bool mine}) {
+    if (c.theme == theme) return;
+    c.theme = theme;
+    // Keep the last choice when one person tries several themes in a row.
+    if (c.last case final m? when m.kind == MsgKind.theme && m.mine == mine) {
+      c.messages.removeLast();
+    }
+    c.messages.add(
+      Message(MsgKind.theme, chatThemes[theme].name, mine: mine, sent: true),
+    );
   }
 
   // Wait for the friend's phone to apply the theme. The server may expire
@@ -876,8 +889,8 @@ class Store extends ChangeNotifier {
       return;
     }
     if (note.id != c.themeChange) {
+      _applyTheme(c, theme, mine: false);
       c
-        ..theme = theme
         ..themeRevision = revision
         ..themeChange = note.id
         ..themePending = false;
@@ -1189,7 +1202,7 @@ class Store extends ChangeNotifier {
   void _tellDelivered(Chat c) {
     if (c.request || c.isDemo) return;
     c.got = c.messages
-        .where((m) => !m.mine && m.kind != MsgKind.nick)
+        .where((m) => !m.mine && !m.kind.localOnly)
         .lastOrNull
         ?.id;
     if (c.got == null) return;
@@ -1468,7 +1481,7 @@ class Store extends ChangeNotifier {
         sounds.play(nudge ? Tone.nudge : Tone.bell);
         Haptics.play(nudge ? Haptic.nudge : Haptic.tap);
       }
-      // The heart beats for hidden chats too, without saying whose they are.
+      // The mascot bounces for hidden chats too, without saying whose they are.
       nudge ? nudges.value++ : bellRings.value++;
     }
     await _commit();

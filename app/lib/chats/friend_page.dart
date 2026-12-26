@@ -1,6 +1,6 @@
 import '../faces/face.dart';
 import 'verify_contact.dart';
-import 'profile_landscape.dart';
+import 'kylo_cover.dart';
 
 import 'package:flutter/services.dart';
 
@@ -68,9 +68,7 @@ class FriendPage extends StatelessWidget {
         ? 'Online'
         : store.lastSeen(chat) ?? (chat.isDemo ? 'Sample chat' : null);
     final theme = chatThemes[chat.theme % chatThemes.length];
-    final accent = skin.isLight
-        ? const Color(0xff086ed1)
-        : const Color(0xff80beff);
+    final accent = skin.accent;
     final danger = skin.isLight
         ? const Color(0xffbd3441)
         : const Color(0xffff8a95);
@@ -109,7 +107,7 @@ class FriendPage extends StatelessWidget {
                     height: height,
                     child: RepaintBoundary(
                       child: CustomPaint(
-                        painter: ProfileLandscape(!skin.isLight),
+                        painter: KyloCover(chat.id, night: !skin.isLight),
                       ),
                     ),
                   ),
@@ -185,7 +183,7 @@ class FriendPage extends StatelessWidget {
                                 Expanded(
                                   child: FilledButton.icon(
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: const Color(0xff096fd5),
+                                      backgroundColor: skin.strong,
                                       foregroundColor: Colors.white,
                                       minimumSize: const Size(0, 48),
                                       padding: const EdgeInsets.symmetric(

@@ -15,19 +15,25 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 2. Open the downloaded file. Android asks you to allow installs from your browser, because Nudge is not in the Play Store.
 3. Tap **Install**, open Nudge, type your name and tap **Continue**. Leave the server on **Nudge main**.
 
-**Add a friend:** tap **Share my link** and send it to them. They install Nudge, tap the same link again, then choose **Open in Nudge** and **Add friend**.
+**Add a friend:** tap **Invite your people** on Chats or **Invite friends** on Profile and send it to them. They install Nudge, tap the same link again, then choose **Open in Nudge** and **Add friend**.
 
 **GIFs** — Tap GIF in the sticker tray to browse GIPHY inside Nudge. Open a GIF and tap **Send GIF** to share its link. Tap the card in chat to play it. GIPHY sees activity in its browser and requests to play GIFs. Opening a chat alone does not load GIFs.
 
-**Stickers:** Open the sticker shop from the tray and search by language, pack or phrase. Tap a pack and choose **Open in chat** to jump to it. Suggestions run on your phone. Flirty packs appear only when browsing. Older messages keep their original artwork. Both people need an app version containing a new sticker to see it.
+**Stickers** shows packs available on this phone. Drag a handle to reorder the chat tray. Tap **Add** to browse packs or import a file. Single stickers you save and recently used stickers and emoji stay in the chat tray. GIFs stay out of Recents.
 
-**Chat themes:** Tap the palette in a chat. Either person can change the theme for that conversation. Both phones need a version with shared themes. Changes sync after reconnecting. Plain follows each phone's own app colors.
+**Kylo & Friends** includes eight animated replies. Open the sticker shop from the tray and search by language, pack or phrase. Tap a pack and choose **Open in chat** to jump to it. Suggestions run on your phone. Flirty packs appear only when browsing. Older messages keep their original artwork. Both people need an app version containing a new sticker to see it.
+
+**App colors** are under the Nudge wordmark above your chats. Tap it and swipe to choose Dusk, Breeze or another theme. Tap the chat list to close the picker. New profiles start with Dusk. Existing profiles keep their saved colors.
+
+**Friend artwork** uses the friend’s ID to choose Kylo’s colors and expressions on this phone. The artwork uses no messages. Sticker suggestions match draft words locally. If you enable **Seen, typing and online**, a typing signal goes to your friend without your draft.
+
+**Chat themes** are under the palette in a chat. A line in the conversation shows who changed the theme and its new name. Either person can change the theme for that conversation. Both phones need a version with shared themes. Changes sync after reconnecting. Plain follows each phone's own app colors.
 
 Double-tap the chat background to send a heart nudge. Double-tap a message to react with a heart. To group consecutive nudges, turn on **Merge nudges** in contact info.
 
 Tap the magnifying glass in a conversation to search its messages. Tap a result to read the surrounding conversation.
 
-To check for updates, open **Profile → Advanced settings → Check for updates**.
+To check for updates, open **Profile → Check for updates**.
 
 There is no backup. Logging out, uninstalling or losing the phone means starting again with a new ID.
 

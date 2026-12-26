@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../core/haptics.dart';
-import '../widgets/heart_reveal.dart';
-
-import 'package:flutter/services.dart';
-
 import '../core/store.dart';
 
-/// Shown behind the chat card, which slides away when the heart is tapped.
+/// Shown behind the chat card, which slides away when the mascot is tapped.
 class PatternLock extends StatefulWidget {
   /// Room it needs above the lowered card.
   static double height(Store store) =>
@@ -178,8 +174,9 @@ class _PatternPainter extends CustomPainter {
       if (hit) {
         canvas.drawCircle(o, 25, Paint()..color = const Color(0x33FFFFFF));
       }
-      canvas.drawPath(
-        heartPath(o, hit ? 13 : 10),
+      canvas.drawCircle(
+        o,
+        hit ? 12 : 9,
         Paint()..color = hit ? Colors.white : const Color(0x99FFFFFF),
       );
     }

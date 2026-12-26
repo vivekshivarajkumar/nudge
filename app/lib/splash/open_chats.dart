@@ -5,10 +5,8 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../home.dart';
 import '../faces/face.dart';
-import '../widgets/doodles.dart';
-import '../widgets/heart_reveal.dart';
 
-/// Leaving the name screen: a heart grows from the chosen face and says hi,
+/// Leaving the name screen: a circle grows from the chosen face and says hi,
 /// then opens onto the chats.
 Route<void> openChats({
   required String name,
@@ -37,7 +35,7 @@ Route<void> openChats({
           fit: StackFit.expand,
           children: [
             ClipPath(
-              clipper: _HeartClip(from, fill),
+              clipper: _CircleClip(from, fill),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -46,20 +44,17 @@ Route<void> openChats({
                     colors: context.skin.backdrop,
                   ),
                 ),
-                child: CustomPaint(
-                  painter: const DoodlePainter(Color(0x1FFFFFFF)),
-                  child: Opacity(
-                    opacity: (hello.clamp(0.0, 1.0)) * (1 - gone),
-                    child: Transform.scale(
-                      scale: .7 + .3 * hello,
-                      child: _Hello(name, face),
-                    ),
+                child: Opacity(
+                  opacity: (hello.clamp(0.0, 1.0)) * (1 - gone),
+                  child: Transform.scale(
+                    scale: .7 + .3 * hello,
+                    child: _Hello(name, face),
                   ),
                 ),
               ),
             ),
             // Kept in the tree from the start, so the chats are ready.
-            ClipPath(clipper: _HeartClip(null, open), child: home),
+            ClipPath(clipper: _CircleClip(null, open), child: home),
           ],
         );
       },
@@ -93,10 +88,10 @@ class _Hello extends StatelessWidget {
 }
 
 /// Nothing at 0, the whole screen at 1. Centred when [from] is null.
-class _HeartClip extends CustomClipper<Path> {
+class _CircleClip extends CustomClipper<Path> {
   final Offset? from;
   final double grow;
-  const _HeartClip(this.from, this.grow);
+  const _CircleClip(this.from, this.grow);
 
   @override
   Path getClip(Size size) {
@@ -104,12 +99,14 @@ class _HeartClip extends CustomClipper<Path> {
     if (grow >= 1) return Path()..addRect(Offset.zero & size);
     final middle = size.center(Offset.zero);
     final far = sqrt(size.width * size.width + size.height * size.height);
-    return heartPath(
-      Offset.lerp(from ?? middle, middle, grow)!,
-      far * 2 * grow,
+    return Path()..addOval(
+      Rect.fromCircle(
+        center: Offset.lerp(from ?? middle, middle, grow)!,
+        radius: far * grow,
+      ),
     );
   }
 
   @override
-  bool shouldReclip(_HeartClip old) => old.grow != grow || old.from != from;
+  bool shouldReclip(_CircleClip old) => old.grow != grow || old.from != from;
 }

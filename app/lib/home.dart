@@ -1,4 +1,5 @@
 import 'stickers/added.dart';
+import 'stickers/packs_screen.dart';
 
 import 'dart:async';
 
@@ -21,7 +22,7 @@ import 'widgets/cute_icons.dart';
 import 'widgets/heart_reveal.dart';
 import 'widgets/update_bar.dart';
 
-/// Two tabs only: Chats and Profile. Also catches invites and shares.
+/// Chats, sticker packs and Profile. Also catches invites and shares.
 class Home extends StatefulWidget {
   const Home({super.key});
   @override
@@ -148,9 +149,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               index: _tab,
               children: [
                 ChatsScreen(dropped: _dropped),
+                const PacksScreen(),
                 ProfileScreen(
                   onUpdateAvailable: () {
-                    if (_tab == 1) _go(0);
+                    if (_tab == 2) _go(0);
                   },
                 ),
               ],
@@ -186,10 +188,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             onTap: () => _go(0),
                           ),
                           _Tab(
-                            Cute.profile,
-                            'Profile',
+                            Cute.sticker,
+                            'Stickers',
                             on: _tab == 1,
                             onTap: () => _go(1),
+                          ),
+                          _Tab(
+                            Cute.profile,
+                            'Profile',
+                            on: _tab == 2,
+                            onTap: () => _go(2),
                           ),
                         ],
                       ),

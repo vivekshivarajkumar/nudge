@@ -520,6 +520,38 @@ class MotifPainter extends CustomPainter {
 }
 
 final Map<LookSymbol, List<_Shape>> _symbols = {
+  LookSymbol.dusk: [
+    (Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 9)), false),
+    (
+      Path()
+        ..moveTo(-9, -1)
+        ..cubicTo(-26, 16, 22, -3, 8, -5),
+      false,
+    ),
+    (
+      Path()
+        ..moveTo(8, -11)
+        ..lineTo(13, -11)
+        ..moveTo(10.5, -13.5)
+        ..lineTo(10.5, -8.5),
+      false,
+    ),
+  ],
+  LookSymbol.breeze: [
+    (
+      Path()
+        ..moveTo(-11, -5)
+        ..lineTo(0, -5)
+        ..cubicTo(6, -5, 5, -14, -1, -11)
+        ..moveTo(-14, 0)
+        ..lineTo(10, 0)
+        ..cubicTo(16, 0, 15, -9, 9, -6)
+        ..moveTo(-8, 5)
+        ..lineTo(4, 5)
+        ..cubicTo(10, 5, 9, 14, 3, 11),
+      false,
+    ),
+  ],
   LookSymbol.balloon: _drawings[ThemeArt.party]![0],
   LookSymbol.mango: [
     (

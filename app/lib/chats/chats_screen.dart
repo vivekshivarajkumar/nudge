@@ -9,11 +9,12 @@ import 'package:flutter/material.dart';
 
 import '../emoji/emoji_view.dart';
 import '../widgets/cute_icons.dart';
-import '../widgets/heart_reveal.dart';
+import '../widgets/nudge_orb.dart';
 
 import '../core/models.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../widgets/wordmark.dart';
 import '../core/transport.dart';
 import '../stickers/sticker_data.dart';
 import '../stickers/sticker_view.dart';
@@ -36,7 +37,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   final _middle = GlobalKey(); // of the theme picker
   var _locking = false, _searching = false, _query = '';
 
-  void _tapHeart() {
+  void _tapMascot() {
     final store = StoreScope.read(context);
     if (store.hiddenOpen) return store.lock();
     FocusScope.of(context).unfocus();
@@ -84,7 +85,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 },
                 note: c.hidden
                     ? 'Show it in the normal list again'
-                    : 'Tap the heart to see it later',
+                    : 'Tap the face beside Nudge to see it later',
               ),
               item(Cute.trash, 'Delete chat', () async {
                 if (await confirm(
@@ -124,6 +125,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         colors: skin.backdrop,
         look: store.look,
         open: down && !store.hiddenOpen,
+        planet: !down && !_searching && !_locking,
         from: _middle,
         plain: store.hiddenOpen,
         child: child!,
@@ -138,7 +140,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 behavior: HitTestBehavior.opaque,
                 onTap: _tapHeader,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 14, 8),
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    skin.isDusk ? 10 : 4,
+                    14,
+                    skin.isDusk ? 12 : 8,
+                  ),
                   child: ValueListenableBuilder(
                     valueListenable: widget.dropped,
                     builder: (_, down, bar) => AnimatedSwitcher(
@@ -149,10 +156,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     ),
                     child: Row(
                       children: [
-                        HeartButton(
+                        MascotButton(
                           open: _locking || store.hiddenOpen,
                           waiting: store.secretWaiting,
-                          onTap: _tapHeart,
+                          onTap: _tapMascot,
                         ),
                         Expanded(
                           child: _searching
@@ -161,14 +168,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   autofocus: true,
                                   onChanged: (v) => setState(() => _query = v),
                                 )
-                              : const Text(
-                                  Brand.name,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 27,
-                                    letterSpacing: -.7,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                              : Row(
+                                  children: [
+                                    const Flexible(child: Wordmark(width: 92)),
+                                    if (!store.hiddenOpen && !_locking)
+                                      const Icon(
+                                        Icons.expand_more_rounded,
+                                        size: 20,
+                                        color: Colors.white,
+                                        semanticLabel: 'App themes',
+                                      ),
+                                  ],
                                 ),
                         ),
                         const SizedBox(width: 10),
@@ -268,7 +278,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     bool dropped,
   ) => Material(
     color: skin.page,
-    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    borderRadius: Brand.sheetCorners,
     clipBehavior: Clip.antiAlias,
     child: GestureDetector(
       onTap: dropped ? _raise : null,
@@ -381,11 +391,7 @@ class _InviteRow extends StatelessWidget {
             Expanded(
               child: Text(
                 'Invite your people',
-                style: TextStyle(
-                  color: skin.accent,
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: skin.rowTitle.copyWith(color: skin.accent),
               ),
             ),
             Builder(
@@ -406,24 +412,24 @@ class _InviteRow extends StatelessWidget {
   }
 }
 
-/// The logo to everyone else, the door to hidden chats for you. A second heart
-/// slides out when the door opens.
-class HeartButton extends StatefulWidget {
+/// The logo to everyone else, the door to hidden chats for you.
+class MascotButton extends StatefulWidget {
   final bool open;
 
   /// Winks every few seconds until the hidden news is read.
   final bool waiting;
   final VoidCallback onTap;
-  const HeartButton({
+  const MascotButton({
+    super.key,
     required this.open,
     required this.waiting,
     required this.onTap,
   });
   @override
-  State<HeartButton> createState() => _HeartButtonState();
+  State<MascotButton> createState() => _MascotButtonState();
 }
 
-class _HeartButtonState extends State<HeartButton>
+class _MascotButtonState extends State<MascotButton>
     with TickerProviderStateMixin {
   late final _wink = AnimationController(
     vsync: this,
@@ -443,7 +449,7 @@ class _HeartButtonState extends State<HeartButton>
   }
 
   @override
-  void didUpdateWidget(HeartButton old) {
+  void didUpdateWidget(MascotButton old) {
     super.didUpdateWidget(old);
     _watch();
   }
@@ -487,17 +493,16 @@ class _HeartButtonState extends State<HeartButton>
           final t = _c.value, fade = 1 - t;
           final wink = sin(_wink.value * pi);
           return CustomPaint(
-            foregroundPainter: _c.isAnimating ? _FlyingHearts(t) : null,
+            foregroundPainter: _c.isAnimating ? _FlyingDots(t) : null,
             child: Transform.rotate(
               angle: sin(t * pi * 8) * .2 * fade,
               child: Transform.scale(
                 // Two beats, the first one stronger.
                 scale: 1 + .38 * sin(t * pi * 2).abs() * fade + .14 * wink,
-                child: HeartMark(
-                  size: 44,
-                  color: Colors.white,
-                  face: context.skin.strong,
-                  open: max(open, min(1, wink * 1.4)),
+                child: NudgeOrb(
+                  size: 40,
+                  mood: t > 0 && t < .8 ? OrbMood.happy : OrbMood.surprised,
+                  blink: max(open, min(1, wink * 1.4)),
                 ),
               ),
             ),
@@ -508,10 +513,10 @@ class _HeartButtonState extends State<HeartButton>
   );
 }
 
-/// Small hearts that float off the logo when somebody writes.
-class _FlyingHearts extends CustomPainter {
+/// Small dots that float off the logo when somebody writes.
+class _FlyingDots extends CustomPainter {
   final double t;
-  _FlyingHearts(this.t);
+  _FlyingDots(this.t);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -526,15 +531,16 @@ class _FlyingHearts extends CustomPainter {
         ((t - i * .07) / .72).clamp(0.0, 1.0),
       );
       if (k == 0 || k == 1) continue;
-      canvas.drawPath(
-        heartPath(from + Offset(dx, dy) * (.45 + .75 * k), 7 - 2.5 * k),
+      canvas.drawCircle(
+        from + Offset(dx, dy) * (.45 + .75 * k),
+        4 - 1.5 * k,
         Paint()..color = Colors.white.withValues(alpha: 1 - k * k),
       );
     }
   }
 
   @override
-  bool shouldRepaint(_FlyingHearts old) => old.t != t;
+  bool shouldRepaint(_FlyingDots old) => old.t != t;
 }
 
 class _ChatRow extends StatelessWidget {
@@ -562,9 +568,9 @@ class _ChatRow extends StatelessWidget {
       MsgKind.words => '$you${wordsOf(m!.body)?.$2 ?? ''}',
       MsgKind.hello =>
         m!.mine ? 'You added ${chat.name}' : 'Opened your invite',
-      MsgKind.nudge =>
-        '${m!.mine ? 'You nudged' : 'Nudged you'} 💗',
+      MsgKind.nudge => '${m!.mine ? 'You nudged' : 'Nudged you'} 💗',
       MsgKind.nick => nickLine(m!, chat),
+      MsgKind.theme => themeLine(m!, chat),
       MsgKind.named => '$you${namedOf(m!.body)?.$2 ?? ''}',
       MsgKind.voice || MsgKind.added => '$you${Alerts.describe(m!)}',
     };
@@ -585,21 +591,16 @@ class _ChatRow extends StatelessWidget {
                     chat.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: skin.ink,
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: skin.rowTitle,
                   ),
                   const SizedBox(height: 4),
                   Text.rich(
                     TextSpan(children: emojiSpans(text, 20)),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      color: typing ? skin.accent : skin.muted,
-                    ),
+                    style: typing
+                        ? skin.rowNote.copyWith(color: skin.accent)
+                        : skin.rowNote,
                   ),
                 ],
               ),

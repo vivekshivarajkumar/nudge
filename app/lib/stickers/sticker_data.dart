@@ -4,6 +4,7 @@ import 'art/bunny_bear_art.dart';
 import 'art/couple_art.dart';
 import 'art/everyday_art.dart';
 import 'art/lingo_art.dart';
+import 'art/orb_replies.dart';
 
 part 'illustrated_packs.dart';
 
@@ -23,6 +24,7 @@ typedef StickerArt = void Function(Canvas canvas, double t);
 class Sticker {
   final String id, caption;
   final bool illustrated;
+  bool get isOrbReply => id.startsWith('orbs_');
 
   const Sticker.asset(this.id, this.caption, this.words)
     : illustrated = true,
@@ -502,8 +504,21 @@ const _legacyPacks = [
   StickerPack('Bunny & Bear', 'Romance', bunnyBearStickers),
 ];
 
+/// Bundled animation needs no catalog download or sticker cache.
+final friendsPack = StickerPack(
+  'Kylo & Friends',
+  'Friends',
+  [
+    for (final r in OrbReply.values)
+      Sticker.drawn(r.id, r.text, Color(r.orb.mid), r.words, r.paint),
+  ],
+  tags: const ['animated', 'emotions', 'orb', 'bubbles'],
+);
+
+final builtInPacks = [friendsPack, ...packs];
+
 final _byId = {
-  for (final p in [..._retired, ..._legacyPacks, ...packs])
+  for (final p in [..._retired, ..._legacyPacks, ...builtInPacks])
     for (final s in p.stickers) s.id: s,
 };
 
@@ -571,7 +586,7 @@ List<Sticker> suggestStickers(String text) {
       );
   final exact = <Sticker>[], phrases = <Sticker>[], single = <Sticker>[];
   final padded = ' $query ';
-  for (final p in packs) {
+  for (final p in builtInPacks) {
     for (final s in p.stickers) {
       if (s.words.contains(query)) {
         exact.add(s);

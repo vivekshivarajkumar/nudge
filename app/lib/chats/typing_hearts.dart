@@ -3,9 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
-import '../widgets/cute_icons.dart';
 
-/// Three little hearts that hop while your friend is typing.
+/// Three little dots that hop while your friend is typing.
 class TypingHearts extends StatefulWidget {
   const TypingHearts({super.key});
   @override
@@ -53,10 +52,9 @@ class _TypingHeartsState extends State<TypingHearts>
                         0,
                         -6 * max(0, sin((_c.value - i * .16) * 2 * pi)),
                       ),
-                      child: HeartMark(
-                        size: 15,
-                        color: skin.accent,
-                        face: skin.accent,
+                      child: CircleAvatar(
+                        radius: 4,
+                        backgroundColor: skin.accent,
                       ),
                     ),
                   ),

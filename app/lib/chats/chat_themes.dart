@@ -68,7 +68,8 @@ class ChatTheme {
   Skin skinFrom(Skin app, Skin appLight) =>
       skin ?? (page == null ? app : appLight);
 
-  CustomPainter painter(Skin skin) => switch (art) {
+  CustomPainter? painter(Skin skin) => switch (art) {
+    null when page == null && skin.minimal => null,
     null => DoodlePainter(skin.ink.withValues(alpha: skin.isLight ? .06 : .08)),
     final a when a.isHearts => HeartsPainter(a, tints.first),
     final a => MotifPainter(a, tints),
@@ -427,7 +428,7 @@ class _Small extends CustomPainter {
   bool shouldRepaint(_Small old) => false;
 }
 
-/// ThemeArt first, then the simple ones. Returns the place of the chosen theme.
+/// Returns the saved index regardless of the order of the groups.
 Future<int?> pickChatTheme(
   BuildContext context,
   int now,
@@ -437,6 +438,7 @@ Future<int?> pickChatTheme(
   Widget tile(BuildContext sheet, int i) {
     final t = chatThemes[i], skin = t.skinFrom(app, app);
     final page = t.page ?? [skin.page, skin.page];
+    final painter = t.painter(skin);
     Widget line(double width, Color color, Alignment side) => Align(
       alignment: side,
       child: Container(
@@ -476,7 +478,7 @@ Future<int?> pickChatTheme(
                   ),
                 ),
                 child: CustomPaint(
-                  painter: _Small(t.painter(skin)),
+                  painter: painter == null ? null : _Small(painter),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -564,6 +566,7 @@ Future<int?> pickChatTheme(
                   ),
                 ),
               ),
+            ...group(sheet, 'Simple', (a) => a == null),
             ...group(
               sheet,
               'Everyday',
@@ -585,7 +588,6 @@ Future<int?> pickChatTheme(
               'Festivals',
               (a) => a != null && a.index >= ThemeArt.diwali.index,
             ),
-            ...group(sheet, 'Simple', (a) => a == null),
             ...group(sheet, 'Hearts', (a) => a?.isHearts ?? false),
           ],
         ),

@@ -1,5 +1,4 @@
 import '../core/models.dart';
-import '../links/giphy.dart';
 
 import 'package:flutter/widgets.dart' show StringCharacters;
 
@@ -8,7 +7,7 @@ import 'emoji_page.dart' show isOnlyEmoji;
 import 'added.dart';
 import 'sticker_data.dart';
 
-enum RecentKind { emoji, sticker, gif }
+enum RecentKind { emoji, sticker }
 
 typedef RecentItem = (RecentKind, String);
 
@@ -50,14 +49,9 @@ class TrayHistory {
 
   void sent(Message m, List<AddedPack> installed) {
     if (m.kind == MsgKind.text) {
-      final gif = GiphyLink.find(m.body);
-      if (gif != null) {
-        remember(RecentKind.gif, gif.page.toString());
-      } else {
-        for (final e in m.body.characters) {
-          if (isOnlyEmoji(e)) {
-            remember(RecentKind.emoji, NudgeEmoji.of(e)?.usual ?? e);
-          }
+      for (final e in m.body.characters) {
+        if (isOnlyEmoji(e)) {
+          remember(RecentKind.emoji, NudgeEmoji.of(e)?.usual ?? e);
         }
       }
       return;
@@ -78,7 +72,7 @@ class TrayHistory {
     } else {
       final id = namedOf(body)?.$1 ?? body;
       if (!isSticker(id)) return;
-      pack = packs
+      pack = builtInPacks
           .where((p) => p.stickers.any((s) => s.id == id))
           .firstOrNull
           ?.stickers

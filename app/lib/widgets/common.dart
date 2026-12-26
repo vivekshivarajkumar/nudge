@@ -30,14 +30,7 @@ class BigButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
 
-  /// White, for coloured pages.
-  final bool white;
-  const BigButton(
-    this.label, {
-    super.key,
-    required this.onPressed,
-    this.white = false,
-  });
+  const BigButton(this.label, {super.key, required this.onPressed});
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -45,8 +38,19 @@ class BigButton extends StatelessWidget {
     height: 54,
     child: FilledButton(
       style: FilledButton.styleFrom(
-        backgroundColor: white ? Colors.white : null,
-        foregroundColor: white ? Brand.berry : null,
+        backgroundBuilder: (context, states, child) {
+          final gradient = context.skin.actionGradient;
+          if (gradient == null || states.contains(WidgetState.disabled)) {
+            return child!;
+          }
+          return Ink(
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              gradient: gradient,
+            ),
+            child: child,
+          );
+        },
         disabledBackgroundColor: context.skin.card,
         disabledForegroundColor: context.skin.muted,
         textStyle: Theme.of(context).textTheme.titleMedium!
@@ -85,7 +89,11 @@ class RoundButton extends StatelessWidget {
     onPressed: onPressed,
     style: IconButton.styleFrom(
       fixedSize: const Size.square(44),
-      backgroundColor: onColor ? const Color(0x33FFFFFF) : context.skin.card,
+      backgroundColor: !onColor
+          ? context.skin.card
+          : context.skin.minimal
+          ? Colors.transparent
+          : const Color(0x33FFFFFF),
     ),
     icon: CuteIcon(icon, color: onColor ? Colors.white : context.skin.ink),
   );

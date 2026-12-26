@@ -1,18 +1,19 @@
+import '../widgets/dusk_sky.dart';
+
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../widgets/cute_icons.dart';
+import '../widgets/nudge_orb.dart';
 
 import '../core/sound.dart';
 import '../core/store.dart';
-import '../core/theme.dart';
-import '../chats/theme_art.dart';
+import '../widgets/wordmark.dart';
 import '../home.dart';
 import '../main.dart';
 import '../stickers/sticker_view.dart';
-import '../emoji/emoji_view.dart';
+
 import 'welcome_screen.dart';
 
 /// The colours of the first page, the same for everybody.
@@ -26,40 +27,15 @@ class SplashPage extends StatelessWidget {
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
     value: SystemUiOverlayStyle.light.clear,
     child: ColoredBox(
-      color: Brand.berry,
-      child: CustomPaint(painter: _Backdrop(reveal), child: child),
+      color: DuskSky.launch,
+      child: CustomPaint(
+        painter: DuskSky(reveal: reveal, planet: false),
+        child: child,
+      ),
     ),
   );
 }
 
-class _Backdrop extends CustomPainter {
-  final double reveal;
-  const _Backdrop(this.reveal);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (reveal == 0) return;
-    final all = Offset.zero & size;
-    canvas.drawRect(
-      all,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            for (final c in looks.first.page)
-              Color.lerp(Brand.berry, c, reveal)!,
-          ],
-        ).createShader(all),
-    );
-    paintSymbols(canvas, size, looks[6], .13 * reveal);
-  }
-
-  @override
-  bool shouldRepaint(_Backdrop old) => old.reveal != reveal;
-}
-
-/// Three beats: a white heart on pink, stickers orbiting it, wordmark.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
   @override
@@ -154,7 +130,7 @@ class _SplashScreenState extends State<SplashScreen>
                     ),
                   ),
                 ),
-              for (final (id, radius, start, size) in _orbit)
+              for (final (i, (id, radius, start, size)) in _orbit.indexed)
                 Transform.translate(
                   offset: Offset.fromDirection(
                     start + _c.value * (radius < 100 ? 2.2 : -1.5),
@@ -171,17 +147,9 @@ class _SplashScreenState extends State<SplashScreen>
                                 ?.classics
                                 ?.images[id] ==
                             null
-                        ? EmojiView.ours(
-                            const {
-                              'yaar_1': '😂',
-                              'tamil_0': '😍',
-                              'mochi_6': '🥰',
-                              'telugu_2': '😎',
-                              'tiny_2': '😋',
-                              'snacks_5': '😜',
-                              'ishq_1': '❤️',
-                            }[id]!,
+                        ? NudgeOrb(
                             size: size,
+                            orb: Orb.values[i % Orb.values.length],
                           )
                         : StickerView(id, size: size),
                   ),
@@ -191,11 +159,7 @@ class _SplashScreenState extends State<SplashScreen>
                 child: Transform.rotate(
                   angle: swing,
                   alignment: Alignment.topCenter,
-                  child: HeartMark(
-                    size: 78,
-                    color: Colors.white,
-                    face: Brand.berry,
-                  ),
+                  child: const NudgeOrb(size: 78),
                 ),
               ),
               Transform.translate(
@@ -207,20 +171,5 @@ class _SplashScreenState extends State<SplashScreen>
         ),
       );
     },
-  );
-}
-
-class Wordmark extends StatelessWidget {
-  const Wordmark({super.key});
-  @override
-  Widget build(BuildContext context) => const Text(
-    Brand.name,
-    style: TextStyle(
-      color: Colors.white,
-      decoration: TextDecoration.none,
-      fontSize: 40,
-      letterSpacing: -1.2,
-      fontWeight: FontWeight.w900,
-    ),
   );
 }

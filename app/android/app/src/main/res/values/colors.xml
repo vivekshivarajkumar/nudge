@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launch">#D42560</color>
+    <color name="launch">#211D45</color>
+    <color name="violet">#732F73</color>
 </resources>

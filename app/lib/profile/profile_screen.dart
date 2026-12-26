@@ -1,4 +1,4 @@
-import 'dart:io';
+import '../widgets/dusk_sky.dart';
 
 import 'package:flutter/material.dart';
 
@@ -12,7 +12,6 @@ import '../core/sound.dart';
 import '../core/store.dart';
 import '../core/phone.dart';
 import '../core/theme.dart';
-import '../stickers/sticker_shop.dart';
 import '../widgets/common.dart';
 import 'log_out.dart';
 
@@ -102,116 +101,169 @@ class ProfileScreen extends StatelessWidget {
               Expanded(
                 child: Material(
                   color: skin.page,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
+                  borderRadius: Brand.sheetCorners,
                   clipBehavior: Clip.antiAlias,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
-                    children: [
-                      _Card(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Your ID',
-                                        style: TextStyle(
-                                          color: skin.ink,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                    child: Column(
+                      children: [
+                        _Card(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Your ID', style: skin.rowTitle),
+                                        Text(
+                                          '${shortId(store.myId)}  Safe to share',
+                                          style: skin.rowNote,
                                         ),
-                                      ),
-                                      Text(
-                                        '${shortId(store.myId)}  Safe to share',
-                                        style: TextStyle(
-                                          color: skin.muted,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Copy invite link',
+                                    onPressed: () => copyInvite(context),
+                                    icon: CuteIcon(
+                                      Cute.copy,
+                                      color: skin.accent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                              child: Builder(
+                                builder: (button) => BigButton(
+                                  'Invite friends',
+                                  onPressed: () => shareInvite(button),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        _Card(
+                          title: 'Personalization',
+                          children: [
+                            _Row(
+                              Cute.moon,
+                              'Dark mode',
+                              value: p.dark,
+                              onChanged: store.setDark,
+                            ),
+                          ],
+                        ),
+                        _Card(
+                          title: 'Notifications',
+                          children: [
+                            _Row(
+                              Cute.sound,
+                              'Sounds',
+                              value: p.sounds,
+                              onChanged: (v) =>
+                                  store.saveProfile((p) => p.sounds = v),
+                            ),
+                            _Row(
+                              Cute.nudge,
+                              'Vibration',
+                              mark: Icons.vibration_rounded,
+                              value: p.vibration,
+                              onChanged: (v) {
+                                store.saveProfile((p) => p.vibration = v);
+                                if (v) Haptics.play(Haptic.tap);
+                              },
+                            ),
+                            _Row(
+                              Cute.bell,
+                              'Hear the chime',
+                              action: Icons.play_arrow_rounded,
+                              onTap: () {
+                                if (!p.sounds) {
+                                  return toast(context, 'Turn on Sounds first');
+                                }
+                                store.sounds.play(Tone.bell);
+                                store.bellRings.value++;
+                              },
+                            ),
+                          ],
+                        ),
+                        _Card(
+                          title: 'Privacy',
+                          children: [
+                            _Row(
+                              Cute.seen,
+                              'Seen, typing and online',
+                              note: 'Share these with each other',
+                              value: p.shareSeen,
+                              onChanged: (v) =>
+                                  store.saveProfile((p) => p.shareSeen = v),
+                            ),
+                            _Row(
+                              Cute.lock,
+                              'Ring for hidden chats',
+                              value: p.ringForHidden,
+                              onChanged: (v) =>
+                                  store.saveProfile((p) => p.ringForHidden = v),
+                            ),
+                            const _FingerprintRow(),
+                          ],
+                        ),
+                        _Card(
+                          title: 'App',
+                          children: [
+                            if (Phone.android && store.updates != null)
+                              _Row(
+                                Cute.check,
+                                'Check for updates',
+                                mark: Icons.system_update_rounded,
+                                onTap: () async {
+                                  final newer = await store.updates!.look(
+                                    asked: true,
+                                  );
+                                  if (!context.mounted) return;
+                                  if (newer == true) {
+                                    onUpdateAvailable?.call();
+                                    return;
+                                  }
+                                  toast(
+                                    context,
+                                    newer == null
+                                        ? 'Could not check. Are you online?'
+                                        : 'You have the latest Nudge',
+                                  );
+                                },
+                              ),
+                            if (Phone.android ||
+                                store.hasPattern ||
+                                store.server != null)
+                              _Row(
+                                Cute.profile,
+                                'Advanced settings',
+                                mark: Icons.tune_rounded,
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const _AdvancedSettings(),
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: 'Copy invite link',
-                                  onPressed: () => copyInvite(context),
-                                  icon: CuteIcon(Cute.copy, color: skin.ink),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                            child: Builder(
-                              builder: (button) => BigButton(
-                                'Invite friends',
-                                onPressed: () => shareInvite(button),
                               ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      _Card(
-                        children: [
-                          _Row(
-                            Cute.sticker,
-                            'Stickers',
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const StickerShop(),
-                              ),
-                            ),
-                          ),
-                          _Row(
-                            Cute.moon,
-                            'Dark mode',
-                            value: p.dark,
-                            onChanged: store.setDark,
-                          ),
-                        ],
-                      ),
-                      _Card(
-                        children: [
-                          ListTile(
-                            leading: Icon(Icons.tune_rounded, color: skin.ink),
-                            title: const Text('Advanced settings'),
-                            trailing: CuteIcon(Cute.forward, color: skin.muted),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    _AdvancedSettings(onUpdateAvailable),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      _Card(
-                        children: [
-                          ListTile(
-                            leading: Icon(
-                              Icons.logout_rounded,
-                              color: warning(context),
-                            ),
-                            title: Text(
+                            _Row(
+                              Cute.profile,
                               'Log out',
-                              style: TextStyle(
-                                color: warning(context),
-                                fontSize: 16.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              mark: Icons.logout_rounded,
+                              destructive: true,
+                              onTap: () => askLogOut(context),
                             ),
-                            onTap: () => askLogOut(context),
-                          ),
-                        ],
-                      ),
-                    ],
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -224,55 +276,58 @@ class ProfileScreen extends StatelessWidget {
 }
 
 class _AdvancedSettings extends StatelessWidget {
-  final VoidCallback? onUpdateAvailable;
-  const _AdvancedSettings(this.onUpdateAvailable);
+  const _AdvancedSettings();
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final p = store.profile;
     final skin = context.skin;
     return Scaffold(
-      backgroundColor: skin.page,
-      appBar: AppBar(title: const Text('Advanced settings')),
+      appBar: AppBar(
+        title: const Text('Advanced settings'),
+        foregroundColor: Colors.white,
+        backgroundColor: skin.strong,
+        flexibleSpace: skin.isDusk
+            ? CustomPaint(
+                painter: DuskSky(night: !skin.isLight, planet: false),
+                child: const SizedBox.expand(),
+              )
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: skin.backdrop),
+                ),
+                child: const SizedBox.expand(),
+              ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             _Card(
               children: [
-                _Row(
-                  Cute.sound,
-                  'Sounds',
-                  value: p.sounds,
-                  onChanged: (v) => store.saveProfile((p) => p.sounds = v),
-                ),
-                _Row(
-                  Cute.nudge,
-                  'Vibration',
-                  mark: Icons.vibration_rounded,
-                  value: p.vibration,
-                  onChanged: (v) {
-                    store.saveProfile((p) => p.vibration = v);
-                    Haptics.play(Haptic.tap); // a taste of it
-                  },
-                ),
-                _Row(
-                  Cute.bell,
-                  'Hear the chime',
-                  onTap: () {
-                    if (!p.sounds) {
-                      return toast(context, 'Turn on Sounds first');
-                    }
-                    store.sounds.play(Tone.bell);
-                    store.bellRings.value++;
-                  },
-                ),
-              ],
-            ),
-            if (Platform.isAndroid)
-              _Card(
-                children: [
+                if (store.server case final server?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 16,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.dns_rounded, color: skin.accent),
+                        const SizedBox(width: 16),
+                        Text('Server', style: skin.rowTitle),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: SelectableText(
+                            server.label,
+                            textAlign: TextAlign.end,
+                            style: skin.rowNote,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (Phone.android)
                   _Row(
                     Cute.bell,
                     'Get nudges on time',
@@ -281,84 +336,31 @@ class _AdvancedSettings extends StatelessWidget {
                       if (!await Phone.batteryFree) {
                         return Phone.askBatteryFree();
                       }
-                      if (context.mounted) {
-                        toast(context, 'Already on');
-                      }
+                      if (context.mounted) toast(context, 'Already on');
                     },
                   ),
-                  if (store.updates case final updates?)
-                    _Row(
-                      Cute.check,
-                      'Check for updates',
-                      onTap: () async {
-                        final newer = await updates.look(asked: true);
-                        if (!context.mounted) return;
-                        if (newer == true) {
-                          Navigator.pop(context);
-                          onUpdateAvailable?.call();
-                          return;
-                        }
-                        toast(
-                          context,
-                          newer == null
-                              ? 'Could not check. Are you online?'
-                              : 'You have the latest Nudge',
-                        );
-                      },
-                    ),
-                ],
-              ),
-            _Card(
-              children: [
-                _Row(
-                  Cute.seen,
-                  'Seen, typing and online',
-                  note: 'Off hides them, for you and for them',
-                  value: p.shareSeen,
-                  onChanged: (v) => store.saveProfile((p) => p.shareSeen = v),
-                ),
-                _Row(
-                  Cute.lock,
-                  'Ring for hidden chats',
-                  note: 'Off keeps hidden messages silent',
-                  value: p.ringForHidden,
-                  onChanged: (v) =>
-                      store.saveProfile((p) => p.ringForHidden = v),
-                ),
-                const _FingerprintRow(),
-                if (store.hasPattern)
+              ],
+            ),
+            if (store.hasPattern)
+              _Card(
+                children: [
                   _Row(
                     Cute.lock,
                     'Reset hidden mode',
+                    destructive: true,
                     note: 'Deletes the messages in hidden chats',
                     onTap: () async {
                       if (await confirm(
                         context,
                         'Reset hidden mode?',
                         'Your pattern and all hidden messages are deleted '
-                            'for good. The friends stay: set a new '
-                            'pattern, then search for them.',
+                            'for good. The friends stay. Set a new pattern, '
+                            'then search for them.',
                         'Reset',
                       )) {
                         store.resetHidden();
                       }
                     },
-                  ),
-              ],
-            ),
-            if (store.server case final server?)
-              _Card(
-                children: [
-                  ListTile(
-                    leading: Icon(Icons.dns_rounded, color: skin.ink),
-                    title: Text(
-                      'Server',
-                      style: TextStyle(color: skin.ink, fontSize: 16.5),
-                    ),
-                    subtitle: Text(
-                      server.label,
-                      style: TextStyle(color: skin.muted, fontSize: 14),
-                    ),
                   ),
                 ],
               ),
@@ -394,7 +396,14 @@ class _Editable extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Flexible(child: Text(text, style: style)),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: pencil ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
           if (pencil) ...[
             const SizedBox(width: 6),
             CuteIcon(Cute.edit, size: 16, color: style.color!),
@@ -406,61 +415,88 @@ class _Editable extends StatelessWidget {
 }
 
 class _Card extends StatelessWidget {
+  final String? title;
   final List<Widget> children;
-  const _Card({required this.children});
+  const _Card({this.title, required this.children});
+
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Material(
-      color: context.skin.card,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title case final label?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 0, 8),
+            child: Semantics(
+              header: true,
+              child: Text(label, style: context.skin.rowTitle),
+            ),
+          ),
+        Material(
+          color: context.skin.card,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: children),
+        ),
+      ],
     ),
   );
 }
 
-/// A switch when [onChanged] is given, otherwise a tappable row.
+/// Settings share the same spacing whether the trailing control is a switch or an action.
 class _Row extends StatelessWidget {
   final Cute icon;
   final String title;
   final String? note;
-  final IconData? mark; // in place of [icon]
+  final IconData? mark, action;
   final VoidCallback? onTap;
-  final bool value;
+  final bool value, destructive;
   final ValueChanged<bool>? onChanged;
   const _Row(
     this.icon,
     this.title, {
     this.note,
     this.mark,
+    this.action,
     this.onTap,
     this.value = false,
+    this.destructive = false,
     this.onChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final color = destructive ? warning(context) : skin.accent;
+    final leading = mark == null
+        ? CuteIcon(icon, color: color)
+        : Icon(mark, color: color);
     final label = Text(
       title,
-      style: TextStyle(color: skin.ink, fontSize: 16.5),
+      style: skin.rowTitle.copyWith(
+        fontWeight: FontWeight.w500,
+        color: destructive ? color : skin.ink,
+      ),
     );
-    final sub = note == null
-        ? null
-        : Text(note!, style: TextStyle(color: skin.muted, fontSize: 14));
+    final sub = note == null ? null : Text(note!, style: skin.rowNote);
+    const padding = EdgeInsets.symmetric(horizontal: 16);
     return onChanged == null
         ? ListTile(
-            leading: CuteIcon(icon, color: skin.ink),
+            contentPadding: padding,
+            leading: leading,
             title: label,
             subtitle: sub,
-            trailing: CuteIcon(Cute.forward, color: skin.muted),
+            trailing: destructive
+                ? null
+                : action == null
+                ? CuteIcon(Cute.forward, color: skin.muted)
+                : Icon(action, color: skin.accent),
             onTap: onTap,
           )
         : SwitchListTile(
-            secondary: mark == null
-                ? CuteIcon(icon, color: skin.ink)
-                : Icon(mark, color: skin.ink, size: 24),
+            contentPadding: padding,
+            secondary: leading,
             title: label,
             subtitle: sub,
             value: value,
@@ -496,7 +532,7 @@ class _FingerprintRowState extends State<_FingerprintRow> {
     final store = StoreScope.read(context);
     if (!on) return store.saveProfile((p) => p.fingerprint = false);
     if (!store.hasPattern) {
-      return toast(context, 'Tap the heart beside Nudge and set a pattern');
+      return toast(context, 'Tap the face beside Nudge and set a pattern');
     }
     await _look();
     if (!mounted) return;

@@ -36,10 +36,17 @@ class _StickerViewState extends State<StickerView>
   );
 
   void _sync() {
-    if (!stickerById(widget.id).illustrated &&
+    final sticker = stickerById(widget.id);
+    if (!sticker.illustrated &&
         widget.play &&
         !MediaQuery.disableAnimationsOf(context)) {
-      if (!_c.isAnimating) _c.repeat();
+      if (_c.isAnimating) return;
+      if (sticker.isOrbReply) {
+        // Give the reply time to land, then leave a still in long chats.
+        _c.forward(from: 0);
+      } else {
+        _c.repeat();
+      }
     } else {
       _c.value = 0;
     }
@@ -54,6 +61,7 @@ class _StickerViewState extends State<StickerView>
   @override
   void didUpdateWidget(StickerView old) {
     super.didUpdateWidget(old);
+    if (old.id != widget.id) _c.value = 0;
     if (old.play != widget.play || old.id != widget.id) _sync();
   }
 
@@ -248,6 +256,10 @@ class _StickerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 100);
+    if (s.isOrbReply) {
+      s.art!(canvas, _t);
+      return;
+    }
     if (!caption) canvas.translate(0, 9);
     final mate = s.mate;
     if (s.art case final art?) {

@@ -1,3 +1,4 @@
+import '../widgets/dusk_sky.dart';
 import '../stickers/added.dart';
 import '../core/phone.dart';
 import '../faces/face.dart';
@@ -380,42 +381,49 @@ class _ChatScreenState extends State<ChatScreen>
           backgroundColor: page.last,
           body: Column(
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: skin.backdrop),
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-                    child: Row(
-                      children: [
-                        RoundButton.onColor(
-                          Cute.back,
-                          tooltip: 'Back',
-                          onPressed: () => Navigator.pop(context),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _Friend(
-                            chat,
-                            onTap: chat.request ? null : _openFriend,
-                          ),
-                        ),
-                        if (!chat.request) ...[
+              CustomPaint(
+                painter: skin.isDusk
+                    ? DuskSky(night: !skin.isLight, planet: false)
+                    : null,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: skin.isDusk
+                        ? null
+                        : LinearGradient(colors: skin.backdrop),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                      child: Row(
+                        children: [
                           RoundButton.onColor(
-                            Cute.search,
-                            tooltip: 'Search messages',
-                            onPressed: _search,
+                            Cute.back,
+                            tooltip: 'Back',
+                            onPressed: () => Navigator.pop(context),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _Friend(
+                              chat,
+                              onTap: chat.request ? null : _openFriend,
+                            ),
+                          ),
+                          if (!chat.request) ...[
+                            RoundButton.onColor(
+                              Cute.search,
+                              tooltip: 'Search messages',
+                              onPressed: _search,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          RoundButton.onColor(
+                            Cute.palette,
+                            tooltip: 'Chat theme',
+                            onPressed: _pickTheme,
+                          ),
                         ],
-                        RoundButton.onColor(
-                          Cute.palette,
-                          tooltip: 'Chat theme',
-                          onPressed: _pickTheme,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -1160,7 +1168,8 @@ class _Bubble extends StatelessWidget {
         ),
       );
     }
-    if (m.kind == MsgKind.nick) {
+    if (m.kind.localOnly) {
+      final themeChange = m.kind == MsgKind.theme;
       return Center(
         child: Stack(
           clipBehavior: Clip.none,
@@ -1175,15 +1184,25 @@ class _Bubble extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  EmojiView.ours(
-                    m.body.isEmpty ? '😊' : '🥰',
-                    size: 40,
-                    play: true,
-                  ),
+                  if (themeChange)
+                    Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.palette_rounded,
+                        color: skin.accent,
+                        size: 24,
+                      ),
+                    )
+                  else
+                    EmojiView.ours(
+                      m.body.isEmpty ? '😊' : '🥰',
+                      size: 40,
+                      play: true,
+                    ),
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      nickLine(m, chat),
+                      themeChange ? themeLine(m, chat) : nickLine(m, chat),
                       style: TextStyle(
                         color: skin.ink,
                         fontSize: 15.5,
@@ -1194,7 +1213,7 @@ class _Bubble extends StatelessWidget {
                 ],
               ),
             ),
-            Positioned.fill(child: HeartBurst(m.id)),
+            if (!themeChange) Positioned.fill(child: HeartBurst(m.id)),
           ],
         ),
       );
@@ -1231,7 +1250,7 @@ class _Bubble extends StatelessWidget {
         null => const SizedBox.shrink(),
       },
       MsgKind.nudge => NudgeMark(m, count),
-      MsgKind.hello || MsgKind.nick => const SizedBox.shrink(),
+      MsgKind.hello || MsgKind.nick || MsgKind.theme => const SizedBox.shrink(),
       MsgKind.words => switch (wordsOf(m.body)) {
         (final style, final words) => WordArt(words, style, play: true),
         null => const SizedBox.shrink(),
@@ -1252,6 +1271,7 @@ class _Bubble extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
         decoration: BoxDecoration(
           color: m.mine ? skin.strong : skin.card,
+          gradient: m.mine ? skin.actionGradient : null,
           borderRadius: BorderRadius.circular(18).copyWith(
             bottomRight: m.mine ? const Radius.circular(4) : null,
             bottomLeft: m.mine ? null : const Radius.circular(4),

@@ -4,8 +4,14 @@ import 'package:flutter/material.dart';
 /// Every brand decision lives here. Change these to re-skin the whole app.
 class Brand {
   static const name = 'Nudge';
+  static const sheetCorners = BorderRadius.vertical(top: Radius.circular(28));
   static const tagline = 'Say it with a sticker';
 
+  static const avatar = 'orb';
+  static const violet = Color(0xFF7727CE);
+  static const blue = Color(0xFF3945D9);
+  static const sky = Color(0xFF006EB8);
+  static const mist = Color(0xFF9EBAFF);
   static const berry = Color(0xFFD42560);
   static const marigold = Color(0xFFFFB627);
   static const ink = Color(0xFF192331);
@@ -24,6 +30,8 @@ enum LookSymbol {
   cup,
   planet,
   bat,
+  breeze,
+  dusk,
 }
 
 /// An app theme, picked from the panel behind the chat list.
@@ -53,6 +61,25 @@ class Look {
   List<Color> get page => [top, bottom];
 }
 
+const dusk = Look(
+  'Dusk',
+  Color(0xFF552657),
+  Color(0xFF182855),
+  Color(0xFF593DA4),
+  Color(0xFFCDB7FF),
+  LookSymbol.dusk,
+);
+
+const breeze = Look(
+  'Breeze',
+  Brand.violet,
+  Brand.sky,
+  Brand.blue,
+  Brand.mist,
+  LookSymbol.breeze,
+);
+
+// Saved by index. Append new looks here and arrange them in shownLooks.
 const looks = [
   Look(
     'Candy',
@@ -102,7 +129,6 @@ const looks = [
     Color(0xFFE58BCB),
     LookSymbol.jamun,
   ),
-  // Phones save a look by its place here, so new ones go last.
   Look(
     'Valentine',
     Color(0xFFE21D2A),
@@ -151,13 +177,14 @@ const looks = [
     Color(0xFF8FD27C),
     LookSymbol.bat,
   ),
+  breeze,
+  dusk,
 ];
 
-/// The order they are shown in.
+/// Default first. Saved indices are independent of display order.
 final shownLooks = [
-  for (final (i, l) in looks.indexed)
-    if (i != 6) l,
-  looks[6],
+  dusk,
+  for (final i in const [2, 12, 0, 8, 3, 4, 10, 11, 9, 1, 7, 5, 6]) looks[i],
 ];
 
 /// Surface colours that change between light, dark and hidden mode.
@@ -169,29 +196,53 @@ class Skin extends ThemeExtension<Skin> {
 
   /// The coloured backdrop of the main screens and headers.
   final List<Color> backdrop;
+
+  /// Dusk and Breeze use artwork or gradients in place of repeating patterns.
+  final bool minimal;
+
+  TextStyle get rowTitle =>
+      TextStyle(color: ink, fontSize: 16.5, fontWeight: FontWeight.w600);
+  TextStyle get rowNote => TextStyle(color: muted, fontSize: 14.5);
+
+  bool get isDusk => strong == dusk.strong && minimal;
+  LinearGradient? get actionGradient => isDusk
+      ? const LinearGradient(
+          colors: [Color(0xFF783B86), Color(0xFF593DA4), Color(0xFF3C438F)],
+        )
+      : minimal
+      ? const LinearGradient(colors: [Color(0xFF6437D8), Color(0xFF2556D9)])
+      : null;
+
   const Skin(
     this.page,
     this.card,
     this.ink,
     this.muted,
     this.accent, {
-    this.strong = Brand.berry,
-    this.backdrop = const [Color(0xFFFF5C8A), Color(0xFFC81E5B)],
+    required this.strong,
+    required this.backdrop,
+    this.minimal = false,
   });
 
   static const light = Skin(
     Color(0xFFFFFFFF),
-    Color(0xFFF3F5F8),
+    Color(0xFFEEF0FB),
     Brand.ink,
-    Color(0xFF637083),
-    Brand.berry,
+    Color(0xFF58697D),
+    Brand.blue,
+    strong: Brand.blue,
+    backdrop: [Brand.violet, Brand.sky],
+    minimal: true,
   );
   static const dark = Skin(
     Color(0xFF10141C),
     Color(0xFF1D2430),
     Color(0xFFF5F7FB),
     Color(0xFFA8B4C7),
-    Color(0xFFFF7FA5),
+    Brand.mist,
+    strong: Brand.blue,
+    backdrop: [Color(0xFF49217B), Color(0xFF0A4872)],
+    minimal: true,
   );
   static const hidden = Skin(
     Color(0xFF2B0F24),
@@ -216,6 +267,21 @@ class Skin extends ThemeExtension<Skin> {
 
   factory Skin.of(Look look, {required bool dark}) {
     final base = dark ? Skin.dark : Skin.light;
+    if (look == breeze) return base;
+    if (look == dusk) {
+      return Skin(
+        dark ? const Color(0xff13121e) : const Color(0xfffffdfc),
+        dark ? const Color(0xff232132) : const Color(0xfff5f2f7),
+        dark ? const Color(0xfff9f5ff) : const Color(0xff241f34),
+        dark ? const Color(0xffbcb6cd) : const Color(0xff696276),
+        dark ? dusk.soft : dusk.strong,
+        strong: dusk.strong,
+        backdrop: dark
+            ? const [Color(0xff321c40), Color(0xff131a3d)]
+            : dusk.page,
+        minimal: true,
+      );
+    }
     Color dim(Color c) => dark ? Color.lerp(c, Colors.black, .45)! : c;
     return Skin(
       base.page,
@@ -244,6 +310,7 @@ class Skin extends ThemeExtension<Skin> {
       mix(muted, other.muted),
       mix(accent, other.accent),
       strong: mix(strong, other.strong),
+      minimal: t < .5 ? minimal : other.minimal,
       backdrop: [
         for (var i = 0; i < 2; i++) mix(backdrop[i], other.backdrop[i]),
       ],

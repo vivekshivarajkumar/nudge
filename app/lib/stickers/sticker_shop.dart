@@ -8,7 +8,6 @@ import '../widgets/cute_icons.dart';
 
 import '../core/theme.dart';
 import '../widgets/common.dart';
-import '../widgets/doodles.dart';
 import 'sticker_data.dart';
 import 'sticker_view.dart';
 
@@ -154,49 +153,8 @@ class _StickerShopState extends State<StickerShop> {
     for (final sticker in pack.stickers) ...[sticker.caption, ...sticker.words],
   ].any((value) => value.toLowerCase().contains(_query));
 
-  void _open(BuildContext context, StickerPack pack) => showModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              pack.name,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-            ),
-            Text(
-              '${pack.stickers.length} stickers in your tray',
-              style: TextStyle(color: sheet.skin.muted, fontSize: 15),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 14,
-              runSpacing: 14,
-              children: [
-                for (final s in pack.stickers) StickerView(s.id, size: 100),
-              ],
-            ),
-            if (widget.fromChat) ...[
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                icon: const Icon(Icons.chat_bubble_outline),
-                label: const Text('Open in chat'),
-                onPressed: () {
-                  Navigator.pop(sheet);
-                  Navigator.pop(context, pack);
-                },
-              ),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
+  void _open(BuildContext context, StickerPack pack) =>
+      previewPack(context, pack, fromChat: widget.fromChat);
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +165,8 @@ class _StickerShopState extends State<StickerShop> {
         .where((p) => !p.classic && !p.hidden && p.matches(_query))
         .toList();
     final visible = _query.isEmpty ? packs : packs.where(_matches).toList();
-    final shelves = {for (final p in visible) p.shelf};
+    final cards = visible.where((p) => _query.isNotEmpty || p != friendsPack);
+    final shelves = {for (final p in cards) p.shelf};
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -264,6 +223,63 @@ class _StickerShopState extends State<StickerShop> {
                 ),
               ),
             ),
+            if (_query.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Material(
+                  color: const Color(0xFF48218B),
+                  borderRadius: BorderRadius.circular(18),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _open(context, friendsPack),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: AspectRatio(
+                            aspectRatio: 1.24,
+                            child: Ink.image(
+                              image: const AssetImage(
+                                'assets/nudge-friends.png',
+                              ),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 14,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  friendsPack.name,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 21,
+                                    height: 1.12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${friendsPack.stickers.length} animated stickers',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (store.updates != null && store.files != null) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -303,53 +319,6 @@ class _StickerShopState extends State<StickerShop> {
                   textAlign: TextAlign.center,
                 ),
               ),
-            if (_query.isEmpty &&
-                packs.isNotEmpty &&
-                packs.first.stickers.first.id == 'yaar_0')
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Material(
-                  color: skin.strong,
-                  borderRadius: BorderRadius.circular(18),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _open(context, packs.first),
-                    child: CustomPaint(
-                      painter: const DoodlePainter(Color(0x18FFFFFF)),
-                      child: const SizedBox(
-                        height: 132,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            StickerView(
-                              'yaar_0',
-                              size: 114,
-                              caption: false,
-                              play: true,
-                            ),
-                            SizedBox(width: 14),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'Oye Yaar!\n9 reactions',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    height: 1.1,
-                                    letterSpacing: -.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             for (final shelf in shelves) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 24, 18, 10),
@@ -368,7 +337,7 @@ class _StickerShopState extends State<StickerShop> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 11),
                   children: [
-                    for (final p in visible.where((p) => p.shelf == shelf))
+                    for (final p in cards.where((p) => p.shelf == shelf))
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 5),
                         child: Material(
@@ -421,3 +390,52 @@ class _StickerShopState extends State<StickerShop> {
     );
   }
 }
+
+void previewPack(
+  BuildContext context,
+  StickerPack pack, {
+  bool fromChat = false,
+}) => showModalBottomSheet(
+  context: context,
+  showDragHandle: true,
+  isScrollControlled: true,
+  builder: (sheet) => SafeArea(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            pack.name,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          ),
+          Text(
+            '${pack.stickers.length} stickers in your tray',
+            style: TextStyle(color: sheet.skin.muted, fontSize: 15),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              for (final s in pack.stickers)
+                StickerView(s.id, size: 100, play: s.isOrbReply),
+            ],
+          ),
+          if (fromChat) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              icon: const Icon(Icons.chat_bubble_outline),
+              label: const Text('Open in chat'),
+              onPressed: () {
+                Navigator.pop(sheet);
+                Navigator.pop(context, pack);
+              },
+            ),
+          ],
+        ],
+      ),
+    ),
+  ),
+);

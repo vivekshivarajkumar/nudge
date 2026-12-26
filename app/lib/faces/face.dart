@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
+import '../widgets/nudge_orb.dart';
 import '../emoji/emoji_art.dart';
 import '../emoji/emoji_view.dart';
 import '../stickers/sticker_data.dart';
@@ -13,8 +15,8 @@ const faceColors = [
   Color(0xFF8FA8FF), Color(0xFFDCCBFF), Color(0xFF8E6BFF), Color(0xFF3A2140),
 ];
 
-/// A picture is a [PhotoRef] or `heart-name`, then `~number` when a background
-/// was picked. Older apps also used a sticker's id.
+/// Avatars use an orb or heart ID with an optional `~number` background.
+/// Uploaded pictures use [PhotoRef]. Older versions also used sticker IDs.
 (String, Color?) _read(String id) {
   final cut = id.indexOf('~');
   if (cut < 0) return (id, null);
@@ -26,19 +28,29 @@ NudgeEmoji? _heart(String base) => base.startsWith('heart-')
     ? NudgeEmoji.values.asNameMap()[base.substring(6)]
     : null;
 
+const orbFaces = {
+  Brand.avatar: Orb.aqua,
+  'orb-blue': Orb.blue,
+  'orb-mint': Orb.mint,
+  'orb-sunset': Orb.sunset,
+};
+
 /// False for anything this app cannot draw, as it may come from a friend.
 bool isFace(String id) {
   if (PhotoRef.parse(id) != null) return true;
   final (base, color) = _read(id);
   if (id.contains('~') && color == null) return false;
-  return isSticker(base) || _heart(base) != null;
+  return orbFaces.containsKey(base) || isSticker(base) || _heart(base) != null;
 }
 
 /// What new people start with, until they choose.
-const firstFace = 'heart-love';
+const firstFace = Brand.avatar;
 
 String faceBase(String id) => _read(id).$1;
-bool isHeartFace(String id) => _heart(faceBase(id)) != null;
+bool isAvatar(String id) {
+  final base = faceBase(id);
+  return orbFaces.containsKey(base) || _heart(base) != null;
+}
 
 /// Round profile picture.
 class Face extends StatelessWidget {
@@ -52,6 +64,14 @@ class Face extends StatelessWidget {
       return PhotoView(photo, size: size);
     }
     final (base, color) = _read(id);
+    if (orbFaces[base] case final character?) {
+      final orb = NudgeOrb(
+        orb: character,
+        size: color == null ? size : size * .82,
+      );
+      if (color == null) return orb;
+      return CircleAvatar(radius: size / 2, backgroundColor: color, child: orb);
+    }
     final heart = _heart(base);
     return Container(
       width: size,

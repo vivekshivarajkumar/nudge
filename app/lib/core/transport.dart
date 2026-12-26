@@ -54,7 +54,7 @@ class Envelope {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       final id = j['id'] as String, body = j['b'] as String;
       final kind = MsgKind.values.asNameMap()[j['k']];
-      if (j['v'] != 1 || kind == null || kind == MsgKind.nick) return null;
+      if (j['v'] != 1 || kind == null || kind.localOnly) return null;
       final reply = j['q'] as String?;
       if (id.length > 64 || body.length > 16000) return null;
       if (reply != null && reply.length > 64) return null;
