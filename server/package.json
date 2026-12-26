@@ -19,5 +19,5 @@
   "devDependencies": {
     "wrangler": "4.172.1"
   },
-  "license": "AGPL-3.0-only"
+  "license": "MIT"
 }
