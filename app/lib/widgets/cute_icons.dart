@@ -28,7 +28,6 @@ enum Cute {
   trash,
   copy,
   edit,
-  moon,
   sound,
   shop,
   camera,
@@ -498,22 +497,6 @@ class _Pen {
         );
         mark(_line(13.6, 6.6, 17.4, 10.4), 1.8);
         solid(_heart(18.4, 18.6, 5.4));
-      case Cute.moon:
-        body(
-          Path()
-            ..moveTo(11.2, 3.4)
-            ..cubicTo(6.2, 4, 2.8, 7.8, 2.8, 12.4)
-            ..cubicTo(2.8, 17.4, 6.8, 21.2, 11.8, 21.2)
-            ..cubicTo(16, 21.2, 19.4, 18.8, 20.6, 15.2)
-            ..cubicTo(20.9, 14.2, 20, 13.5, 19.1, 13.9)
-            ..cubicTo(14.4, 15.8, 10.2, 11.2, 12.4, 5)
-            ..cubicTo(12.7, 4, 12.2, 3.3, 11.2, 3.4)
-            ..close(),
-        );
-        mark(_smile(6.8, 11.6, 2.4, .9), 1.4);
-        mark(_smile(12.2, 15.2, 2.4, .9), 1.4);
-        dot(_circle(8.4, 15.8, .85));
-        solid(_heart(18, 6.6, 5.4));
       case Cute.sound:
         body(
           Path()

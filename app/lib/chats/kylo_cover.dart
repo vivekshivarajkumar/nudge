@@ -8,8 +8,7 @@ import '../widgets/nudge_orb.dart';
 /// Only the contact ID determines the cast, poses and background.
 class KyloCover extends CustomPainter {
   final String friendId;
-  final bool night;
-  const KyloCover(this.friendId, {required this.night});
+  const KyloCover(this.friendId);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -40,11 +39,7 @@ class KyloCover extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: colors
-              .map(
-                (c) => Color.lerp(c, const Color(0xff130d42), night ? .54 : 0)!,
-              )
-              .toList(),
+          colors: colors,
         ).createShader(area),
     );
     final unit = min(size.width / 400, size.height / 200);
@@ -138,8 +133,7 @@ class KyloCover extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(KyloCover old) =>
-      old.friendId != friendId || old.night != night;
+  bool shouldRepaint(KyloCover old) => old.friendId != friendId;
 }
 
 /// Four friends talking, for the sticker shop.

@@ -155,43 +155,34 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     14,
                     skin.isDusk ? 12 : 8,
                   ),
-                  child: ValueListenableBuilder(
-                    valueListenable: widget.dropped,
-                    builder: (_, down, bar) => AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      child: down && !store.hiddenOpen
-                          ? const NightSwitch()
-                          : bar!,
-                    ),
-                    child: Row(
-                      children: [
-                        MascotButton(
-                          open: _locking || store.hiddenOpen,
-                          waiting: store.secretWaiting,
-                          onTap: _tapMascot,
+                  child: Row(
+                    children: [
+                      MascotButton(
+                        open: _locking || store.hiddenOpen,
+                        waiting: store.secretWaiting,
+                        onTap: _tapMascot,
+                      ),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Flexible(child: Wordmark(width: 92)),
+                            if (!store.hiddenOpen && !_locking)
+                              const Icon(
+                                Icons.expand_more_rounded,
+                                size: 20,
+                                color: Colors.white,
+                                semanticLabel: 'App themes',
+                              ),
+                          ],
                         ),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              const Flexible(child: Wordmark(width: 92)),
-                              if (!store.hiddenOpen && !_locking)
-                                const Icon(
-                                  Icons.expand_more_rounded,
-                                  size: 20,
-                                  color: Colors.white,
-                                  semanticLabel: 'App themes',
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        RoundButton.onColor(
-                          Cute.add,
-                          tooltip: 'Add a friend',
-                          onPressed: () => showAddFriend(context),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 10),
+                      RoundButton.onColor(
+                        Cute.add,
+                        tooltip: 'Add a friend',
+                        onPressed: () => showAddFriend(context),
+                      ),
+                    ],
                   ),
                 ),
               ),

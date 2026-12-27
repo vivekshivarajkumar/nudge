@@ -65,9 +65,6 @@ class ChatTheme {
          backdrop: header,
        );
 
-  Skin skinFrom(Skin app, Skin appLight) =>
-      skin ?? (page == null ? app : appLight);
-
   CustomPainter? painter(Skin skin) => switch (art) {
     null when page == null && skin.minimal => null,
     null => DoodlePainter(skin.ink.withValues(alpha: skin.isLight ? .06 : .08)),
@@ -436,7 +433,7 @@ Future<int?> pickChatTheme(
   bool shared = true,
 }) {
   Widget tile(BuildContext sheet, int i) {
-    final t = chatThemes[i], skin = t.skinFrom(app, app);
+    final t = chatThemes[i], skin = t.skin ?? app;
     final page = t.page ?? [skin.page, skin.page];
     final painter = t.painter(skin);
     Widget line(double width, Color color, Alignment side) => Align(

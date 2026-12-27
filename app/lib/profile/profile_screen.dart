@@ -39,7 +39,7 @@ class ProfileScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 16, 24),
+                padding: const EdgeInsets.fromLTRB(20, 8, 16, 16),
                 child: Row(
                   children: [
                     DecoratedBox(
@@ -95,60 +95,53 @@ class ProfileScreen extends StatelessWidget {
                         _Card(
                           children: [
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
-                              child: Row(
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                14,
+                                14,
+                                14,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text('Your ID', style: skin.rowTitle),
-                                        Text(
-                                          '${shortId(store.myId)}  Safe to share',
-                                          style: skin.rowNote,
+                                  Text('Your ID', style: skin.rowTitle),
+                                  Text(
+                                    '${shortId(store.myId)}  Safe to share',
+                                    style: skin.rowNote,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Builder(
+                                          builder: (button) => BigButton(
+                                            'Invite friends',
+                                            onPressed: () =>
+                                                shareInvite(button),
+                                          ),
                                         ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Show my code',
-                                    onPressed: () => scanFriend(context),
-                                    icon: Icon(
-                                      Icons.qr_code_rounded,
-                                      color: skin.accent,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Copy invite link',
-                                    onPressed: () => copyInvite(context),
-                                    icon: CuteIcon(
-                                      Cute.copy,
-                                      color: skin.accent,
-                                    ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton.filled(
+                                        tooltip: 'Show my code',
+                                        style: _round(skin),
+                                        onPressed: () => scanFriend(context),
+                                        icon: const Icon(Icons.qr_code_rounded),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton.filled(
+                                        tooltip: 'Copy invite link',
+                                        style: _round(skin),
+                                        onPressed: () => copyInvite(context),
+                                        icon: CuteIcon(
+                                          Cute.copy,
+                                          color: skin.accent,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                              child: Builder(
-                                builder: (button) => BigButton(
-                                  'Invite friends',
-                                  onPressed: () => shareInvite(button),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        _Card(
-                          title: 'Personalization',
-                          children: [
-                            _Row(
-                              Cute.moon,
-                              'Dark mode',
-                              value: p.dark,
-                              onChanged: store.setDark,
                             ),
                           ],
                         ),
@@ -279,6 +272,13 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
+/// Beside the invite button, and as tall.
+ButtonStyle _round(Skin skin) => IconButton.styleFrom(
+  backgroundColor: skin.page,
+  foregroundColor: skin.accent,
+  fixedSize: const Size.square(54),
+);
+
 class BlockedPeople extends StatelessWidget {
   const BlockedPeople({super.key});
 
@@ -351,7 +351,7 @@ class _AdvancedSettings extends StatelessWidget {
         backgroundColor: skin.strong,
         flexibleSpace: skin.isDusk
             ? CustomPaint(
-                painter: DuskSky(night: !skin.isLight, planet: false),
+                painter: const DuskSky(planet: false),
                 child: const SizedBox.expand(),
               )
             : DecoratedBox(

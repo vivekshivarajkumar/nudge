@@ -157,7 +157,6 @@ class Store extends ChangeNotifier {
     }
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
-    _waitForDusk();
     _listen();
   }
 
@@ -241,7 +240,6 @@ class Store extends ChangeNotifier {
     _over = true;
     wentAway();
     _hangUp();
-    _dusk?.cancel();
     await alerts?.clearAll();
     await Phone.stayConnected(false);
     await Account.forget(); // first: without it the rest cannot be read
@@ -267,29 +265,9 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Skin get skin => Skin.of(look, dark: isNight(DateTime.now()));
+  Skin get skin => Skin.of(look);
 
   Look get look => looks[profile.look % looks.length];
-
-  bool isNight(DateTime now) =>
-      profile.dark || profile.autoNight && (now.hour >= 20 || now.hour < 6);
-
-  Timer? _dusk;
-
-  /// Waits for 8 pm or 6 am, whichever is next.
-  void _waitForDusk() {
-    _dusk?.cancel();
-    if (!profile.autoNight) return;
-    final now = DateTime.now();
-    final next = [
-      for (final day in [now.day, now.day + 1])
-        for (final hour in [6, 20]) DateTime(now.year, now.month, day, hour),
-    ].firstWhere((t) => t.isAfter(now));
-    _dusk = Timer(next.difference(now) + const Duration(seconds: 1), () {
-      notifyListeners();
-      _waitForDusk();
-    });
-  }
 
   bool get onboarded => profile.name.isNotEmpty;
 
@@ -304,18 +282,7 @@ class Store extends ChangeNotifier {
     );
   }
 
-  // Paint the switch before serializing and encrypting chat history.
-  void setDark(bool value) {
-    if (profile.dark == value) return;
-    profile.dark = value;
-    notifyListeners();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_over && profile.dark == value) _commit(notify: false);
-    });
-  }
-
   void saveProfile(void Function(Profile p) edit) {
-    final auto = profile.autoNight;
     final face = profile.face;
     edit(profile);
     if (!profile.shareSeen) {
@@ -339,20 +306,36 @@ class Store extends ChangeNotifier {
         _tellFace(c);
       }
     }
-    if (profile.autoNight != auto) _waitForDusk();
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
     _commit();
   }
 
+  /// Whether an invite can be used. One from a friend who is hidden right now
+  /// counts as broken too, so that it cannot tell on them.
+  bool takes(Invite invite) =>
+      account.reaches(invite.id) &&
+      (hiddenOpen ||
+          !_chats.any((c) => c.id == invite.id && c.hidden && !c.unhide));
+
+  /// Somebody you know with the name of [c], who only asks to chat. Never a
+  /// hidden friend while they are hidden.
+  Chat? namesake(Chat c) => !c.request
+      ? null
+      : friends
+            .where(
+              (f) =>
+                  !f.request &&
+                  (looksLike(f.name, c.name) || looksLike(f.title, c.name)),
+            )
+            .firstOrNull;
+
   /// Adds a friend from an invite, or returns the chat they already have.
-  /// Null when that chat is hidden, so an invite can never reveal it, or when
-  /// nobody can be behind that ID.
+  /// Null when [takes] says no.
   Chat? addFriend(Invite invite) {
-    if (!account.reaches(invite.id)) return null;
+    if (!takes(invite)) return null;
     for (final c in _chats) {
       if (c.id != invite.id) continue;
-      if (c.hidden && !c.unhide && !hiddenOpen) return null;
       if (c.request) accept(c);
       _relist(c);
       _commit();
@@ -1336,10 +1319,6 @@ class Store extends ChangeNotifier {
   /// Back in the app: whatever arrived in the chat on screen is now read.
   void cameBack() {
     _outside = false;
-    if (profile.autoNight) {
-      _waitForDusk(); // clocks stand still while a phone sleeps
-      notifyListeners();
-    }
     transport?.wake();
     alerts?.clearSecret();
     final c = chatById(openChatId ?? '');
@@ -2456,7 +2435,6 @@ class Store extends ChangeNotifier {
     classics?.closed = true;
     stickerImport.dispose();
     _over = true;
-    _dusk?.cancel();
     for (final t in _typing.values) {
       t.cancel();
     }

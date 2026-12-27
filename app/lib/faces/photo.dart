@@ -180,7 +180,7 @@ class _CropPageState extends State<CropPage> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.clear,
       child: Theme(
-        data: buildTheme(Skin.dark),
+        data: buildTheme(Skin.night),
         child: Scaffold(
           backgroundColor: const Color(0xFF111014),
           body: SafeArea(

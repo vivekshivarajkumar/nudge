@@ -77,7 +77,7 @@ void main() {
                 ),
                 CustomPaint(
                   size: const Size(400, 200),
-                  painter: const KyloCover('abc', night: false),
+                  painter: const KyloCover('abc'),
                 ),
                 for (final size in [48.0, 25.0])
                   ColoredBox(

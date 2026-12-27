@@ -124,10 +124,7 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                                 bottom: Radius.elliptical(260, 46),
                               ),
                               child: CustomPaint(
-                                painter: DuskSky(
-                                  night: !skin.isLight,
-                                  planet: false,
-                                ),
+                                painter: DuskSky(planet: false),
                               ),
                             )
                           : DecoratedBox(

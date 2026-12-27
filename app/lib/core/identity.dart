@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'chat_server.dart';
 import 'crypto.dart';
 
@@ -18,6 +20,34 @@ String cleanName(String? raw) {
   return name.isEmpty
       ? newFriend
       : String.fromCharCodes(name.runes.take(maxName));
+}
+
+/// Letters that look like others, most of them Cyrillic or Greek.
+final _twins = Map.fromIterables(
+  'l10авеікмнорсстухѕјԁԛԝαβεικνορτυχ'.split(''),
+  'iioabeikmhopcctyxsjdqwabeiknoptux'.split(''),
+);
+
+/// Characters that show nothing and still count as letters or marks.
+final _unseen = RegExp('[\u034f\u115f\u1160\u3164\ufe00-\ufe0f\uffa0]');
+
+/// Whether two names could be taken for each other: "Meera", "MEERA ✓" and
+/// "Meera new number". Only as good as the eye it helps.
+bool looksLike(String a, String b) {
+  List<String> words(String name) => [
+    for (final word in name.toLowerCase().split(RegExp(r'\s+')))
+      word
+          .replaceAll(_unseen, '')
+          .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true), '')
+          .split('')
+          .map((l) => _twins[l] ?? l)
+          .join(),
+  ].where((w) => w.isNotEmpty).toList();
+  final x = words(a), y = words(b);
+  if (x.isEmpty || y.isEmpty || a == newFriend || b == newFriend) return false;
+  if (x.join() == y.join()) return true;
+  final short = min(x.length, y.length);
+  return x.take(short).join(' ') == y.take(short).join(' ');
 }
 
 /// A friend invite: only an ID, never a name, because anyone could change a
