@@ -104,7 +104,7 @@ class _BrowserPageState extends State<BrowserPage> {
         if (!did) _back();
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light.clear,
+        value: skin.bars.clear,
         child: Scaffold(
           backgroundColor: skin.page,
           bottomNavigationBar: !widget.pickGif
@@ -142,11 +142,7 @@ class _BrowserPageState extends State<BrowserPage> {
                           onPressed: () => Navigator.pop(context),
                         ),
                         const SizedBox(width: 12),
-                        const CuteIcon(
-                          Cute.lock,
-                          size: 18,
-                          color: Colors.white,
-                        ),
+                        CuteIcon(Cute.lock, size: 18, color: skin.onBackdrop),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -155,8 +151,8 @@ class _BrowserPageState extends State<BrowserPage> {
                             // Keep the end: that is who owns the page.
                             textDirection: TextDirection.ltr,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: skin.onBackdrop,
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
                             ),
@@ -168,17 +164,17 @@ class _BrowserPageState extends State<BrowserPage> {
                             setState(() => _failed = false);
                             _web.reload();
                           },
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.refresh_rounded,
-                            color: Colors.white,
+                            color: skin.onBackdrop,
                           ),
                         ),
                         IconButton(
                           tooltip: 'Open outside Nudge',
                           onPressed: () => openOutside(context, _at),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.open_in_new_rounded,
-                            color: Colors.white,
+                            color: skin.onBackdrop,
                           ),
                         ),
                       ],

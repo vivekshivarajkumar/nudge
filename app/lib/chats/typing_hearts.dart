@@ -36,7 +36,8 @@ class _TypingHeartsState extends State<TypingHearts>
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
           decoration: BoxDecoration(
             color: skin.card,
-            borderRadius: BorderRadius.circular(18)
+            borderRadius: context.skin
+                .round(18)
                 .copyWith(bottomLeft: const Radius.circular(4)),
           ),
           child: AnimatedBuilder(

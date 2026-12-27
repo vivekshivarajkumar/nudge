@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 
 import '../emoji/emoji_view.dart';
 import '../widgets/cute_icons.dart';
-import '../widgets/nudge_orb.dart';
 
 import '../core/models.dart';
 import '../widgets/verified_tick.dart';
@@ -22,7 +21,8 @@ import '../stickers/sticker_view.dart';
 import '../widgets/common.dart';
 import 'add_friend.dart';
 import 'chat_screen.dart';
-import 'look_picker.dart';
+import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 import 'open_locks.dart';
 import 'friend_page.dart';
 import '../widgets/heart_reveal.dart' show heartPath;
@@ -31,16 +31,23 @@ import 'pattern_lock.dart';
 import 'set_up.dart';
 
 class ChatsScreen extends StatefulWidget {
-  /// True while the card is lowered to show the app themes.
+  /// Set to true to show the looks. Home opens the chooser then.
   final ValueNotifier<bool> dropped;
-  const ChatsScreen({super.key, required this.dropped});
+
+  /// True while the pattern lock is drawn on the page.
+  final ValueNotifier<bool>? locking;
+  const ChatsScreen({super.key, required this.dropped, this.locking});
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
-  final _middle = GlobalKey(); // of the theme picker
-  var _locking = false;
+  var _isLocking = false;
+  bool get _locking => _isLocking;
+  set _locking(bool on) {
+    _isLocking = on;
+    widget.locking?.value = on;
+  }
 
   void _tapMascot() {
     final store = StoreScope.read(context);
@@ -49,7 +56,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       return;
     }
     FocusScope.of(context).unfocus();
-    widget.dropped.value = false;
     setState(() => _locking = !_locking);
   }
 
@@ -94,7 +100,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 },
                 note: c.hidden
                     ? 'Show it in the normal list again'
-                    : 'Tap the face beside Nudge to see it later',
+                    : 'Tap the logo beside Nudge to see it later',
               ),
               if (!c.isDemo)
                 item(
@@ -128,227 +134,196 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final store = StoreScope.of(context);
     final skin = context.skin;
     final chats = store.visibleChats;
-    return ValueListenableBuilder(
-      valueListenable: widget.dropped,
-      builder: (_, down, child) => LookPage(
-        colors: skin.backdrop,
-        look: store.look,
-        open: down && !store.hiddenOpen,
-        planet: !down && !_locking,
-        from: _middle,
-        plain: store.hiddenOpen,
-        child: child!,
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _tapHeader,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    8,
-                    skin.isDusk ? 10 : 4,
-                    14,
-                    skin.isDusk ? 12 : 8,
-                  ),
-                  child: Row(
-                    children: [
-                      MascotButton(
-                        open: _locking || store.hiddenOpen,
-                        waiting: store.secretWaiting,
-                        onTap: _tapMascot,
-                      ),
-                      Expanded(
-                        child: Row(
-                          children: [
-                            const Flexible(child: Wordmark(width: 92)),
-                            if (!store.hiddenOpen && !_locking)
-                              const Icon(
-                                Icons.expand_more_rounded,
-                                size: 20,
-                                color: Colors.white,
-                                semanticLabel: 'App themes',
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      RoundButton.onColor(
-                        Cute.add,
-                        tooltip: 'Add a friend',
-                        onPressed: () => showAddFriend(context),
-                      ),
-                    ],
-                  ),
+    return Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _tapHeader,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  8,
+                  skin.isDusk ? 10 : 4,
+                  14,
+                  skin.isDusk ? 12 : 8,
                 ),
-              ),
-              Expanded(
-                child: ValueListenableBuilder(
-                  valueListenable: widget.dropped,
-                  builder: (_, dropped, _) => LayoutBuilder(
-                    builder: (_, box) => Stack(
-                      children: [
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 260),
-                            child: _locking
-                                ? PatternLock(
-                                    onClose: () =>
-                                        setState(() => _locking = false),
-                                  )
-                                : dropped && !store.hiddenOpen
-                                ? SizedBox(
-                                    height: _lookHeight(box.maxHeight),
-                                    child: LookPicker(middle: _middle),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ),
-                        AnimatedPositioned(
-                          // Behind the fade the card is already up.
-                          duration: Duration(
-                            milliseconds: store.hiddenOpen ? 0 : 460,
-                          ),
-                          curve: Curves.easeInOutCubicEmphasized,
-                          top: _locking
-                              ? PatternLock.height(store)
-                              : dropped && !store.hiddenOpen
-                              ? _lookHeight(box.maxHeight)
-                              : 0,
-                          left: dropped && !_locking ? 14 : 0,
-                          right: dropped && !_locking ? 14 : 0,
-                          height: box.maxHeight,
-                          child: _card(store, skin, chats, dropped || _locking),
-                        ),
-                      ],
+                child: Row(
+                  children: [
+                    MascotButton(
+                      open: _locking || store.hiddenOpen,
+                      waiting: store.secretWaiting,
+                      onTap: _tapMascot,
                     ),
-                  ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(child: Wordmark(width: 92)),
+                          if (!store.hiddenOpen && !_locking)
+                            Icon(
+                              Icons.expand_more_rounded,
+                              size: 20,
+                              color: skin.onBackdrop,
+                              semanticLabel: 'Looks',
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    RoundButton.onColor(
+                      Cute.add,
+                      tooltip: 'Add a friend',
+                      onPressed: () => showAddFriend(context),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (_, box) => Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 260),
+                        child: _locking
+                            ? PatternLock(
+                                onClose: () => setState(() => _locking = false),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
+                    AnimatedPositioned(
+                      // Behind the fade the card is already up.
+                      duration: Duration(
+                        milliseconds: store.hiddenOpen ? 0 : 460,
+                      ),
+                      curve: Curves.easeInOutCubicEmphasized,
+                      top: _locking ? PatternLock.height(store) : 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _card(store, skin, chats, _locking),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  /// Tall, so the page itself shows what a theme looks like.
-  static double _lookHeight(double room) => max(190, room * .54);
-
-  /// Anywhere on the header but its buttons: show or put away the themes.
+  /// Anywhere on the header but its buttons: show the looks.
   void _tapHeader() {
     if (_locking) return _raise();
     if (StoreScope.read(context).hiddenOpen) return;
-    widget.dropped.value = !widget.dropped.value;
+    widget.dropped.value = true;
   }
 
   void _raise() {
-    widget.dropped.value = false;
     setState(() => _locking = false);
   }
 
-  /// The white card with the chats. Pull it down, or tap Chats below, to
-  /// lower it and pick an app theme.
-  Widget _card(
-    Store store,
-    Skin skin,
-    List<Chat> chats,
-    bool dropped,
-  ) => Material(
-    color: skin.page,
-    borderRadius: Brand.sheetCorners,
-    clipBehavior: Clip.antiAlias,
-    child: GestureDetector(
-      onTap: dropped ? _raise : null,
-      onVerticalDragEnd: !dropped
-          ? null
-          : (d) {
-              if ((d.primaryVelocity ?? 0) < 0) _raise();
-            },
-      child: AbsorbPointer(
-        absorbing: dropped,
-        child: NotificationListener<ScrollUpdateNotification>(
-          onNotification: (n) {
-            if (n.dragDetails != null &&
-                n.metrics.pixels < -70 &&
-                !store.hiddenOpen) {
-              widget.dropped.value = true;
-            }
-            return false;
-          },
-          child: CustomPaint(
-            painter: store.hiddenOpen
-                ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
-                : null,
-            child: CustomScrollView(
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
-                if (store.hiddenOpen)
-                  SliverToBoxAdapter(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: TextButton.icon(
-                          onPressed: store.lock,
-                          style: TextButton.styleFrom(
-                            foregroundColor: skin.ink,
-                            backgroundColor: skin.card,
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
+  /// The card with the chats. Pull it down, or tap Chats below, to see the
+  /// looks. It is lowered while the pattern lock is open.
+  Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) =>
+      skin.kit.sheet(
+        context,
+        title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
+        child: GestureDetector(
+          onTap: dropped ? _raise : null,
+          onVerticalDragEnd: !dropped
+              ? null
+              : (d) {
+                  if ((d.primaryVelocity ?? 0) < 0) _raise();
+                },
+          child: AbsorbPointer(
+            absorbing: dropped,
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (n) {
+                if (n.dragDetails != null &&
+                    n.metrics.pixels < -70 &&
+                    !store.hiddenOpen) {
+                  widget.dropped.value = true;
+                }
+                return false;
+              },
+              child: CustomPaint(
+                painter: store.hiddenOpen
+                    ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
+                    : null,
+                child: CustomScrollView(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  slivers: [
+                    if (store.hiddenOpen)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: TextButton.icon(
+                              onPressed: store.lock,
+                              style: TextButton.styleFrom(
+                                foregroundColor: skin.ink,
+                                backgroundColor: skin.card,
+                                shape: skin.pill(40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                ),
+                              ),
+                              icon: CuteIcon(
+                                Cute.unlock,
+                                size: 22,
+                                color: skin.accent,
+                              ),
+                              label: const Text('Lock now'),
+                            ),
                           ),
-                          icon: CuteIcon(
-                            Cute.unlock,
-                            size: 22,
-                            color: skin.accent,
-                          ),
-                          label: const Text('Lock now'),
                         ),
                       ),
-                    ),
-                  ),
-                if (chats.isEmpty && !store.hiddenOpen)
-                  const SliverToBoxAdapter(child: SetUpCard()),
-                if (chats.isEmpty)
-                  SliverFillRemaining(hasScrollBody: false, child: _Empty())
-                else ...[
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                  SliverList.separated(
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      indent: 84,
-                      endIndent: 16,
-                      color: skin.ink.withValues(alpha: .07),
-                    ),
-                    itemCount: chats.length,
-                    itemBuilder: (_, i) => _ChatRow(
-                      chats[i],
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => ChatScreen(chats[i])),
+                    if (chats.isEmpty && !store.hiddenOpen)
+                      const SliverToBoxAdapter(child: SetUpCard()),
+                    if (chats.isEmpty)
+                      SliverFillRemaining(hasScrollBody: false, child: _Empty())
+                    else ...[
+                      const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                      SliverList.builder(
+                        itemCount: chats.length,
+                        itemBuilder: (context, i) => skin.kit.row(
+                          context,
+                          index: i,
+                          last: i == chats.length - 1,
+                          child: _ChatRow(
+                            chats[i],
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ChatScreen(chats[i]),
+                              ),
+                            ),
+                            onLongPress: () => _options(chats[i]),
+                          ),
+                        ),
                       ),
-                      onLongPress: () => _options(chats[i]),
-                    ),
-                  ),
-                  if (!store.hiddenOpen) ...const [
-                    SliverToBoxAdapter(child: SetUpCard()),
-                    SliverToBoxAdapter(child: _InviteRow()),
+                      if (!store.hiddenOpen) ...const [
+                        SliverToBoxAdapter(child: SetUpCard()),
+                        SliverToBoxAdapter(child: _InviteRow()),
+                      ],
+                    ],
                   ],
-                ],
-              ],
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 /// The last row of the list, lined up with the chats above it.
@@ -357,42 +332,41 @@ class _InviteRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
-    return InkWell(
-      onTap: () => showAddFriend(context),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 27,
-              backgroundColor: skin.accent.withValues(alpha: .09),
-              child: Icon(
-                Icons.person_add_alt_1_rounded,
-                color: skin.accent,
-                size: 24,
+    return context.skin.kit.row(
+      context,
+      index: -1,
+      last: true,
+      // In the colours of the row, which may differ from the page's.
+      child: Builder(
+        builder: (row) {
+          final skin = row.skin;
+          return InkWell(
+            onTap: () => showAddFriend(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  skin.kit.inviteMark(row, 54),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      'Invite your people',
+                      style: skin.rowTitle.copyWith(color: skin.accent),
+                    ),
+                  ),
+                  Builder(
+                    builder: (button) => IconButton(
+                      tooltip: 'Share my invite link',
+                      onPressed: () => shareInvite(button),
+                      style: skin.kit.sideButton(skin),
+                      icon: CuteIcon(Cute.share, size: 22, color: skin.accent),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                'Invite your people',
-                style: skin.rowTitle.copyWith(color: skin.accent),
-              ),
-            ),
-            Builder(
-              builder: (button) => IconButton(
-                tooltip: 'Share my invite link',
-                onPressed: () => shareInvite(button),
-                style: IconButton.styleFrom(
-                  fixedSize: const Size.square(44),
-                  backgroundColor: skin.card,
-                ),
-                icon: CuteIcon(Cute.share, size: 22, color: skin.accent),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -422,14 +396,6 @@ class _MascotButtonState extends State<MascotButton>
     vsync: this,
     duration: const Duration(milliseconds: 2200),
   );
-  static const _colors = [
-    Orb.rose,
-    Orb.sunset,
-    Orb.mint,
-    Orb.blue,
-    Orb.ember,
-    Orb.aqua,
-  ];
   Timer? _again;
 
   void _watch() {
@@ -496,14 +462,11 @@ class _MascotButtonState extends State<MascotButton>
           final burst = s * 3 % 1;
           final calm = 1 - burst;
           final shake = sin(burst * pi * 8) * calm;
-          final color = widget.waiting
-              ? _colors[(s * 2 * _colors.length).floor() % _colors.length]
-              : Orb.aqua;
           return CustomPaint(
             foregroundPainter: _c.isAnimating
-                ? _FlyingDots(t)
+                ? _FlyingDots(t, context.skin.onBackdrop)
                 : _shake.isAnimating
-                ? _FlyingDots(s, hearts: true)
+                ? _FlyingDots(s, context.skin.onBackdrop, hearts: true)
                 : null,
             child: Transform.translate(
               offset: Offset(3.5 * shake, 0),
@@ -515,15 +478,15 @@ class _MascotButtonState extends State<MascotButton>
                       1 +
                       .38 * sin(t * pi * 2).abs() * fade +
                       .16 * sin(burst * pi),
-                  child: NudgeOrb(
-                    size: 40,
-                    orb: color,
-                    mood: widget.waiting
-                        ? OrbMood.love
-                        : t > 0 && t < .8
-                        ? OrbMood.happy
-                        : OrbMood.calm,
-                    blink: open,
+                  child: context.skin.kit.mark(
+                    context,
+                    MarkMood(
+                      waiting: widget.waiting,
+                      step: (s * 12).floor(),
+                      happy: t > 0 && t < .8,
+                      open: open,
+                    ),
+                    40,
                   ),
                 ),
               ),
@@ -539,7 +502,8 @@ class _MascotButtonState extends State<MascotButton>
 class _FlyingDots extends CustomPainter {
   final double t;
   final bool hearts;
-  _FlyingDots(this.t, {this.hearts = false});
+  final Color ink;
+  _FlyingDots(this.t, this.ink, {this.hearts = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -556,7 +520,7 @@ class _FlyingDots extends CustomPainter {
       if (k == 0 || k == 1) continue;
       final at = from + Offset(dx, dy) * (.45 + .75 * k);
       final paint = Paint()
-        ..color = (hearts ? const Color(0xFFFF7FAF) : Colors.white).withValues(
+        ..color = (hearts ? const Color(0xFFFF7FAF) : ink).withValues(
           alpha: 1 - k * k,
         );
       hearts
@@ -613,13 +577,22 @@ class _ChatRow extends StatelessWidget {
           children: [
             chat.hidden
                 ? _HiddenPicture(chat)
-                : ProfilePicture(chat.face, chat.title, size: 54),
+                : ProfilePicture(
+                    chat.face,
+                    chat.title,
+                    size: 54,
+                    fresh: unread,
+                  ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FriendName(chat, style: skin.rowTitle),
+                  FriendName(
+                    chat,
+                    name: skin.kit.rowName(chat.title),
+                    style: skin.rowTitle,
+                  ),
                   const SizedBox(height: 4),
                   Text.rich(
                     TextSpan(children: emojiSpans(text, 20)),
@@ -651,14 +624,13 @@ class _ChatRow extends StatelessWidget {
               children: [
                 Text(
                   m == null ? '' : when(m.at),
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: unread ? skin.accent : skin.muted,
-                  ),
+                  style: skin.kit
+                      .rowTime(skin)
+                      .copyWith(color: unread ? skin.accent : null),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 3),
                 SizedBox(
-                  height: 22,
+                  height: 28,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -666,18 +638,7 @@ class _ChatRow extends StatelessWidget {
                         CuteIcon(Cute.pin, size: 16, color: skin.muted),
                       if (unread) ...[
                         const SizedBox(width: 6),
-                        Badge.count(
-                          count: chat.unread,
-                          largeSize: 20,
-                          padding: const EdgeInsets.symmetric(horizontal: 7),
-                          textStyle: Theme.of(context).textTheme.labelMedium!
-                              .copyWith(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                          textColor: Colors.white,
-                          backgroundColor: skin.strong,
-                        ),
+                        skin.kit.badge(context, chat.unread),
                       ],
                     ],
                   ),
@@ -755,7 +716,10 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const KyloInvite(),
+          if (skin.kit is BubbleKit)
+            const KyloInvite()
+          else
+            const LookFigure(size: 104),
           const SizedBox(height: 12),
           Text(
             'Invite your people',
@@ -779,12 +743,10 @@ class _Empty extends StatelessWidget {
               onPressed: () => shareInvite(button),
               style: FilledButton.styleFrom(
                 minimumSize: const Size(220, 54),
-                textStyle: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
+                textStyle: Theme.of(context).textTheme.titleMedium!
+                    .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
               ),
-              icon: const CuteIcon(Cute.share, size: 22, color: Colors.white),
+              icon: CuteIcon(Cute.share, size: 22, color: skin.onStrong),
               label: const Text('Share my link'),
             ),
           ),

@@ -47,7 +47,7 @@ class EmojiPage extends StatelessWidget {
               ),
               itemCount: list.length,
               itemBuilder: (_, i) => InkWell(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: context.skin.round(14),
                 onTap: () => onPick(list[i]),
                 child: Center(
                   child: Text(

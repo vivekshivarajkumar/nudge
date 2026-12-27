@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../home.dart';
 import '../faces/face.dart';
+import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 
 /// Leaving the name screen: a circle grows from the chosen face and says hi,
 /// then opens onto the chats.
@@ -67,22 +69,27 @@ class _Hello extends StatelessWidget {
   const _Hello(this.name, this.face);
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 32),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Face(face, size: 180),
-        const SizedBox(height: 20),
-        DefaultTextStyle(
-          style: Theme.of(context).textTheme.headlineLarge!.copyWith(
-            color: Colors.white,
-            fontSize: 38,
-            fontWeight: FontWeight.w900,
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          context.skin.kit is BubbleKit
+              ? Face(face, size: 180)
+              : context.skin.kit.picture(context, Person(face, name), 180),
+          const SizedBox(height: 20),
+          DefaultTextStyle(
+            style: Theme.of(context).textTheme.headlineLarge!.copyWith(
+              color: context.skin.onBackdrop,
+              fontSize: 38,
+              fontWeight: FontWeight.w900,
+            ),
+            child: FittedBox(child: Text('Hi $name!')),
           ),
-          child: FittedBox(child: Text('Hi $name!')),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

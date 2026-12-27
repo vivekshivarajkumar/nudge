@@ -4,6 +4,7 @@ import '../core/haptics.dart';
 import '../core/phone.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../looks/look_kit.dart';
 import '../widgets/nudge_orb.dart';
 
 /// One setting that changes how Nudge feels, above the invite in the chat
@@ -159,14 +160,14 @@ class _SetUpCardState extends State<SetUpCard> with WidgetsBindingObserver {
                   onDismissed: (_) => _swipe(store, step.id),
                   child: Material(
                     color: skin.card,
-                    borderRadius: BorderRadius.circular(24),
+                    shape: skin.kit.edge(skin, 24, raised: false),
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
                       child: Column(
                         children: [
                           Row(
                             children: [
-                              NudgeOrb(
+                              LookFigure(
                                 size: 58,
                                 orb: step.orb,
                                 mood: step.mood,

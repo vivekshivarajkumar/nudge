@@ -426,7 +426,11 @@ class Profile {
   /// A fingerprint opens hidden chats, besides the pattern.
   bool fingerprint;
 
+  /// The colour of Bubble, by its place in [looks].
   int look;
+
+  /// The look in use, by its [LookKit.id].
+  String style;
 
   /// Last used first.
   List<String> emojis;
@@ -443,6 +447,7 @@ class Profile {
     this.shareSeen = false,
     this.fingerprint = false,
     int? look,
+    this.style = 'bubble',
     this.emojis = const [],
     Set<String>? swiped,
   }) : look = look ?? looks.indexOf(dusk),
@@ -458,6 +463,7 @@ class Profile {
     'ss': shareSeen,
     'fp': fingerprint,
     'l': look,
+    'k': style,
     'e': emojis,
     'sw': swiped.toList(),
   };
@@ -470,6 +476,7 @@ class Profile {
     shareSeen: j['ss'] ?? false,
     fingerprint: j['fp'] ?? false,
     look: j['l'],
+    style: j['k'] ?? 'bubble',
     emojis: [...?(j['e'] as List?)?.cast<String>()],
     swiped: {...?(j['sw'] as List?)?.cast<String>()},
   );

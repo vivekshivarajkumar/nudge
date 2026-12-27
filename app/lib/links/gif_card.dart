@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
+
 import 'browser_page.dart';
 import 'giphy.dart';
 
@@ -20,7 +22,7 @@ class _GifCardState extends State<GifCard> {
       width: 236,
       child: Material(
         color: const Color(0xff1c2332),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: context.skin.round(16),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,

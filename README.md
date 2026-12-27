@@ -66,7 +66,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 **Good to know**
 
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- Tap the Nudge wordmark for app colors, or the palette in a chat for a theme you both see.
+- Tap the Nudge wordmark for app themes, or the palette in a chat for a theme you both see.
 - Pin, hide, rename, reorder or merge sticker packs in the **Stickers** tab.
 - GIFs come from GIPHY, which sees what you look at there. Opening a chat alone does not load GIFs.
 

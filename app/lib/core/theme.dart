@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 
 /// Every brand decision lives here. Change these to re-skin the whole app.
 class Brand {
@@ -34,7 +38,7 @@ enum LookSymbol {
   dusk,
 }
 
-/// An app theme, picked from the panel behind the chat list.
+/// One of the colours of Bubble, the first look. Other looks are a [LookKit].
 class Look {
   final String name;
 
@@ -167,8 +171,20 @@ final shownLooks = [
 class Skin extends ThemeExtension<Skin> {
   final Color page, card, ink, muted, accent;
 
-  /// Filled buttons and your own bubbles, always under white text.
+  /// Filled buttons and your own bubbles, always under [onStrong].
   final Color strong;
+
+  /// Text and icons on [strong], and on the coloured page and headers.
+  final Color onStrong, onBackdrop;
+
+  /// "Seen" on one of your own bubbles.
+  final Color seen;
+
+  /// Shapes, icons and lettering. See lib/looks.
+  final LookKit kit;
+
+  /// The colour picked inside Bubble. Null in hidden mode and on wallpapers.
+  final Look? colour;
 
   /// The coloured backdrop of the main screens and headers.
   final List<Color> backdrop;
@@ -176,9 +192,22 @@ class Skin extends ThemeExtension<Skin> {
   /// Dusk and Breeze use artwork or gradients in place of repeating patterns.
   final bool minimal;
 
-  TextStyle get rowTitle =>
-      TextStyle(color: ink, fontSize: 16.5, fontWeight: FontWeight.w600);
-  TextStyle get rowNote => TextStyle(color: muted, fontSize: 14.5);
+  TextStyle get rowTitle => kit.rowTitle(this);
+  TextStyle get rowNote => kit.rowNote(this);
+
+  /// A corner as this look draws it.
+  BorderRadius round(double usual) => BorderRadius.circular(kit.corner(usual));
+
+  /// For what used to be a circle or a pill, by its height.
+  OutlinedBorder pill(double height) =>
+      RoundedRectangleBorder(borderRadius: round(height / 2));
+
+  /// Light or dark status bar icons, for what is behind them.
+  SystemUiOverlayStyle get bars => _barsOn(onBackdrop);
+  SystemUiOverlayStyle get pageBars => _barsOn(ink);
+  static SystemUiOverlayStyle _barsOn(Color ink) => ink.computeLuminance() > .4
+      ? SystemUiOverlayStyle.light
+      : SystemUiOverlayStyle.dark;
 
   bool get isDusk => strong == dusk.strong && minimal;
   LinearGradient? get actionGradient => isDusk
@@ -198,6 +227,11 @@ class Skin extends ThemeExtension<Skin> {
     required this.strong,
     required this.backdrop,
     this.minimal = false,
+    this.onStrong = Colors.white,
+    this.onBackdrop = Colors.white,
+    this.seen = const Color(0xFFFFD84D),
+    this.kit = const BubbleKit(),
+    this.colour,
   });
 
   static const light = Skin(
@@ -209,6 +243,7 @@ class Skin extends ThemeExtension<Skin> {
     strong: Brand.blue,
     backdrop: [Brand.violet, Brand.sky],
     minimal: true,
+    colour: breeze,
   );
   static const hidden = Skin(
     Color(0xFF2B0F24),
@@ -231,6 +266,7 @@ class Skin extends ThemeExtension<Skin> {
     backdrop: [Color(0xFF3A2A8C), Color(0xFF130F33)],
   );
 
+  /// Bubble in one of its colours.
   factory Skin.of(Look look) {
     if (look == breeze) return light;
     if (look == dusk) {
@@ -243,6 +279,7 @@ class Skin extends ThemeExtension<Skin> {
         strong: dusk.strong,
         backdrop: dusk.page,
         minimal: true,
+        colour: dusk,
       );
     }
     return Skin(
@@ -253,6 +290,7 @@ class Skin extends ThemeExtension<Skin> {
       look.strong,
       strong: look.strong,
       backdrop: look.page,
+      colour: look,
     );
   }
 
@@ -273,7 +311,12 @@ class Skin extends ThemeExtension<Skin> {
       mix(muted, other.muted),
       mix(accent, other.accent),
       strong: mix(strong, other.strong),
+      onStrong: mix(onStrong, other.onStrong),
+      onBackdrop: mix(onBackdrop, other.onBackdrop),
+      seen: mix(seen, other.seen),
       minimal: t < .5 ? minimal : other.minimal,
+      kit: t < .5 ? kit : other.kit,
+      colour: t < .5 ? colour : other.colour,
       backdrop: [
         for (var i = 0; i < 2; i++) mix(backdrop[i], other.backdrop[i]),
       ],
@@ -282,13 +325,16 @@ class Skin extends ThemeExtension<Skin> {
 }
 
 extension SkinContext on BuildContext {
-  Skin get skin => Theme.of(this).extension<Skin>()!;
+  Skin get skin => Theme.of(this).extension<Skin>() ?? Skin.light;
 }
 
 ThemeData buildTheme(Skin skin) {
   final mode = skin.isLight ? Brightness.light : Brightness.dark;
+  final kit = skin.kit;
+  final shape = kit.edge(skin, 28, raised: true);
   return ThemeData(
     brightness: mode,
+    fontFamily: kit.font,
     // Material spaces letters out, which looks loose in the system font.
     typography: Typography.material2021(
       platform: defaultTargetPlatform,
@@ -298,18 +344,37 @@ ThemeData buildTheme(Skin skin) {
       seedColor: skin.strong,
       brightness: mode,
       primary: skin.strong,
-      onPrimary: Colors.white,
+      onPrimary: skin.onStrong,
       surface: skin.page,
       onSurface: skin.ink,
     ),
     scaffoldBackgroundColor: skin.page,
-    dialogTheme: DialogThemeData(backgroundColor: skin.card),
-    bottomSheetTheme: BottomSheetThemeData(backgroundColor: skin.card),
+    dialogTheme: DialogThemeData(backgroundColor: skin.card, shape: shape),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: skin.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(kit.corner(28)),
+        ),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(style: kit.button(skin)),
+    iconButtonTheme: kit.corner(22) == 22
+        ? null
+        : IconButtonThemeData(
+            style: IconButton.styleFrom(shape: skin.pill(44)),
+          ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: skin.accent),
+      style: TextButton.styleFrom(
+        foregroundColor: skin.accent,
+        shape: skin.pill(40),
+      ),
     ),
     textSelectionTheme: TextSelectionThemeData(cursorColor: skin.accent),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: skin.round(4)),
+    ),
     extensions: [skin],
   );
 }

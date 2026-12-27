@@ -67,10 +67,8 @@ class _PickerState extends State<_Picker> {
               foregroundColor: skin.ink,
               backgroundColor: skin.page,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-              textStyle: const TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-              ),
+              textStyle: Theme.of(context).textTheme.titleMedium!
+                  .copyWith(fontSize: 16.5, fontWeight: FontWeight.w700),
             ),
             icon: CuteIcon(Cute.camera, size: 22, color: skin.accent),
             label: const Text('Upload a photo'),

@@ -169,7 +169,7 @@ class VerifyContactState extends State<VerifyContact> {
             DecoratedBox(
               decoration: BoxDecoration(
                 color: skin.card,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: context.skin.round(18),
               ),
               child: Column(
                 children: [
@@ -186,7 +186,7 @@ class VerifyContactState extends State<VerifyContact> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: const Color(0x1FE5203B),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: context.skin.round(16),
                     ),
                     child: ListTile(
                       leading: const Icon(
@@ -212,7 +212,7 @@ class VerifyContactState extends State<VerifyContact> {
             const SizedBox(height: 20),
             Center(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: context.skin.round(24),
                 child: SizedBox.square(
                   dimension: 250,
                   child: _scanning
@@ -255,7 +255,7 @@ class VerifyContactState extends State<VerifyContact> {
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: skin.card,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: context.skin.round(18),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

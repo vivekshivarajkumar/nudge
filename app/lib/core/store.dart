@@ -28,6 +28,8 @@ import 'crypto.dart';
 import 'updates.dart';
 import '../chats/nudge_fight.dart';
 import '../chats/chat_themes.dart' show chatThemes;
+import '../looks/all_looks.dart';
+import '../looks/look_kit.dart';
 import '../stickers/sticker_voice.dart';
 import '../voice/voice.dart';
 import '../voice/voice_player.dart';
@@ -265,7 +267,10 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Skin get skin => Skin.of(look);
+  Skin get skin => kit.skin(look);
+
+  /// The look in use.
+  LookKit get kit => kitById(profile.style);
 
   Look get look => looks[profile.look % looks.length];
 
@@ -2388,6 +2393,13 @@ class Store extends ChangeNotifier {
     for (final key in old) {
       await _prefs.remove(key);
     }
+  }
+
+  /// One more made-up friend, for tests only.
+  @visibleForTesting
+  void addSample(Chat c) {
+    _chats.add(c);
+    notifyListeners();
   }
 
   static List<Chat> _samples() {

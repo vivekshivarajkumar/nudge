@@ -78,7 +78,7 @@ class _LogOutScreenState extends State<_LogOutScreen> {
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: skin.card,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: skin.round(18),
                       ),
                       child: const Column(
                         children: [
@@ -132,11 +132,11 @@ class _LogOutScreenState extends State<_LogOutScreen> {
                         filled: true,
                         fillColor: skin.card,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: skin.round(16),
                           borderSide: BorderSide.none,
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: skin.round(16),
                           borderSide: BorderSide(color: skin.accent, width: 2),
                         ),
                       ),
@@ -152,6 +152,7 @@ class _LogOutScreenState extends State<_LogOutScreen> {
                   Expanded(
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
+                        shape: skin.pill(52),
                         minimumSize: const Size(0, 52),
                         foregroundColor: skin.accent,
                         padding: const EdgeInsets.symmetric(horizontal: 8),

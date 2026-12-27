@@ -1,4 +1,3 @@
-import '../widgets/dusk_sky.dart';
 import '../stickers/added.dart';
 import '../core/phone.dart';
 import '../faces/face.dart';
@@ -29,6 +28,7 @@ import '../text/mood.dart';
 import '../text/word_art.dart';
 import '../core/transport.dart';
 import '../links/link_text.dart';
+import '../looks/bubble/bubble.dart';
 import '../links/video_card.dart';
 import '../links/giphy.dart';
 import '../links/gif_card.dart';
@@ -371,168 +371,166 @@ class _ChatScreenState extends State<ChatScreen>
   Widget build(BuildContext context) {
     StoreScope.of(context); // rebuild when messages change
     final wallpaper = chatThemes[chat.theme % chatThemes.length];
-    final skin = wallpaper.skin ?? context.skin;
+    // A chat with a wallpaper keeps the shapes the wallpapers were made for.
+    final skin =
+        wallpaper.skin ??
+        (wallpaper.page == null || context.skin.kit is BubbleKit
+            ? context.skin
+            : Skin.of(_store.look));
     final page = wallpaper.page ?? [skin.page, skin.page];
+    final kit = skin.kit;
     final runs = messageRuns(chat.messages, merge: chat.mergeNudges);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.clear,
+      value: skin.bars.clear,
       child: Theme(
         data: buildTheme(skin),
-        child: Scaffold(
-          backgroundColor: page.last,
-          body: Column(
-            children: [
-              CustomPaint(
-                painter: skin.isDusk ? const DuskSky(planet: false) : null,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: skin.isDusk
-                        ? null
-                        : LinearGradient(colors: skin.backdrop),
+        child: Builder(
+          builder: (context) => Scaffold(
+            backgroundColor: page.last,
+            body: kit.chatPage(
+              context,
+              Column(
+                children: [
+                  kit.chatHeader(
+                    context,
+                    Row(
+                      children: [
+                        RoundButton.onColor(
+                          Cute.back,
+                          tooltip: 'Back',
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _Friend(
+                            chat,
+                            onTap: chat.request ? null : _openFriend,
+                          ),
+                        ),
+                        if (!chat.request) ...[
+                          RoundButton.onColor(
+                            Cute.search,
+                            tooltip: 'Search messages',
+                            onPressed: _search,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        RoundButton.onColor(
+                          Cute.palette,
+                          tooltip: 'Chat theme',
+                          onPressed: _pickTheme,
+                        ),
+                      ],
+                    ),
                   ),
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onDoubleTap: chat.request ? null : _nudge,
+                          child: AnimatedBuilder(
+                            animation: _shake,
+                            builder: (_, child) => Transform.translate(
+                              offset: Offset(
+                                sin(_shake.value * pi * 4) *
+                                    3 *
+                                    (1 - _shake.value),
+                                0,
+                              ),
+                              child: child,
+                            ),
+                            child: kit.chatWall(
+                              context,
+                              wall: page,
+                              art: wallpaper.painter(skin),
+                              child: chat.messages.isEmpty
+                                  ? _NoMessages(chat)
+                                  : _messages(runs, skin),
+                            ),
+                          ),
+                        ),
+                        const NudgeFightHearts(),
+                        if (_highlight != null)
+                          Positioned(
+                            bottom: 8,
+                            right: 12,
+                            child: IconButton.filled(
+                              tooltip: 'Latest messages',
+                              onPressed: () =>
+                                  setState(() => _highlight = null),
+                              icon: const Icon(Icons.arrow_downward_rounded),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_store.isTyping(chat)) const TypingHearts(),
+                  if (_answering case final m? when !chat.request)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
                       child: Row(
                         children: [
-                          RoundButton.onColor(
-                            Cute.back,
-                            tooltip: 'Back',
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                          const SizedBox(width: 10),
+                          Icon(Icons.reply_rounded, color: skin.accent),
+                          const SizedBox(width: 8),
                           Expanded(
-                            child: _Friend(
-                              chat,
-                              onTap: chat.request ? null : _openFriend,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Quote(m, chat),
                             ),
                           ),
-                          if (!chat.request) ...[
-                            RoundButton.onColor(
-                              Cute.search,
-                              tooltip: 'Search messages',
-                              onPressed: _search,
+                          IconButton(
+                            tooltip: 'Do not reply',
+                            onPressed: () => setState(() => _answering = null),
+                            icon: CuteIcon(
+                              Cute.close,
+                              size: 20,
+                              color: skin.muted,
                             ),
-                            const SizedBox(width: 8),
-                          ],
-                          RoundButton.onColor(
-                            Cute.palette,
-                            tooltip: 'Chat theme',
-                            onPressed: _pickTheme,
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onDoubleTap: chat.request ? null : _nudge,
-                      child: AnimatedBuilder(
-                        animation: _shake,
-                        builder: (_, child) => Transform.translate(
-                          offset: Offset(
-                            sin(_shake.value * pi * 4) * 3 * (1 - _shake.value),
-                            0,
-                          ),
-                          child: child,
-                        ),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: page,
-                            ),
-                          ),
-                          child: CustomPaint(
-                            painter: wallpaper.painter(skin),
-                            child: chat.messages.isEmpty
-                                ? _NoMessages(chat)
-                                : _messages(runs, skin),
-                          ),
-                        ),
-                      ),
+                  if (chat.request)
+                    _Request(chat)
+                  else
+                    _Composer(
+                      text: _text,
+                      secret: chat.hidden,
+                      recorder: _recorder,
+                      focus: _focus,
+                      trayOpen: _tray,
+                      onToggleTray: _toggleTray,
+                      onSend: _sendText,
+                      onWords: (style) {
+                        _send(
+                          MsgKind.words,
+                          '${style.name}|${withoutEmojis(_text.text)}',
+                        );
+                        _text.clear();
+                      },
+                      onEmoji: (e) {
+                        _store.rememberEmoji(chat, e);
+                        final t = withFeeling(_text.text, e);
+                        _write(t, t.length);
+                      },
+                      onSuggestion: (id) {
+                        _send(MsgKind.sticker, id);
+                        _text.clear();
+                      },
                     ),
-                    const NudgeFightHearts(),
-                    if (_highlight != null)
-                      Positioned(
-                        bottom: 8,
-                        right: 12,
-                        child: IconButton.filled(
-                          tooltip: 'Latest messages',
-                          onPressed: () => setState(() => _highlight = null),
-                          icon: const Icon(Icons.arrow_downward_rounded),
-                        ),
-                      ),
-                  ],
-                ),
+                  if (_tray && !chat.request)
+                    StickerTray(
+                      onPick: (id) => _send(MsgKind.sticker, id),
+                      onAdded: _sendSaved,
+                      onLink: (url) => _send(MsgKind.text, url),
+                      onEmoji: _addEmoji,
+                      onErase: _erase,
+                    ),
+                ],
               ),
-              if (_store.isTyping(chat)) const TypingHearts(),
-              if (_answering case final m? when !chat.request)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
-                  child: Row(
-                    children: [
-                      Icon(Icons.reply_rounded, color: skin.accent),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Quote(m, chat),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Do not reply',
-                        onPressed: () => setState(() => _answering = null),
-                        icon: CuteIcon(Cute.close, size: 20, color: skin.muted),
-                      ),
-                    ],
-                  ),
-                ),
-              if (chat.request)
-                _Request(chat)
-              else
-                _Composer(
-                  text: _text,
-                  secret: chat.hidden,
-                  recorder: _recorder,
-                  focus: _focus,
-                  trayOpen: _tray,
-                  onToggleTray: _toggleTray,
-                  onSend: _sendText,
-                  onWords: (style) {
-                    _send(
-                      MsgKind.words,
-                      '${style.name}|${withoutEmojis(_text.text)}',
-                    );
-                    _text.clear();
-                  },
-                  onEmoji: (e) {
-                    _store.rememberEmoji(chat, e);
-                    final t = withFeeling(_text.text, e);
-                    _write(t, t.length);
-                  },
-                  onSuggestion: (id) {
-                    _send(MsgKind.sticker, id);
-                    _text.clear();
-                  },
-                ),
-              if (_tray && !chat.request)
-                StickerTray(
-                  onPick: (id) => _send(MsgKind.sticker, id),
-                  onAdded: _sendSaved,
-                  onLink: (url) => _send(MsgKind.text, url),
-                  onEmoji: _addEmoji,
-                  onErase: _erase,
-                ),
-            ],
+            ),
           ),
         ),
       ),
@@ -729,10 +727,12 @@ class _Friend extends StatelessWidget {
                 children: [
                   FriendName(
                     chat,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 17.5,
-                      fontWeight: FontWeight.w700,
+                    style: context.skin.rowTitle.copyWith(
+                      color: context.skin.onBackdrop,
+                      // Other lettering would be thickened by the phone.
+                      fontWeight: context.skin.kit is BubbleKit
+                          ? FontWeight.w700
+                          : null,
                     ),
                   ),
                   Text(
@@ -755,10 +755,11 @@ class _Friend extends StatelessWidget {
                         : 'Offline, sends when connected',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xE6FFFFFF),
-                      fontSize: 13.5,
-                    ),
+                    style: context.skin.kit
+                        .rowTime(context.skin)
+                        .copyWith(
+                          color: context.skin.onBackdrop.withValues(alpha: .9),
+                        ),
                   ),
                 ],
               ),
@@ -835,7 +836,7 @@ class _NoMessages extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: context.skin.card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: context.skin.round(18),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -869,10 +870,12 @@ class NudgeMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final color = m.mine ? skin.strong : const Color(0xFFFF5C8A);
+    final color = m.mine || skin.kit is! BubbleKit
+        ? skin.accent
+        : const Color(0xFFFF5C8A);
     // More nudges, a bigger one, up to a point.
     final size = 62 + 6.0 * min(4, log(count) / ln10 * 2);
-    final mark = HeartMark(size: size, color: color, face: Colors.white);
+    final mark = skin.kit.nudge(context, mine: m.mine, size: size);
     return Semantics(
       label: 'Heart nudge${count > 1 ? ', $count' : ''}',
       child: count == 1
@@ -892,7 +895,7 @@ class NudgeMark extends StatelessWidget {
                     child: Text(
                       '×$count',
                       style: TextStyle(
-                        color: skin.isLight ? color : Colors.white,
+                        color: skin.isLight ? color : skin.ink,
                         fontSize: 27,
                         letterSpacing: -.6,
                         fontWeight: FontWeight.w900,
@@ -1003,7 +1006,7 @@ class _Composer extends StatelessWidget {
                           label: 'Add $e',
                           excludeSemantics: true,
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: context.skin.round(16),
                             onTap: () => onEmoji(e),
                             child: SizedBox(
                               width: 48,
@@ -1024,28 +1027,18 @@ class _Composer extends StatelessWidget {
                     IconButton(
                       tooltip: trayOpen ? 'Keyboard' : 'Stickers and emojis',
                       onPressed: onToggleTray,
-                      style: IconButton.styleFrom(
-                        fixedSize: const Size.square(48),
-                        backgroundColor: skin.strong,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
+                      style: skin.kit.stickerButton(skin),
                       icon: CuteIcon(
                         trayOpen ? Cute.keyboard : Cute.sticker,
                         size: 28,
-                        color: Colors.white,
+                        color: skin.kit.stickerInk(skin),
                       ),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.only(left: 18, right: 4),
-                        decoration: BoxDecoration(
-                          color: skin.card,
-                          borderRadius: BorderRadius.circular(25),
-                        ),
-                        child: Row(
+                      child: skin.kit.field(
+                        context,
+                        Row(
                           children: [
                             Expanded(
                               child: Stack(
@@ -1061,10 +1054,7 @@ class _Composer extends StatelessWidget {
                                     ],
                                     textCapitalization:
                                         TextCapitalization.sentences,
-                                    style: TextStyle(
-                                      color: skin.ink,
-                                      fontSize: 16.5,
-                                    ),
+                                    style: skin.kit.message(skin, mine: false),
                                     decoration: InputDecoration(
                                       hintText: 'Message',
                                       hintStyle: TextStyle(color: skin.muted),
@@ -1139,51 +1129,58 @@ class _Bubble extends StatelessWidget {
     final voice = m.kind == MsgKind.voice ? Voice.parse(m.body) : null;
     final bubble =
         voice != null || text && video == null && gif == null && !big;
-    final faint = m.mine && bubble ? const Color(0xE6FFFFFF) : skin.muted;
-    // White until it is seen, then gold: easy to tell apart on every theme.
-    final seen = bubble ? const Color(0xFFFFD84D) : skin.accent;
     final quote = m.reply == null
         ? null
         : Quote(chat.message(m.reply!), chat, onColor: bubble && m.mine);
-    final time = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(clock(m.at), style: TextStyle(fontSize: 12, color: faint)),
-        if (m.mine && !chat.isDemo) ...[
-          const SizedBox(width: 4),
-          if (identical(m, chat.lastRead)) ...[
-            Text(
-              'Seen',
-              style: TextStyle(
-                fontSize: 12,
-                color: seen,
-                fontWeight: FontWeight.w700,
+    // A bubble may have other colours than the page around it.
+    Widget time(Skin skin) {
+      final faint = m.mine && bubble
+          ? skin.onStrong.withValues(alpha: .9)
+          : skin.muted;
+      // Another colour once it is seen: easy to tell apart on every theme.
+      final seen = bubble ? skin.seen : skin.accent;
+      final small = skin.kit.rowTime(skin);
+      final style = small.copyWith(
+        color: faint,
+        fontSize: small.fontSize! * .96,
+      );
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(clock(m.at), style: style),
+          if (m.mine && !chat.isDemo) ...[
+            const SizedBox(width: 4),
+            if (identical(m, chat.lastRead)) ...[
+              Text(
+                'Seen',
+                style: style.copyWith(color: seen, fontWeight: FontWeight.w700),
               ),
+              const SizedBox(width: 3),
+            ] else if (!m.read && identical(m, chat.lastDelivered)) ...[
+              Text('Delivered', style: style),
+              const SizedBox(width: 3),
+            ],
+            CuteIcon(
+              m.delivered
+                  ? Cute.seen
+                  : m.sent
+                  ? Cute.check
+                  : Cute.waiting,
+              size: m.delivered ? 16 : 14,
+              color: m.read ? seen : faint,
+              semanticLabel: m.read
+                  ? 'Seen'
+                  : m.delivered
+                  ? 'Delivered'
+                  : m.sent
+                  ? 'Sent'
+                  : 'Waiting to send',
             ),
-            const SizedBox(width: 3),
-          ] else if (!m.read && identical(m, chat.lastDelivered)) ...[
-            Text('Delivered', style: TextStyle(fontSize: 12, color: faint)),
-            const SizedBox(width: 3),
           ],
-          CuteIcon(
-            m.delivered
-                ? Cute.seen
-                : m.sent
-                ? Cute.check
-                : Cute.waiting,
-            size: m.delivered ? 16 : 14,
-            color: m.read ? seen : faint,
-            semanticLabel: m.read
-                ? 'Seen'
-                : m.delivered
-                ? 'Delivered'
-                : m.sent
-                ? 'Sent'
-                : 'Waiting to send',
-          ),
         ],
-      ],
-    );
+      );
+    }
+
     if (m.kind == MsgKind.hello) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1205,7 +1202,7 @@ class _Bubble extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 5, 18, 5),
               decoration: BoxDecoration(
                 color: skin.card,
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: skin.round(26),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1244,7 +1241,7 @@ class _Bubble extends StatelessWidget {
         ),
       );
     }
-    final words = Wrap(
+    Widget words(Skin skin) => Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.end,
       spacing: 10,
@@ -1252,14 +1249,8 @@ class _Bubble extends StatelessWidget {
         if (voice != null)
           VoiceTile(m.id, voice, mine: m.mine)
         else
-          LinkText(
-            m.body,
-            style: TextStyle(
-              color: m.mine ? Colors.white : skin.ink,
-              fontSize: 16.5,
-            ),
-          ),
-        time,
+          LinkText(m.body, style: skin.kit.message(skin, mine: m.mine)),
+        time(skin),
       ],
     );
     final Widget body = switch (m.kind) {
@@ -1290,28 +1281,29 @@ class _Bubble extends StatelessWidget {
             EmojiView(e, size: 84, play: true),
         ],
       ),
-      MsgKind.text || MsgKind.voice => Container(
+      MsgKind.text || MsgKind.voice => ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width * .76,
         ),
-        padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
-        decoration: BoxDecoration(
-          color: m.mine ? skin.strong : skin.card,
-          gradient: m.mine ? skin.actionGradient : null,
-          borderRadius: BorderRadius.circular(18).copyWith(
-            bottomRight: m.mine ? const Radius.circular(4) : null,
-            bottomLeft: m.mine ? null : const Radius.circular(4),
+        child: skin.kit.bubble(
+          context,
+          mine: m.mine,
+          child: Builder(
+            builder: (inside) => quote == null
+                ? words(inside.skin)
+                : IntrinsicWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        quote,
+                        const SizedBox(height: 6),
+                        words(inside.skin),
+                      ],
+                    ),
+                  ),
           ),
         ),
-        child: quote == null
-            ? words
-            : IntrinsicWidth(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [quote, const SizedBox(height: 6), words],
-                ),
-              ),
       ),
     };
     final reacted = m.myReaction != null || m.theirReaction != null;
@@ -1342,7 +1334,7 @@ class _Bubble extends StatelessWidget {
                         crossAxisAlignment: m.mine
                             ? CrossAxisAlignment.end
                             : CrossAxisAlignment.start,
-                        children: [if (quote != null) quote, body, time],
+                        children: [if (quote != null) quote, body, time(skin)],
                       ),
                 Positioned.fill(child: HeartBurst(m.id)),
                 if (reacted)

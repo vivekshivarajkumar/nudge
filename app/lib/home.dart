@@ -15,6 +15,9 @@ import 'chats/chats_screen.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
 import 'links/receive_share.dart';
+import 'looks/bubble/bubble.dart';
+import 'looks/look_chooser.dart';
+import 'looks/look_kit.dart';
 import 'core/alerts.dart';
 import 'core/phone.dart';
 import 'profile/profile_screen.dart';
@@ -34,13 +37,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   StreamSubscription? _links;
   Alerts? _alerts;
 
-  /// Whether the chat card has dropped to show the app themes.
+  /// True while the looks are shown.
   final _dropped = ValueNotifier(false);
+  final _locking = ValueNotifier(false);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _dropped.addListener(_showLooks);
     WidgetsBinding.instance.addPostFrameCallback((_) => _setUpAlerts());
     // Includes the link that launched the app, even if it arrived at sign-up.
     _links = AppLinks().uriLinkStream.listen((uri) {
@@ -89,6 +94,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     _alerts?.tapped.removeListener(_openTapped);
     WidgetsBinding.instance.removeObserver(this);
     _dropped.dispose();
+    _locking.dispose();
     super.dispose();
   }
 
@@ -130,14 +136,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     store.lock();
   }
 
+  Future<void> _showLooks() async {
+    if (!_dropped.value) return;
+    if (!StoreScope.read(context).hiddenOpen) {
+      FocusScope.of(context).unfocus();
+      await showLooks(context);
+    }
+    if (mounted) _dropped.value = false;
+  }
+
   void _go(int tab) {
     FocusScope.of(context).unfocus();
     StoreScope.read(context).openPacks(false);
-    // Tapping Chats while on Chats drops the card.
+    // Tapping Chats while on Chats shows the looks.
     if (tab == 0 && _tab == 0) {
-      _dropped.value = !_dropped.value;
+      _dropped.value = true;
     } else {
-      _dropped.value = false;
       setState(() => _tab = tab);
     }
   }
@@ -148,15 +162,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final unread = store.visibleChats.where((c) => c.unread > 0).length;
     final skin = store.hiddenOpen ? Skin.hidden : store.skin;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.clear,
+      value: skin.bars.clear,
       child: HeartReveal(
         child: Theme(
           data: buildTheme(skin),
-          child: Scaffold(
-            body: IndexedStack(
+          child: ValueListenableBuilder(
+            valueListenable: _locking,
+            builder: (_, busy, child) => HomeFrame(
+              on: _tab,
+              busy: busy,
+              unread: unread,
+              onTab: _go,
+              above: store.updates == null || _tab != 0
+                  ? null
+                  : UpdateBar(store.updates!),
+              body: child!,
+            ),
+            child: IndexedStack(
               index: _tab,
               children: [
-                ChatsScreen(dropped: _dropped),
+                ChatsScreen(dropped: _dropped, locking: _locking),
                 const PacksScreen(),
                 ProfileScreen(
                   onUpdateAvailable: () {
@@ -165,55 +190,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ),
               ],
             ),
-            bottomNavigationBar: Material(
-              color: skin.page,
-              child: SafeArea(
-                top: false,
-                minimum: const EdgeInsets.only(bottom: 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (store.updates case final updates? when _tab == 0)
-                      UpdateBar(updates),
-                    Container(
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: skin.page,
-                        border: Border(
-                          top: BorderSide(
-                            color: skin.ink.withValues(alpha: .08),
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _Tab(
-                            Cute.chats,
-                            'Chats',
-                            on: _tab == 0,
-                            badge: unread,
-                            onTap: () => _go(0),
-                          ),
-                          _Tab(
-                            Cute.sticker,
-                            'Stickers',
-                            on: _tab == 1,
-                            onTap: () => _go(1),
-                          ),
-                          _Tab(
-                            Cute.profile,
-                            'Profile',
-                            on: _tab == 2,
-                            onTap: () => _go(2),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ),
         ),
       ),
@@ -221,57 +197,57 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 }
 
-class _Tab extends StatelessWidget {
-  final Cute icon;
-  final String label;
-  final bool on;
-  final int badge;
-  final VoidCallback onTap;
-  const _Tab(
-    this.icon,
-    this.label, {
+/// The page and the tabs around a screen, drawn by the look in use. The looks
+/// chooser shows the same thing, small.
+class HomeFrame extends StatelessWidget {
+  final int on, unread;
+  final bool busy;
+  final ValueChanged<int> onTab;
+
+  /// The update notice, over the tabs.
+  final Widget? above;
+  final Widget body;
+  const HomeFrame({
+    super.key,
     required this.on,
-    this.badge = 0,
-    required this.onTap,
+    this.unread = 0,
+    this.busy = false,
+    required this.onTab,
+    this.above,
+    required this.body,
   });
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: on,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Badge.count(
-                count: badge,
-                isLabelVisible: badge > 0,
-                backgroundColor: skin.strong,
-                textColor: Colors.white,
-                child: CuteIcon(
-                  icon,
-                  size: 25,
-                  filled: on,
-                  color: on ? skin.accent : skin.muted,
-                  accent: on ? skin.accent : null,
-                ),
+    final kit = context.skin.kit;
+    return kit.page(
+      context,
+      place: LookPlace.values[on],
+      busy: busy,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: body,
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (above case final above?)
+              Material(
+                color: kit is BubbleKit
+                    ? context.skin.page
+                    : Colors.transparent,
+                child: above,
               ),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  color: on ? skin.accent : skin.muted,
-                  fontSize: 13,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
+            kit.tabBar(
+              context,
+              on: on,
+              onTap: onTab,
+              tabs: [
+                HomeTab(Cute.chats, 'Chats', badge: unread),
+                const HomeTab(Cute.sticker, 'Stickers'),
+                const HomeTab(Cute.profile, 'Profile'),
+              ],
+            ),
+          ],
         ),
       ),
     );

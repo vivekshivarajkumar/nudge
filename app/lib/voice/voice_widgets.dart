@@ -6,6 +6,7 @@ import '../core/store.dart';
 import '../core/theme.dart';
 import '../emoji/emoji_art.dart' show NudgeEmoji;
 import '../emoji/emoji_view.dart';
+import '../looks/bubble/bubble.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'recorder.dart';
@@ -41,12 +42,12 @@ class VoiceTile extends StatelessWidget {
               onPressed: () => _tap(context),
               style: IconButton.styleFrom(
                 fixedSize: const Size.square(44),
-                backgroundColor: mine ? Colors.white : skin.strong,
+                backgroundColor: mine ? skin.onStrong : skin.strong,
               ),
               icon: Icon(
                 on ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 size: 28,
-                color: mine ? skin.strong : Colors.white,
+                color: mine ? skin.strong : skin.onStrong,
               ),
             ),
             const SizedBox(width: 10),
@@ -58,7 +59,8 @@ class VoiceTile extends StatelessWidget {
                   painter: _Wave(
                     voice.wave,
                     at,
-                    mine ? Colors.white : skin.accent,
+                    mine ? skin.onStrong : skin.accent,
+                    skin.kit.corner(3),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -66,7 +68,9 @@ class VoiceTile extends StatelessWidget {
                   minutes(at == 0 ? voice.length : voice.length * at),
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: mine ? const Color(0xE6FFFFFF) : skin.muted,
+                    color: mine
+                        ? skin.onStrong.withValues(alpha: .9)
+                        : skin.muted,
                   ),
                 ),
               ],
@@ -82,7 +86,8 @@ class _Wave extends CustomPainter {
   final List<int> wave;
   final double at;
   final Color ink;
-  _Wave(this.wave, this.at, this.ink);
+  final double corner;
+  _Wave(this.wave, this.at, this.ink, this.corner);
 
   @override
   void paint(Canvas c, Size size) {
@@ -95,7 +100,7 @@ class _Wave extends CustomPainter {
             width: step * .62,
             height: max(4, w / 15 * size.height),
           ),
-          const Radius.circular(3),
+          Radius.circular(corner),
         ),
         Paint()
           ..color = (i + .5) / wave.length <= at
@@ -145,11 +150,11 @@ class MicButton extends StatelessWidget {
                   color: recorder.on ? skin.strong : Colors.transparent,
                 ),
                 child: free
-                    ? const CuteIcon(Cute.send, size: 22, color: Colors.white)
+                    ? CuteIcon(Cute.send, size: 22, color: skin.onStrong)
                     : Icon(
                         Icons.mic_rounded,
                         size: 28,
-                        color: recorder.on ? Colors.white : skin.accent,
+                        color: recorder.on ? skin.onStrong : skin.accent,
                       ),
               ),
             ),
@@ -172,7 +177,12 @@ class RecordBar extends StatelessWidget {
       color: skin.card,
       child: Row(
         children: [
-          EmojiView(NudgeEmoji.love.text, size: 36, play: true, kylo: true),
+          EmojiView(
+            NudgeEmoji.love.text,
+            size: 36,
+            play: true,
+            kylo: context.skin.kit is BubbleKit,
+          ),
           const SizedBox(width: 4),
           Text(
             minutes(recorder.length),

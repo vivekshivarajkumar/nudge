@@ -22,7 +22,16 @@ class FriendName extends StatelessWidget {
   final Chat chat;
   final TextStyle? style;
   final double tick;
-  const FriendName(this.chat, {super.key, this.style, this.tick = 17});
+
+  /// The name as a look writes it, when that is not simply the name.
+  final String? name;
+  const FriendName(
+    this.chat, {
+    super.key,
+    this.name,
+    this.style,
+    this.tick = 17,
+  });
 
   @override
   Widget build(BuildContext context) => Row(
@@ -30,7 +39,7 @@ class FriendName extends StatelessWidget {
     children: [
       Flexible(
         child: Text(
-          chat.title,
+          name ?? chat.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: style,

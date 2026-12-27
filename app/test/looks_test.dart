@@ -1,0 +1,288 @@
+// What every look must do. A look joins these tests by being in allLooks, and
+// a part that LookKit gains must be written by every look before this builds.
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/chats/chats_screen.dart';
+import 'package:nudge/core/models.dart';
+import 'package:nudge/core/store.dart';
+import 'package:nudge/core/theme.dart';
+import 'package:nudge/looks/all_looks.dart';
+import 'package:nudge/looks/look_chooser.dart';
+import 'package:nudge/looks/look_kit.dart';
+import 'package:nudge/widgets/cute_icons.dart';
+
+import 'look_screens.dart';
+
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance() + .05, y = b.computeLuminance() + .05;
+  return x > y ? x / y : y / x;
+}
+
+/// Only these looks, to run the tests in parts: --dart-define=LOOK=matrix
+const _look = String.fromEnvironment('LOOK');
+final _looks = allLooks.where((k) => _look == '' || k.id == _look);
+
+Iterable<File> _dart(String folder) =>
+    Directory(folder)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'));
+
+void main() {
+  setUpAll(loadLettering);
+
+  test('every look is listed once, next to the others of its group', () {
+    expect(allLooks.map((k) => k.id).toSet().length, allLooks.length);
+    expect(allLooks.map((k) => k.name).toSet().length, allLooks.length);
+    expect(allLooks.first.id, 'bubble', reason: 'stands in for unknown ones');
+    final order = [for (final k in allLooks) k.group.index];
+    expect(order, [...order]..sort());
+    final folders = Directory('lib/looks')
+        .listSync()
+        .whereType<Directory>()
+        .map((d) => d.path.split('/').last);
+    expect(folders.toSet(), allLooks.map((k) => k.id).toSet());
+  });
+
+  test('new screens are tried on every look, or say why not', () {
+    final known = {
+      for (final s in lookScreens.values) ...s.$1,
+      ...oneLook.keys,
+    };
+    final screen = RegExp(
+      r'^class ([A-Z]\w*(?:Screen|Page|People)) ',
+      multiLine: true,
+    );
+    final found = {
+      for (final f in _dart('lib'))
+        for (final m in screen.allMatches(f.readAsStringSync())) m[1]!,
+    };
+    expect(
+      found.difference(known),
+      isEmpty,
+      reason: 'add them to lookScreens or oneLook in test/look_screens.dart',
+    );
+    expect(known.difference(found), isEmpty, reason: 'these are gone');
+  });
+
+  test('screens leave white and corners to the look', () {
+    // These have their own background, so white is right there.
+    const own = {
+      'chat_themes.dart', 'theme_art.dart', 'kylo_cover.dart', //
+      'kylo_invite.dart', 'scan_friend.dart', 'verify_contact.dart',
+      'friend_page.dart', 'reactions.dart', 'log_out.dart', 'chats_screen.dart',
+      'profile_screen.dart',
+    };
+    final fixed = RegExp(
+      r'BorderRadius\.circular\(|StadiumBorder\(|sheetCorners',
+    );
+    final white = RegExp(r'Colors\.white\b');
+    for (final f in [
+      File('lib/home.dart'),
+      File('lib/widgets/common.dart'),
+      File('lib/widgets/update_bar.dart'),
+      File('lib/stickers/packs_screen.dart'),
+      File('lib/stickers/sticker_tray.dart'),
+      ..._dart('lib/chats'),
+      ..._dart('lib/voice'),
+      ..._dart('lib/profile'),
+    ]) {
+      final name = f.path.split('/').last, text = f.readAsStringSync();
+      expect(fixed.hasMatch(text), isFalse, reason: '$name: use skin.round');
+      if (own.contains(name)) continue;
+      expect(
+        white.hasMatch(text),
+        isFalse,
+        reason: '$name: use skin.onStrong or skin.onBackdrop',
+      );
+    }
+  });
+
+  test('looks are saved, and older phones keep their colour', () {
+    final p = Profile(name: 'Lini', look: 6, style: 'matrix');
+    expect(Profile.fromJson(p.toJson()).style, 'matrix');
+    final old = Profile.fromJson(p.toJson()..remove('k'));
+    expect(old.style, 'bubble');
+    expect(looks[old.look].name, 'Valentine');
+    expect(kitById('from the future').id, 'bubble');
+  });
+
+  for (final kit in _looks) {
+    group(kit.id, () {
+      test('everything on it can be read', () {
+        final colours = kit.colours.isEmpty ? [dusk] : kit.colours;
+        for (final colour in colours) {
+          final s = kit.skin(colour);
+          // Bubble's older colours were made before this check.
+          final note = kit.id == 'bubble' ? 4.3 : 4.5;
+          void reads(String what, Color text, Color under, double least) =>
+              expect(
+                contrast(text, under),
+                greaterThanOrEqualTo(least),
+                reason: '${kit.id} ${colour.name}: $what',
+              );
+          expect(s.kit.id, kit.id, reason: 'a skin must carry its look');
+          reads('text on the page', s.ink, s.page, 7);
+          reads('text on a card', s.ink, s.card, 7);
+          reads('notes on the page', s.muted, s.page, note);
+          reads('notes on a card', s.muted, s.card, note);
+          reads('links on the page', s.accent, s.page, note);
+          reads('links on a card', s.accent, s.card, note);
+          reads('buttons and own messages', s.onStrong, s.strong, 4.5);
+          reads('seen', s.seen, s.strong, 3);
+          final least = kit.id == 'bubble' ? 2.3 : 4.5;
+          for (final b in s.backdrop) {
+            reads('the header', s.onBackdrop, b, least);
+          }
+        }
+      });
+
+      test('a name keeps its letters', () {
+        for (final name in const ['Asha', 'asha', 'АSHA 1l', 'ரவி']) {
+          expect(kit.rowName(name), contains(name));
+        }
+      });
+
+      testWidgets('every icon comes out, plain and chosen', (t) async {
+        await t.runAsync(() async {
+          for (final icon in Cute.values) {
+            for (final filled in [false, true]) {
+              final recorder = ui.PictureRecorder();
+              kit.icon(
+                Canvas(recorder),
+                icon,
+                const Color(0xFF000000),
+                const Color(0xFF000000),
+                filled,
+              );
+              final image = await recorder.endRecording().toImage(24, 24);
+              final bytes = (await image.toByteData())!;
+              var inked = 0;
+              for (var i = 3; i < bytes.lengthInBytes; i += 4) {
+                if (bytes.getUint8(i) > 60) inked++;
+              }
+              expect(inked, greaterThan(12), reason: '$icon filled: $filled');
+            }
+          }
+        });
+      });
+
+      testWidgets('the mark shows hidden news and opens the lock', (t) async {
+        phone(t);
+        final s = (await t.runAsync(() => lookStore(kit)))!;
+        Future<Uint8List> look(MarkMood mood) async {
+          final key = GlobalKey();
+          await t.pumpWidget(
+            StoreScope(
+              store: s,
+              child: MaterialApp(
+                theme: buildTheme(s.skin),
+                home: Center(
+                  child: RepaintBoundary(
+                    key: key,
+                    child: Builder(builder: (c) => kit.mark(c, mood, 40)),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 60)),
+          );
+          await t.pump();
+          final box = t.renderObject(find.byKey(key)) as dynamic;
+          return (await t.runAsync(() async {
+            final ui.Image image = await box.toImage();
+            return (await image.toByteData())!.buffer.asUint8List();
+          }))!;
+        }
+
+        final calm = await look(const MarkMood());
+        expect(
+          await look(const MarkMood(waiting: true, step: 1)),
+          isNot(equals(calm)),
+          reason: 'hidden news must be visible',
+        );
+        await t.pumpWidget(lookApp(s));
+        await settle(t);
+        final mark = find.byTooltip(Brand.name);
+        expect(t.getSize(mark).shortestSide, greaterThanOrEqualTo(48));
+        await t.tap(mark);
+        await settle(t);
+        expect(find.textContaining('Set a pattern'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+      });
+
+      for (final MapEntry(key: name, value: screen) in lookScreens.entries) {
+        testWidgets('$name fits, also small and with large letters', (t) async {
+          for (final (size, text) in const [
+            (Size(390, 844), 1.0),
+            (Size(320, 640), 1.0),
+            (Size(360, 740), 1.3),
+          ]) {
+            phone(t, size: size, ratio: 1);
+            final s = (await t.runAsync(() => lookStore(kit)))!;
+            await t.pumpWidget(lookApp(s, text: text));
+            await settle(t);
+            await screen.$2(t, s);
+            expect(t.takeException(), isNull, reason: '$name $size x$text');
+            expectNoStrayText(t, name);
+            await t.pumpWidget(const SizedBox());
+            await t.pump(const Duration(seconds: 6));
+          }
+        });
+      }
+    });
+  }
+
+  testWidgets('swipe to a look and tap it; going back changes nothing', (
+    t,
+  ) async {
+    phone(t, ratio: 1);
+    final s = (await t.runAsync(() => lookStore(allLooks.first)))!;
+    await t.pumpWidget(lookApp(s));
+    await settle(t);
+
+    // Pulling the list down shows them, as does a tap on the header.
+    await t.drag(find.byType(ChatsScreen), const Offset(0, 320));
+    await settle(t);
+    expect(find.byType(LookChooser), findsOneWidget);
+    if (allLooks.length > 1) {
+      await t.fling(find.byType(LookChooser), const Offset(-200, 0), 900);
+      await settle(t);
+      expect(find.text(allLooks[1].name), findsOneWidget);
+    }
+    await t.binding.handlePopRoute();
+    await settle(t, 1600);
+    expect(find.byType(LookChooser), findsNothing);
+    expect(s.kit.id, allLooks.first.id);
+
+    await t.tap(find.text('Chats').last);
+    await settle(t);
+    expect(find.byType(LookChooser), findsOneWidget);
+    // A colour of Bubble, then the last look.
+    await t.tap(find.bySemanticsLabel(shownLooks[1].name));
+    await settle(t);
+    await t.tapAt(const Offset(195, 400));
+    await settle(t, 1600);
+    expect(find.byType(LookChooser), findsNothing);
+    expect(s.look, shownLooks[1]);
+
+    await t.tap(find.byIcon(Icons.expand_more_rounded));
+    await settle(t);
+    await t.tap(find.text(allLooks.last.group.label));
+    await settle(t, 1600);
+    await t.tapAt(const Offset(195, 400));
+    await settle(t, 1600);
+    expect(s.kit.group, allLooks.last.group);
+    expect(s.look, shownLooks[1], reason: 'Bubble keeps its colour');
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+}
