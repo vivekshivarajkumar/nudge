@@ -26,7 +26,7 @@ class ChatServer {
   /// one server can never pass a sign-in on to another.
   String get domain => host.split(':').first;
 
-  String get label => isMain ? 'Nudge main' : host;
+  String get label => isMain ? 'nudge-main' : host;
 
   static final _host = RegExp(
     r'^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$',

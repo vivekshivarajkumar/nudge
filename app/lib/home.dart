@@ -106,6 +106,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       store.updates?.cameBack();
     }
     if (state == AppLifecycleState.paused) store.wentAway();
+    if (store.packsOpen &&
+        !store.hiddenOpen &&
+        (state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused)) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      store.openPacks(false);
+    }
     if (!store.hiddenOpen ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.resumed) {
@@ -125,6 +132,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   void _go(int tab) {
     FocusScope.of(context).unfocus();
+    StoreScope.read(context).openPacks(false);
     // Tapping Chats while on Chats drops the card.
     if (tab == 0 && _tab == 0) {
       _dropped.value = !_dropped.value;

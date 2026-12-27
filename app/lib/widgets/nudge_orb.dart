@@ -9,9 +9,15 @@ enum Orb {
   sunset(0xFFFFEC56, 0xFFFF41AB, 0xFFCB26FF),
   mint(0xFF97FF73, 0xFF00F0AB, 0xFF00CEE6),
 
+  /// Only for people. [aqua] and [blue] are Nudge itself.
+  grape(0xFFEBD0FF, 0xFFA56BFF, 0xFF6B25DE),
+
   /// Only for reactions, never dealt out as somebody's picture.
   rose(0xFFFFC2D6, 0xFFFF6FA3, 0xFFF0357F),
-  ember(0xFFFFC58A, 0xFFFF6A3D, 0xFFE5203B);
+  ember(0xFFFFC58A, 0xFFFF6A3D, 0xFFE5203B),
+
+  /// Only for the Hey Bangaram stickers.
+  gold(0xFFFFF6B0, 0xFFFFC933, 0xFFF08A00);
 
   static const cast = [aqua, blue, sunset, mint];
 

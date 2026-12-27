@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'added.dart';
 import 'pack_editor.dart';
+import 'pack_tab.dart';
 
 /// The tab with everybody's own stickers.
 class AddedPage extends StatelessWidget {
@@ -121,6 +122,7 @@ class AddedPage extends StatelessWidget {
                     onPressed: () => editPack(context, pack.key),
                     icon: Icon(Icons.edit_rounded, size: 21, color: skin.muted),
                   ),
+                  DeletePackButton(PackTab.added(pack)),
                 ],
               ),
             ),

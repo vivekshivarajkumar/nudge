@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../widgets/dusk_sky.dart';
 
 import 'package:flutter/material.dart';
@@ -13,6 +15,7 @@ import '../core/store.dart';
 import '../core/phone.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/nudge_orb.dart';
 import 'log_out.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -127,6 +130,14 @@ class ProfileScreen extends StatelessWidget {
                                     ),
                                   ),
                                   IconButton(
+                                    tooltip: 'Show my code',
+                                    onPressed: () => scanFriend(context),
+                                    icon: Icon(
+                                      Icons.qr_code_rounded,
+                                      color: skin.accent,
+                                    ),
+                                  ),
+                                  IconButton(
                                     tooltip: 'Copy invite link',
                                     onPressed: () => copyInvite(context),
                                     icon: CuteIcon(
@@ -212,6 +223,17 @@ class ProfileScreen extends StatelessWidget {
                                   store.saveProfile((p) => p.ringForHidden = v),
                             ),
                             const _FingerprintRow(),
+                            _Row(
+                              Cute.profile,
+                              'Blocked people',
+                              mark: Icons.block_rounded,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const BlockedPeople(),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                         _Card(
@@ -271,6 +293,64 @@ class ProfileScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class BlockedPeople extends StatelessWidget {
+  const BlockedPeople({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final skin = context.skin;
+    final people = store.blockedPeople;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Blocked people'),
+        foregroundColor: Colors.white,
+        backgroundColor: skin.strong,
+      ),
+      body: people.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const NudgeOrb(size: 110, mood: OrbMood.happy, gaze: 0),
+                  const SizedBox(height: 14),
+                  Text('Nobody is blocked', style: skin.rowTitle),
+                ],
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _Card(
+                  children: [
+                    for (final (id, name) in people)
+                      ListTile(
+                        contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                        title: Text(name, style: skin.rowTitle),
+                        subtitle: Text(shortId(id), style: skin.rowNote),
+                        trailing: TextButton(
+                          onPressed: () async {
+                            if (await confirm(
+                              context,
+                              'Unblock $name?',
+                              'You are not friends again yet. Send them your '
+                                  'invite link, or open theirs.',
+                              'Unblock',
+                            )) {
+                              store.unblock(id);
+                            }
+                          },
+                          child: const Text('Unblock'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
     );
   }
 }
@@ -348,14 +428,14 @@ class _AdvancedSettings extends StatelessWidget {
                     Cute.lock,
                     'Reset hidden mode',
                     destructive: true,
-                    note: 'Deletes the messages in hidden chats',
+                    note: 'Deletes hidden messages and sticker packs',
                     onTap: () async {
                       if (await confirm(
                         context,
                         'Reset hidden mode?',
-                        'Your pattern and all hidden messages are deleted '
-                            'for good. The friends stay. Set a new pattern, '
-                            'then search for them.',
+                        'Your pattern, all hidden messages and hidden packs '
+                            'you added are deleted for good. The friends stay: set a new pattern to '
+                            'see them. Their names come back when they write.',
                         'Reset',
                       )) {
                         store.resetHidden();
@@ -530,7 +610,7 @@ class _FingerprintRowState extends State<_FingerprintRow> {
 
   Future<void> _change(bool on) async {
     final store = StoreScope.read(context);
-    if (!on) return store.saveProfile((p) => p.fingerprint = false);
+    if (!on) return store.forgetFinger();
     if (!store.hasPattern) {
       return toast(context, 'Tap the face beside Nudge and set a pattern');
     }
@@ -539,24 +619,10 @@ class _FingerprintRowState extends State<_FingerprintRow> {
     if (_state != 'ok') {
       return toast(context, "Add a finger in your phone's settings first");
     }
-    final known = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.skin.strong,
-      builder: (sheet) => SafeArea(
-        child: SizedBox(
-          width: double.infinity,
-          height: 350,
-          child: PatternLock(
-            check: true,
-            onClose: () => Navigator.pop(sheet, true),
-          ),
-        ),
-      ),
-    );
-    if (known != true) return;
-    final answer = await Phone.askFingerprint(switchOn: true);
-    if (answer == 'ok') store.saveProfile((p) => p.fingerprint = true);
+    Uint8List? key;
+    await askWho(context, finger: false, onKey: (k) => key = k);
+    if (key == null) return;
+    final answer = await store.learnFinger(key!);
     if (answer == 'changed' && mounted) {
       toast(context, "Add a finger in your phone's settings first");
     }
@@ -569,8 +635,8 @@ class _FingerprintRowState extends State<_FingerprintRow> {
           Cute.lock,
           mark: Icons.fingerprint_rounded,
           'Fingerprint',
-          note: 'Open hidden chats with your finger',
-          value: StoreScope.of(context).profile.fingerprint,
+          note: 'Open hidden chats and packs with your finger',
+          value: StoreScope.of(context).fingerReady,
           onChanged: _change,
         );
 }

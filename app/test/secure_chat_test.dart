@@ -8,6 +8,7 @@ import 'package:vodozemac/vodozemac.dart' as olm;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/vault.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/olm.dart';
 import 'package:nudge/core/files.dart';
@@ -110,6 +111,8 @@ Chat? chatWith(Store s, Account a) =>
     s.visibleChats.where((c) => c.id == a.id).firstOrNull;
 
 void main() {
+  Vault.ops = 1;
+  Vault.mem = 8192; // the real thing is slow on purpose
   setUpAll(
     () => olm.init(
       libraryPath: '${Directory.current.path}/build/olm-host/debug/',
@@ -562,11 +565,11 @@ void main() {
       final hers = onA.messages.length;
       final hersWere = onA.messages.map((m) => '${m.id}${m.body}').join();
       pb.setHidden(onB2, true);
-      pb.setPattern([0, 1, 2, 5]);
+      await pb.setPattern([0, 1, 2, 5]);
       pb.deleteMessage(onB2, onB2.messages.first);
       pb.clearChat(onB2);
       pb.deleteChat(onB2);
-      pb.resetHidden();
+      await pb.resetHidden();
       await Future.delayed(const Duration(milliseconds: 600));
       expect(onA.messages.length, hers);
       expect(onA.messages.map((m) => '${m.id}${m.body}').join(), hersWere);

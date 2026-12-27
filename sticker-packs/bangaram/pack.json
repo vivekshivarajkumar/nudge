@@ -4,5 +4,6 @@
     "Flirty"
   ],
   "classic": true,
-  "order": 16
+  "order": 16,
+  "hidden": true
 }

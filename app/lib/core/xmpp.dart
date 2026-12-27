@@ -480,6 +480,7 @@ class XmppTransport extends ChatTransport {
     final payload = x.getElement('payload', namespaceUri: _e2e);
     final seq = int.tryParse(payload?.getAttribute('seq') ?? '');
     if (payload == null) return;
+    final hour = int.tryParse(payload.getAttribute('hour') ?? '');
     Uint8List? cipher;
     try {
       cipher = base64Decode(payload.innerText);
@@ -506,7 +507,7 @@ class XmppTransport extends ChatTransport {
           channel.quantum.supported = true;
         }
         if (text != null && text.isNotEmpty) {
-          await _deliver(peer, utf8.encode(text), seq == null);
+          await _deliver(peer, utf8.encode(text), seq == null, hour);
         }
         if (_closed) return;
         await channel.save();
@@ -529,7 +530,12 @@ class XmppTransport extends ChatTransport {
     if (s == _socket) _write('<received xmlns="$_e2e" seq="$seq"/>');
   }
 
-  Future<void> _deliver(String peer, Uint8List plain, bool live) async {
+  Future<void> _deliver(
+    String peer,
+    Uint8List plain,
+    bool live,
+    int? hour,
+  ) async {
     final note = Note.decode(peer, plain);
     if (note != null) {
       if (note.kind.live == live) await onNote(note);
@@ -538,7 +544,7 @@ class XmppTransport extends ChatTransport {
     if (live) return;
     final part = Part.decode(peer, plain);
     if (part != null) return onPart(part);
-    final message = Envelope.decode(peer, plain);
+    final message = Envelope.decode(peer, plain, hour: hour);
     if (message != null) await onMessage(message);
   }
 

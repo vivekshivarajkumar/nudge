@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../core/transport.dart';
 import '../faces/face.dart';
 import '../widgets/verified_tick.dart';
+import 'scan_friend.dart' show IdBlocks;
 
 enum VerifyResult { verified, wrong, failed }
 
@@ -240,6 +241,14 @@ class VerifyContactState extends State<VerifyContact> {
               textAlign: TextAlign.center,
               style: skin.rowNote,
             ),
+            const SizedBox(height: 18),
+            Text(
+              '$name’s ID',
+              textAlign: TextAlign.center,
+              style: skin.rowNote,
+            ),
+            const SizedBox(height: 2),
+            IdBlocks(c.id),
             if (store.transport?.lock(c.id) case final lock?
                 when !c.isDemo) ...[
               const SizedBox(height: 20),

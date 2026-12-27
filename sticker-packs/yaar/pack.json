@@ -4,5 +4,6 @@
     "Friends"
   ],
   "classic": true,
-  "order": 0
+  "order": 0,
+  "hidden": true
 }

@@ -4,5 +4,6 @@
     "Tamil"
   ],
   "classic": true,
-  "order": 7
+  "order": 7,
+  "hidden": true
 }

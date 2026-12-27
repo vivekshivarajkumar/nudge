@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -65,7 +66,13 @@ object AppEngine {
                     "takeStickers" -> StickerImport.takeShared(app, result)
                     "fingerprint" -> result.success(Fingerprint.state(app))
                     "askFingerprint" ->
-                        Fingerprint.ask(VoiceRecorder.screen.get(), call.arguments as Boolean, result)
+                        Fingerprint.ask(
+                            VoiceRecorder.screen.get(),
+                            call.argument<ByteArray>("seal"),
+                            call.argument<ByteArray>("open"),
+                            result,
+                        )
+                    "uptime" -> result.success(SystemClock.elapsedRealtime())
                     "filesDir" -> result.success(File(app.filesDir, "sealed").path)
                     "recordStart" -> result.success(VoiceRecorder.start(app))
                     "recordLevel" -> result.success(VoiceRecorder.level())

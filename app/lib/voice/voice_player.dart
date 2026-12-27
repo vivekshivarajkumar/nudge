@@ -30,7 +30,17 @@ class VoicePlayer extends ChangeNotifier {
       return true;
     }
     final bytes = await files.read(id, v.parts);
-    if (bytes == null) return false;
+    return bytes != null && await _start(id, bytes);
+  }
+
+  /// Starts a sticker's voice from the beginning, or stops it.
+  Future<bool> sticker(String id, Uint8List sound) async {
+    if (_id != id) return _start(id, sound);
+    stop();
+    return true;
+  }
+
+  Future<bool> _start(String id, Uint8List bytes) async {
     final p = _player ??= _make();
     try {
       await p.stop();

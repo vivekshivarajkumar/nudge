@@ -4,5 +4,6 @@
     "Food"
   ],
   "classic": true,
-  "order": 9
+  "order": 9,
+  "hidden": true
 }

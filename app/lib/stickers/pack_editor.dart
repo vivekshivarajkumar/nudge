@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../chats/pattern_lock.dart' show askWho;
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/cute_icons.dart';
 import 'added.dart';
 import 'pack_tab.dart';
 
@@ -18,6 +20,87 @@ Future<void> editPack(BuildContext context, String id) =>
         child: PackEditor(id),
       ),
     );
+
+/// Asks first. Returns whether the pack is gone.
+Future<bool> deletePack(BuildContext context, String id) async {
+  final store = StoreScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final pack = PackTab.find(store, id);
+  if (pack == null) return false;
+  if (!await confirm(
+    context,
+    pack.added?.loose == true
+        ? 'Delete all your stickers?'
+        : 'Delete ${pack.name}?',
+    pack.classic == null
+        ? 'Messages you already sent keep their stickers.'
+        : 'Messages you already sent keep their stickers. '
+              'You can bring it back from the sticker shop.',
+    'Delete',
+  )) {
+    return false;
+  }
+  try {
+    final now = PackTab.find(store, id);
+    await now?.remove(store, {...now.bodies});
+    return true;
+  } catch (_) {
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Couldn’t delete. Try again.')),
+      );
+    }
+    return false;
+  }
+}
+
+/// The first time this asks for a pattern. True when the pack is hidden.
+Future<bool> hidePack(BuildContext context, PackTab pack) async {
+  final store = StoreScope.read(context);
+  if (!store.hasPattern && !await askWho(context)) return false;
+  if (!context.mounted) return false;
+  store.hidePack(pack.id, true);
+  toast(
+    context,
+    store.unpinned.contains(pack.id)
+        ? 'Hidden from Stickers'
+        : 'Hidden from Stickers. Still pinned to your chat tray',
+  );
+  return true;
+}
+
+/// Asks what to call them. True once they are one pack.
+Future<bool> mergePacks(BuildContext context, List<PackTab> packs) async {
+  final store = StoreScope.read(context);
+  final name = await askText(
+    context,
+    'Name the merged pack',
+    initial: packs.map((p) => p.name).join(' + ').characters.take(40).string,
+    max: 40,
+    button: 'Merge',
+  );
+  if (name == null || !context.mounted) return false;
+  // As they are now, in case one changed meanwhile.
+  final now = [for (final p in packs) ?PackTab.find(store, p.id)];
+  if (now.length < 2) return false;
+  store.mergePacks(now, name);
+  toast(context, 'Merged into $name');
+  return true;
+}
+
+class DeletePackButton extends StatelessWidget {
+  final PackTab pack;
+  final VoidCallback? onGone;
+  const DeletePackButton(this.pack, {super.key, this.onGone});
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Delete ${pack.name}',
+    onPressed: () async {
+      if (await deletePack(context, pack.id)) onGone?.call();
+    },
+    icon: CuteIcon(Cute.trash, size: 20, color: context.skin.muted),
+  );
+}
 
 /// Tap to choose, hold and drag to move. The first sticker is the cover.
 class PackEditor extends StatefulWidget {
@@ -84,6 +167,10 @@ class _PackEditorState extends State<PackEditor> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _hide(PackTab pack) async {
+    if (await hidePack(context, pack) && mounted) Navigator.pop(context);
   }
 
   Future<void> _rename(Store store, PackTab pack) async {
@@ -254,6 +341,12 @@ class _PackEditorState extends State<PackEditor> {
                     onPressed: () => _rename(store, pack),
                     icon: Icon(Icons.edit_rounded, color: skin.accent),
                   ),
+                DeletePackButton(
+                  pack,
+                  onGone: () {
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                ),
                 TextButton(
                   onPressed: () => setState(
                     () => all ? _chosen.clear() : _chosen.addAll(pack.bodies),
@@ -296,6 +389,12 @@ class _PackEditorState extends State<PackEditor> {
                         textAlign: TextAlign.center,
                         style: skin.rowNote,
                       ),
+                      if (!loose && !store.hiddenPacks.contains(pack.id))
+                        TextButton.icon(
+                          onPressed: () => _hide(pack),
+                          icon: const Icon(Icons.visibility_off_rounded),
+                          label: const Text('Hide pack'),
+                        ),
                       if (away > 0)
                         TextButton(
                           onPressed: () => store.restoreClassics(classic!),

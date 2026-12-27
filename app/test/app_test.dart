@@ -1,3 +1,4 @@
+import 'package:nudge/core/vault.dart';
 import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/pack_tab.dart';
 import 'package:nudge/stickers/pack_editor.dart';
@@ -51,6 +52,8 @@ import 'package:nudge/links/link_text.dart';
 import 'package:nudge/links/video_link.dart';
 import 'package:nudge/main.dart';
 import 'package:nudge/home.dart';
+import 'package:nudge/chats/chats_screen.dart';
+import 'package:nudge/profile/profile_screen.dart';
 import 'package:nudge/stickers/emoji_page.dart';
 import 'package:nudge/stickers/sticker_data.dart';
 import 'package:nudge/stickers/sticker_view.dart';
@@ -111,6 +114,8 @@ class FakeLine extends ChatTransport {
 }
 
 void main() {
+  Vault.ops = 1;
+  Vault.mem = 8192; // the real thing is slow on purpose
   group('servers', () {
     test('reads an address however it is written', () {
       for (final t in [
@@ -202,8 +207,9 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.enterText(find.byType(TextField), 'Lini');
-    await t.ensureVisible(find.text('Self-hosted'));
-    await t.tap(find.text('Self-hosted'));
+    expect(find.textContaining('Using nudge-main'), findsOneWidget);
+    await t.ensureVisible(find.text('Edit'));
+    await t.tap(find.text('Edit'));
     await t.pump();
     await t.enterText(find.byType(TextField).last, 'http://chat.example.com');
     await t.pump();
@@ -368,13 +374,13 @@ void main() {
     test('hidden chats need the right pattern', () async {
       final s = await makeStore();
       final c = s.visibleChats.first;
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       s.setHidden(c, true);
-      s.lock();
+      await s.lock();
       expect(s.visibleChats, isNot(contains(c)));
-      expect(s.unlock([0, 1, 2, 4]), isFalse);
+      expect(await s.unlock([0, 1, 2, 4]), isFalse);
       expect(s.hiddenOpen, isFalse);
-      expect(s.unlock([0, 1, 2, 5]), isTrue);
+      expect(await s.unlock([0, 1, 2, 5]), isTrue);
       expect(s.visibleChats, contains(c));
     });
 
@@ -395,8 +401,8 @@ void main() {
       final s = await makeStore();
       final total = s.visibleChats.length;
       s.setHidden(s.visibleChats.first, true);
-      s.setPattern([0, 1, 2, 5]);
-      s.resetHidden();
+      await s.setPattern([0, 1, 2, 5]);
+      await s.resetHidden();
       expect(s.hasPattern, isFalse);
       expect(s.visibleChats.length, total - 1);
     });
@@ -536,7 +542,7 @@ void main() {
       expect(c.unread, unread + 1);
       expect(s.bellRings.value, 1);
       expect(s.secretWaiting, isTrue);
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       expect(s.secretWaiting, isFalse);
     });
 
@@ -610,12 +616,25 @@ void main() {
     expect(ids.toSet().length, ids.length);
     List<String> hits(String t) => suggestStickers(t).map((s) => s.id).toList();
     expect(hits('Good night!'), contains('pals_4'));
-    expect(hits('வணக்கம்'), contains('tamil_0'));
-    expect(hits('नमस्ते'), contains('hindi_0'));
+    // Taken out: no longer offered, still shown in old messages.
+    for (final (words, id) in [
+      ('வணக்கம்', 'tamil_0'),
+      ('नमस्ते', 'hindi_0'),
+      ('తిన్నావా?', 'telugu_6'),
+    ]) {
+      expect(hits(words), isEmpty);
+      expect(ids, isNot(contains(id)));
+      expect(stickerById(id).id, id);
+    }
+    expect(
+      [for (final p in packs) p.name],
+      ['Panda & Chiku', 'Peachy Paws', 'Bun & Pip'],
+    );
+    expect(namedOf('ishq_4|Kanna'), ('ishq_4', 'Kanna'));
+    expect(nameStickers, isNot(contains('ishq_4')));
     expect(hits('nothing here'), isEmpty);
-    expect(hits('తిన్నావా?'), contains('telugu_6'));
-    expect(hits('சாப்பிட்டியா?'), contains('tamil_6'));
-    expect(hits('I am on my way!').first, 'yaar_5');
+    expect(hits('I am on my way!'), isEmpty);
+    expect(stickerById('yaar_5').id, 'yaar_5');
     expect(hits('come over'), isEmpty);
     expect(hits("I don't love you"), isEmpty);
     expect(hits("don't cry"), contains('pals_7'));
@@ -671,14 +690,14 @@ void main() {
     await drag.up();
     await t.pumpAndSettle();
     expect(store.packOrder.first, 'local:two');
-    await t.tap(find.byKey(const ValueKey('yaar_0')));
+    await t.tap(find.byKey(const ValueKey('pals_0')));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Add to favorites'));
     await t.pumpAndSettle();
-    expect(store.packOrder.first, 'yaar_0');
+    expect(store.packOrder.first, 'pals_0');
     final restored = await makeStore(fresh: false);
-    expect(restored.favorites, contains('yaar_0'));
-    expect(restored.packOrder.take(3), ['yaar_0', 'local:two', 'local:one']);
+    expect(restored.favorites, contains('pals_0'));
+    expect(restored.packOrder.take(3), ['pals_0', 'local:two', 'local:one']);
     expect(restored.myStickers.last.loose, isTrue);
     restored.dispose();
     await t.pumpWidget(const SizedBox());
@@ -702,16 +721,17 @@ void main() {
     await t.tap(find.byTooltip('Sticker shop'));
     await t.pumpAndSettle();
     expect(find.byType(StickerShop), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'telugu');
+    await t.enterText(find.byType(TextField), 'peachy');
     await t.pump();
-    expect(find.text('Chennai Mates'), findsNothing);
-    await t.tap(find.text('Telugu Drama'));
+    expect(find.text('Bun & Pip'), findsNothing);
+    expect(find.text('Telugu Drama'), findsNothing);
+    await t.tap(find.text('Peachy Paws'));
     await t.pumpAndSettle();
     await t.tap(find.text('Open in chat'));
     await t.pumpAndSettle();
-    expect(find.text('Telugu Drama'), findsOneWidget);
+    expect(find.text('Peachy Paws'), findsOneWidget);
     expect(
-      find.byWidgetPredicate((w) => w is StickerView && w.id == 'drama_4'),
+      find.byWidgetPredicate((w) => w is StickerView && w.id == 'mochi_4'),
       findsOneWidget,
     );
   });
@@ -793,7 +813,7 @@ void main() {
       await t.pump();
       expect(updates.checks, 1);
       expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       s.setHidden(c, true);
       await t.pump();
       expect(s.hiddenOpen, isTrue);
@@ -816,7 +836,7 @@ void main() {
       expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
       await t.tap(find.byTooltip('Not now'));
       await t.pump();
-      s.lock();
+      await s.lock();
       await t.pump();
       expect(find.text('Nudge 1.3.6 is here'), findsNothing);
       await t.pumpWidget(const SizedBox());
@@ -971,7 +991,7 @@ void main() {
     );
     final s = await makeStore();
     final c = s.visibleChats.first;
-    s.setPattern([0, 1, 2, 5]);
+    await s.setPattern([0, 1, 2, 5]);
     s.setHidden(c, true);
     await t.pumpWidget(
       StoreScope(
@@ -1072,7 +1092,7 @@ void main() {
       );
       final s = await makeStore();
       final c = s.visibleChats.first;
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       s.setHidden(c, true);
       await t.pumpWidget(
         StoreScope(
@@ -1136,6 +1156,43 @@ void main() {
     await t.pump(const Duration(seconds: 2));
     expect(s.profile.name, 'Lini');
     expect(find.text('Shalini'), findsOneWidget);
+    // One setting at a time above the invite. An answer brings the next.
+    Future<void> next(Future<void> Function() act) async {
+      await act();
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    expect(find.text('Show seen, typing and online?'), findsOneWidget);
+    expect(find.text('Hear your nudges?'), findsNothing);
+    expect(s.profile.shareSeen, isFalse);
+    await next(() => t.tap(find.text('Turn on')));
+    expect(s.profile.shareSeen, isTrue);
+    expect(find.text('Show seen, typing and online?'), findsNothing);
+    final sounds = s.profile.sounds;
+    final hear = find.text('Hear your nudges?');
+    await next(() => t.drag(hear, const Offset(700, 0)));
+    expect(hear, findsNothing);
+    expect(s.profile.sounds, sounds, reason: 'swiping changes no setting');
+    await next(() => t.tap(find.text('Undo')));
+    expect(hear, findsOneWidget);
+    await next(() => t.drag(hear, const Offset(700, 0)));
+    expect(find.text('Feel your nudges?'), findsOneWidget);
+    await next(() => t.tap(find.text('Turn off')));
+    expect(s.profile.vibration, isFalse);
+    s.saveProfile((p) => p.vibration = true);
+    await next(() => t.tap(find.text('Keep on')));
+    expect(s.profile.ringForHidden, isTrue);
+    expect(find.text('Keep on'), findsNothing, reason: 'none left');
+    expect(Profile.fromJson(s.profile.toJson()).swiped, {
+      'seen',
+      'sounds',
+      'vibration',
+      'hidden',
+    });
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 1));
     await t.tap(find.text('Profile'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -1179,7 +1236,7 @@ void main() {
     expect(find.text('Seen, typing and online'), findsNothing);
     expect(find.text('Log out'), findsNothing);
     final server = t.getCenter(find.text('Server'));
-    final label = t.getCenter(find.text('Nudge main'));
+    final label = t.getCenter(find.text('nudge-main'));
     expect(label.dx, greaterThan(server.dx));
     expect(label.dy, closeTo(server.dy, 2));
     await t.pageBack();
@@ -1241,16 +1298,16 @@ void main() {
     );
     await t.pump();
     expect(c.last!.body, 'orbs_laugh');
-    await t.tap(find.byKey(const ValueKey('yaar_0')));
+    await t.tap(find.byKey(const ValueKey('pals_0')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(
       find.byWidgetPredicate(
-        (w) => w is StickerView && w.id == 'yaar_1' && !w.play,
+        (w) => w is StickerView && w.id == 'pals_2' && !w.play,
       ),
     );
     await t.pump();
-    expect(c.last!.body, 'yaar_1');
+    expect(c.last!.body, 'pals_2');
     s.send(c, MsgKind.nudge, '');
     await t.pump();
     expect(c.last!.kind, MsgKind.nudge);
@@ -1274,12 +1331,12 @@ void main() {
       final local = AddedPack('Test', ['${newId()}|1'], localId: 'sample');
       s.myStickers.add(local);
       s.send(c, MsgKind.added, local.stickers.single);
-      s.send(c, MsgKind.sticker, 'yaar_1');
-      s.send(c, MsgKind.sticker, 'tamil_1');
-      s.send(c, MsgKind.sticker, 'tamil_1');
+      s.send(c, MsgKind.sticker, 'pals_1');
+      s.send(c, MsgKind.sticker, 'tiny_1');
+      s.send(c, MsgKind.sticker, 'tiny_1');
       s.send(c, MsgKind.text, 'hello 🥰');
       s.send(c, MsgKind.text, 'https://giphy.com/gifs/hello-abc123?tracking=1');
-      s.trayHistory.placed.add('pals_0');
+      s.trayHistory.placed.add('yaar_0');
       s.setHidden(c, true);
       s.send(c, MsgKind.sticker, 'mochi_2');
       s.rememberEmoji(c, '💕');
@@ -1287,18 +1344,18 @@ void main() {
       final history = copy.trayHistory;
       expect(history.items, [
         (RecentKind.emoji, '🥰'),
-        (RecentKind.sticker, 'tamil_1'),
-        (RecentKind.sticker, 'yaar_1'),
+        (RecentKind.sticker, 'tiny_1'),
+        (RecentKind.sticker, 'pals_1'),
         (RecentKind.sticker, local.stickers.single),
       ]);
-      expect(history.scores(), {'local:sample': 1, 'yaar_0': 1, 'tamil_0': 2});
+      expect(history.scores(), {'local:sample': 1, 'pals_0': 1, 'tiny_0': 2});
       expect(
         history.ranked(
-          ['yaar_0', 'mochi_0', 'pals_0', 'tamil_0', 'local:sample'],
+          ['pals_0', 'mochi_0', 'yaar_0', 'tiny_0', 'local:sample'],
           {'mochi_0'},
           history.scores(),
         ),
-        ['mochi_0', 'tamil_0', 'pals_0', 'yaar_0', 'local:sample'],
+        ['mochi_0', 'tiny_0', 'yaar_0', 'pals_0', 'local:sample'],
       );
       await copy.removeStickers(copy.myStickers.single);
       expect(history.items.length, 3);
@@ -1568,7 +1625,7 @@ void main() {
     expect('${c.toJson()}', isNot(contains('secret')));
     s.hiddenOpen = true;
     s.send(c, MsgKind.text, 'hi again');
-    s.lock();
+    await s.lock();
     expect(s.visibleChats, contains(c));
     expect(c.hidden, isFalse);
     // Hidden again by hand, it stays hidden.
@@ -1863,6 +1920,45 @@ void main() {
     await t.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('hidden chats stand out, and only while they show', (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final s = await makeStore();
+    final c = s.visibleChats.first;
+    await s.setPattern([0, 1, 2, 5]);
+    s.setHidden(c, true);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(Skin.hidden),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    final badge = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == 'Hidden chat',
+    );
+    expect(badge, findsOneWidget);
+    expect(find.text(c.title), findsOneWidget);
+    // The badge does not get in the way of the picture.
+    await t.tapAt(t.getCenter(badge));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(CloseButton), findsOneWidget);
+    await t.tap(find.byType(CloseButton));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+
+    await s.lock();
+    await t.pump(const Duration(seconds: 1));
+    expect(badge, findsNothing);
+    expect(find.text(c.title), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('two taps on a message are a heart, not a nudge', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.625;
@@ -1963,6 +2059,97 @@ void main() {
     }
     await t.pumpWidget(const SizedBox());
     store.dispose();
+  });
+
+  testWidgets('hidden news makes the mascot shake with heart eyes', (t) async {
+    final s = await makeStore();
+    Future<void> show(bool waiting) => t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(Skin.light),
+          home: Center(
+            child: MascotButton(open: false, waiting: waiting, onTap: () {}),
+          ),
+        ),
+      ),
+    );
+    NudgeOrb orb() => t.widget(find.byType(NudgeOrb));
+    await show(false);
+    expect((orb().orb, orb().mood), (Orb.aqua, OrbMood.calm));
+    await show(true);
+    final colors = <Orb>{}, spots = <double>{};
+    for (var i = 0; i < 60; i++) {
+      await t.pump(const Duration(milliseconds: 33));
+      colors.add(orb().orb);
+      spots.add(t.getTopLeft(find.byType(NudgeOrb)).dx.roundToDouble());
+      expect(orb().mood, OrbMood.love);
+    }
+    expect(colors.length, greaterThan(4));
+    expect(spots.length, greaterThan(4), reason: 'it moves');
+    await show(false);
+    await t.pump(const Duration(seconds: 5));
+    expect((orb().orb, orb().mood), (Orb.aqua, OrbMood.calm));
+    expect(t.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('a friend can be blocked, and unblocked in Profile', (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final s = await makeStore(samples: false);
+    final c = s.addFriend(Invite(friendId))!..name = 'Eve';
+    s.send(c, MsgKind.text, 'hi');
+    Future<void> show(Store s, Widget page) async {
+      await t.pumpWidget(
+        StoreScope(
+          key: UniqueKey(),
+          store: s,
+          child: MaterialApp(theme: buildTheme(Skin.light), home: page),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 700));
+    }
+
+    Future<void> tap(Finder what) async {
+      await t.ensureVisible(what);
+      await t.pump();
+      await t.tap(what);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 700));
+    }
+
+    await show(s, FriendPage(c));
+    await tap(find.text('Block Eve'));
+    await tap(find.text('Cancel'));
+    expect(s.blockedPeople, isEmpty);
+    await tap(find.text('Block Eve'));
+    await tap(find.text('Block'));
+    expect(s.visibleChats, isEmpty);
+    expect(s.friends, isEmpty);
+
+    // Still blocked after a restart, and still by name.
+    final copy = await makeStore(fresh: false, samples: false);
+    expect(copy.blockedPeople, [(friendId, 'Eve')]);
+    await show(copy, const BlockedPeople());
+    await tap(find.text('Unblock'));
+    await tap(find.text('Unblock').last);
+    expect(copy.blockedPeople, isEmpty);
+    expect(find.text('Nobody is blocked'), findsOneWidget);
+
+    // Somebody from a hidden chat is listed only while hidden chats are open.
+    final secret = copy.addFriend(Invite(friendId))!..name = 'Eve';
+    await copy.setPattern([0, 1, 2, 5]);
+    secret.hidden = true;
+    copy.block(secret);
+    expect(copy.blockedPeople, hasLength(1));
+    await copy.lock();
+    expect(copy.blockedPeople, isEmpty);
+    final again = await makeStore(fresh: false, samples: false);
+    expect(again.blockedPeople, isEmpty);
+    expect(await again.unlock([0, 1, 2, 5]), isTrue);
+    expect(again.blockedPeople, [(friendId, 'Eve')]);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('a nickname is picked on the friend page and used', (t) async {
@@ -2096,21 +2283,30 @@ void main() {
     final asked = <Object?>[];
     var answer = 'ok';
     Phone.android = true;
-    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
+    Future<Object?> android(MethodCall call) async {
       if (call.method == 'fingerprint') return 'ok';
       if (call.method != 'askFingerprint') return null;
       asked.add(call.arguments);
-      return answer;
+      // Stands in for Android's key store, which locks what it is given.
+      final Uint8List? seal = call.arguments['seal'];
+      final Uint8List? open = call.arguments['open'];
+      final data = Uint8List.fromList([for (final b in seal ?? open!) b ^ 7]);
+      return {'answer': answer, 'data': answer == 'ok' ? data : null};
+    }
+
+    // What comes from Android cannot be written to, so wiping it would fail.
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMessageHandler(channel.name, (message) async {
+      final answer = await android(channel.codec.decodeMethodCall(message));
+      return channel.codec.encodeSuccessEnvelope(answer).asUnmodifiableView();
     });
     addTearDown(() {
       Phone.android = false;
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMessageHandler(channel.name, null);
     });
     final s = await makeStore();
-    s.setPattern([0, 1, 2, 5]);
-    s.lock();
+    await s.setPattern([0, 1, 2, 5]);
+    await s.lock();
     expect(await s.unlockByFinger(), '');
     expect(asked, isEmpty, reason: 'it is off');
     expect(s.hiddenOpen, isFalse);
@@ -2128,7 +2324,9 @@ void main() {
       ),
     );
     expect(find.byTooltip('Use fingerprint'), findsNothing);
-    s.saveProfile((p) => p.fingerprint = true);
+    Future<String> learn() async =>
+        s.learnFinger((await s.checkPattern([0, 1, 2, 5]))!);
+    expect(await learn(), 'ok');
     await t.pump();
     answer = 'cancel';
     await t.tap(find.byTooltip('Use fingerprint'));
@@ -2139,12 +2337,14 @@ void main() {
     await t.pump();
     expect((closed, s.hiddenOpen), (1, true));
 
-    s.lock();
+    await s.lock();
     answer = 'changed';
     expect(await s.unlockByFinger(), contains('changed'));
     expect((s.hiddenOpen, s.profile.fingerprint), (false, false));
-    s.saveProfile((p) => p.fingerprint = true);
-    s.resetHidden();
+    answer = 'ok';
+    await learn();
+    expect(s.fingerReady, isTrue);
+    await s.resetHidden();
     expect(s.profile.fingerprint, isFalse);
     await t.pump(const Duration(seconds: 1));
   });
@@ -2273,6 +2473,34 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('a friend whose chat was deleted is under +', (t) async {
+    final s = (await t.runAsync(makeStore))!;
+    final c = s.visibleChats.first;
+    s.deleteChat(c);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(s.skin),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('Search'), findsNothing);
+    expect(find.text(c.title), findsNothing);
+    await t.tap(find.byTooltip('Add a friend'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.ensureVisible(find.text(c.title));
+    await t.tap(find.text(c.title));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(ChatScreen), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
   test('deleting a chat keeps the friend', () async {
     final s = await makeStore();
     final c = s.visibleChats.first, total = s.visibleChats.length;
@@ -2285,14 +2513,14 @@ void main() {
 
     // A hidden friend is never found from outside hidden mode.
     s.setHidden(c, true);
-    s.setPattern([0, 1, 2, 5]);
+    await s.setPattern([0, 1, 2, 5]);
     s.deleteChat(c);
     expect(s.friends, contains(c));
-    s.lock();
+    await s.lock();
     expect(s.friends, isNot(contains(c)));
-    s.resetHidden();
+    await s.resetHidden();
     expect(s.friends, isNot(contains(c)));
-    s.setPattern([0, 3, 6, 7]);
+    await s.setPattern([0, 3, 6, 7]);
     expect(s.friends, contains(c));
     expect(c.messages, isEmpty);
   });
@@ -2347,6 +2575,25 @@ void main() {
       'photo|../x|1',
     ]) {
       expect(isFace(no), isFalse, reason: no);
+    }
+  });
+
+  testWidgets('nobody looks like the logo', (t) async {
+    // The old first picture, with and without a background, and the new ones.
+    final faces = [
+      'orb',
+      for (var i = 0; i < 12; i++) ...[
+        'orb~$i',
+        friendFace('0000${i.toRadixString(16).padLeft(2, '0')}aa'),
+      ],
+      ...orbFaces.keys,
+      Profile().face,
+    ];
+    for (final face in faces) {
+      expect(isFace(face), isTrue, reason: face);
+      await t.pumpWidget(MaterialApp(home: Center(child: Face(face))));
+      final orb = t.widget<NudgeOrb>(find.byType(NudgeOrb)).orb;
+      expect([Orb.aqua, Orb.blue], isNot(contains(orb)), reason: face);
     }
   });
 

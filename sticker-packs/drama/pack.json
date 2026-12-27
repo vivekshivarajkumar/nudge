@@ -4,5 +4,6 @@
     "Telugu"
   ],
   "classic": true,
-  "order": 6
+  "order": 6,
+  "hidden": true
 }

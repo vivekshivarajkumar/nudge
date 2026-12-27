@@ -17,6 +17,22 @@ import '../widgets/cute_icons.dart';
 
 enum ContactAction { message, nudge }
 
+/// True when they were blocked. Their chat is gone then.
+Future<bool> askBlock(BuildContext context, Chat chat) async {
+  final store = StoreScope.read(context);
+  if (!await confirm(
+    context,
+    'Block ${chat.title}?',
+    'They can no longer reach you, and are not told. This chat is deleted '
+        'from your phone. You can unblock them in Profile.',
+    'Block',
+  )) {
+    return false;
+  }
+  store.block(chat);
+  return true;
+}
+
 /// A friend: their face, their name, and what you call each other.
 class FriendPage extends StatelessWidget {
   final Chat chat;
@@ -345,6 +361,24 @@ class FriendPage extends StatelessWidget {
                                   onTap: () => _clear(context),
                                 ),
                               ],
+                              if (!chat.isDemo)
+                                ListTile(
+                                  leading: Icon(
+                                    Icons.block_rounded,
+                                    color: danger,
+                                    size: 23,
+                                  ),
+                                  title: Text(
+                                    'Block ${chat.title}',
+                                    style: text.copyWith(color: danger),
+                                  ),
+                                  onTap: () async {
+                                    final nav = Navigator.of(context);
+                                    if (await askBlock(context, chat)) {
+                                      nav.popUntil((r) => r.isFirst);
+                                    }
+                                  },
+                                ),
                             ],
                           ),
                         ),

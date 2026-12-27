@@ -8,7 +8,6 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.annotation.RequiresApi
 import io.flutter.plugin.common.MethodChannel
@@ -16,13 +15,16 @@ import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Android's own fingerprint box. The phone's key store only lets the key work
- * after a real match, and throws it away when a new finger is added.
+ * Android's own fingerprint box. The key to the hidden chats is locked with a
+ * key that never leaves the phone's key store. It only works after a real match,
+ * and is thrown away when a new finger is added.
  */
 object Fingerprint {
-    private const val KEY = "nudge.fingerprint"
+    private const val KEY = "nudge.fingerprint.2"
+    private const val NONCE = 12
 
     /** `none` when the phone has no reader, `empty` when no finger was added. */
     @Suppress("DEPRECATION")
@@ -46,23 +48,27 @@ object Fingerprint {
     /**
      * Answers `ok`, `cancel`, `locked` after too many tries, or `changed` when
      * the fingers on this phone are not the ones it was switched on with.
+     * With `ok` comes `data`: [seal] locked, or [open] unlocked.
      */
-    fun ask(screen: Activity?, switchOn: Boolean, result: MethodChannel.Result) {
-        if (screen == null || Build.VERSION.SDK_INT < 28 || state(screen) != "ok") {
-            return result.success("cancel")
+    fun ask(screen: Activity?, seal: ByteArray?, open: ByteArray?, result: MethodChannel.Result) {
+        fun say(what: String, data: ByteArray? = null) =
+            result.success(mapOf("answer" to what, "data" to data))
+        if (screen == null || Build.VERSION.SDK_INT < 28 || state(screen) != "ok" ||
+            seal == null && (open == null || open.size <= NONCE)
+        ) {
+            return say("cancel")
         }
         val cipher = try {
             Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.ENCRYPT_MODE, if (switchOn) newKey() else oldKey())
+                if (seal != null) init(Cipher.ENCRYPT_MODE, newKey())
+                else init(Cipher.DECRYPT_MODE, oldKey(), GCMParameterSpec(128, open!!, 0, NONCE))
             }
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            return result.success("changed")
         } catch (e: Exception) {
-            return result.success("changed")
+            return say("changed")
         }
         var answered = false
-        fun answer(what: String) {
-            if (!answered) result.success(what)
+        fun answer(what: String, data: ByteArray? = null) {
+            if (!answered) say(what, data)
             answered = true
         }
         BiometricPrompt.Builder(screen)
@@ -74,12 +80,14 @@ object Fingerprint {
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(got: BiometricPrompt.AuthenticationResult) {
                         // Only works after a real match.
-                        val real = try {
-                            got.cryptoObject.cipher!!.doFinal(byteArrayOf(1)).isNotEmpty()
+                        val data = try {
+                            val used = got.cryptoObject.cipher!!
+                            if (seal != null) used.iv + used.doFinal(seal)
+                            else used.doFinal(open!!, NONCE, open.size - NONCE)
                         } catch (e: Exception) {
-                            false
+                            null
                         }
-                        answer(if (real) "ok" else "cancel")
+                        answer(if (data != null) "ok" else "cancel", data)
                     }
 
                     override fun onAuthenticationError(code: Int, message: CharSequence) = answer(
@@ -95,7 +103,9 @@ object Fingerprint {
     private fun newKey(): SecretKey =
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(
-                KeyGenParameterSpec.Builder(KEY, KeyProperties.PURPOSE_ENCRYPT)
+                KeyGenParameterSpec.Builder(
+                    KEY, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setUserAuthenticationRequired(true)

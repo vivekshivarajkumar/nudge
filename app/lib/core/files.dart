@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'crypto.dart';
+import 'vault.dart';
 
 /// Biggest piece of a file in one message to the server, which takes 64 KB
 /// after it has been encrypted and written as text.
@@ -16,6 +17,9 @@ class Files {
   final Account _account;
   Files(this.dir, this._account);
 
+  /// Voice messages of hidden chats go in here, as `id.0.h`.
+  Vault? Function() vault = () => null;
+
   static final _id = RegExp(r'^[0-9a-f]{32}$');
   static bool isId(String id) => _id.hasMatch(id);
 
@@ -23,28 +27,42 @@ class Files {
 
   static int partsOf(int bytes) => max(1, (bytes / partSize).ceil());
 
-  Future<int> save(String id, Uint8List bytes) async {
+  File _hidden(String id, int i) => File('${dir.path}/$id.$i.h');
+
+  Future<int> save(String id, Uint8List bytes, {bool secret = false}) async {
     final n = partsOf(bytes.length);
     for (var i = 0; i < n; i++) {
       final end = min((i + 1) * partSize, bytes.length);
-      await savePart(id, i, bytes.sublist(i * partSize, end));
+      await savePart(id, i, bytes.sublist(i * partSize, end), secret: secret);
     }
     return n;
   }
 
-  Future<void> savePart(String id, int i, Uint8List bytes) async {
+  Future<void> savePart(
+    String id,
+    int i,
+    Uint8List bytes, {
+    bool secret = false,
+  }) async {
     if (!isId(id)) return;
     await dir.create(recursive: true);
-    final file = _part(id, i);
+    final into = secret ? vault() : null;
+    final file = into == null ? _part(id, i) : _hidden(id, i);
     if (await file.exists()) return; // the first one stays
     final half = File('${file.path}.new');
-    await half.writeAsBytes(_account.sealBytes(bytes), flush: true);
+    await half.writeAsBytes(
+      into?.seal(bytes) ?? _account.sealBytes(bytes),
+      flush: true,
+    );
     await half.rename(file.path);
   }
 
   Future<Uint8List?> part(String id, int i) async {
     try {
       final file = _part(id, i);
+      if (!await file.exists()) {
+        return vault()?.unseal(await _hidden(id, i).readAsBytes());
+      }
       final bytes = await file.readAsBytes();
       try {
         return _account.openBytes(bytes);
@@ -70,6 +88,21 @@ class Files {
       all.add(p);
     }
     return all.takeBytes();
+  }
+
+  /// Moves a voice message along when its chat is hidden or shown again.
+  Future<void> settle(String id, int parts, {required bool secret}) async {
+    if (!isId(id)) return;
+    for (var i = 0; i < parts; i++) {
+      final from = secret ? _part(id, i) : _hidden(id, i);
+      if (!await from.exists()) continue;
+      final bytes = await part(id, i);
+      if (bytes == null) continue;
+      await savePart(id, i, bytes, secret: secret);
+      if (await (secret ? _hidden(id, i) : _part(id, i)).exists()) {
+        await from.delete();
+      }
+    }
   }
 
   Future<void> removeAll() => _clean((_) => true);
@@ -117,6 +150,9 @@ class Part {
   static const most = 20;
 
   String get id => '$message-$index';
+
+  /// A sticker's file has a name of its own, because it is used again.
+  bool get isVoice => message == file;
   static (String, int)? readId(String id) {
     final cut = id.indexOf('-');
     final i = cut < 0 ? null : int.tryParse(id.substring(cut + 1));
@@ -141,7 +177,10 @@ class Part {
       final file = j['f'] as String, i = j['i'] as int;
       final bytes = base64Decode(j['b'] as String);
       if (!Files.isId(file) || i < 0 || i >= most) return null;
-      return bytes.length > partSize ? null : Part('', file, i, bytes, from);
+      final message = readId(j['id'] as String)?.$1 ?? '';
+      return bytes.length > partSize
+          ? null
+          : Part(message, file, i, bytes, from);
     } catch (_) {
       return null;
     }

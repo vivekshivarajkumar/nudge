@@ -1,3 +1,4 @@
+import '../stickers/pack_tab.dart' show PackTab;
 import '../stickers/tray_history.dart';
 
 import 'dart:io' show Directory;
@@ -27,6 +28,7 @@ import 'crypto.dart';
 import 'updates.dart';
 import '../chats/nudge_fight.dart';
 import '../chats/chat_themes.dart' show chatThemes;
+import '../stickers/sticker_voice.dart';
 import '../voice/voice.dart';
 import '../voice/voice_player.dart';
 import '../faces/face.dart';
@@ -39,6 +41,7 @@ import 'models.dart';
 import 'sound.dart';
 import 'theme.dart';
 import 'transport.dart';
+import 'vault.dart';
 
 class Store extends ChangeNotifier {
   final SharedPreferences _prefs;
@@ -57,6 +60,17 @@ class Store extends ChangeNotifier {
   Profile profile = Profile();
   List<Chat> _chats = [];
   final _blocked = <String>{};
+
+  /// What the blocked people were called, for the list in Profile.
+  final _blockedNames = <String, String>{};
+
+  /// Blocked in a hidden chat, so the list has them only while that is open.
+  final _blockedHidden = <String>{};
+  List<(String id, String name)> get blockedPeople => [
+    for (final id in _blocked)
+      if (hiddenOpen || !_blockedHidden.contains(id))
+        (id, _blockedNames[id] ?? newFriend),
+  ];
   bool hiddenOpen = false;
   String? openChatId;
 
@@ -64,7 +78,10 @@ class Store extends ChangeNotifier {
   Updates? updates;
 
   /// Voice messages. Null in tests that have no folder.
-  Files? files;
+  Files? get files => _files;
+  Files? _files;
+  set files(Files? to) =>
+      _files = to?..vault = () => log == null ? null : _vault;
   final player = VoicePlayer();
 
   /// Set on a real phone; tests run without notifications.
@@ -98,6 +115,7 @@ class Store extends ChangeNotifier {
     this.log,
     bool samples = false,
   }) {
+    _vault = Vault.load(account, _prefs, log?.dir);
     final logged = log?.saved;
     final saved = logged == null ? _load() : null;
     if (saved == null && logged == null) {
@@ -116,10 +134,18 @@ class Store extends ChangeNotifier {
       } else if (_chats.any((c) => c.hidden)) {
         scheduleMicrotask(_commit);
       }
+      for (final s in j['secret'] ?? const []) {
+        // Hiding it was cut short: the whole one is still the right one.
+        if (_chats.any((c) => c.id == s['id'])) continue;
+        _chats.add(Chat.outside(s)..sealed = _vault != null);
+      }
+      _secretFiles = Set<String>.from(j['secretFiles'] ?? []);
       trayHistory.restore(j['trayHistory'], profile.emojis);
       profile.emojis = [];
       packOrder = List<String>.from(j['packOrder'] ?? []);
       favorites = Set<String>.from(j['favoritePacks'] ?? []);
+      unpinned = Set<String>.from(j['unpinned'] ?? []);
+      hiddenPacks = Set<String>.from(j['hiddenPacks'] ?? []);
       for (final MapEntry(:key, :value) in Map<String, dynamic>.from(
         j['classicEdits'] ?? {},
       ).entries) {
@@ -129,6 +155,10 @@ class Store extends ChangeNotifier {
         for (final p in j['mine'] ?? const []) AddedPack.fromJson(p),
       ];
       _blocked.addAll([...?(j['blocked'] as List?)?.cast<String>()]);
+      _blockedNames.addAll(
+        Map<String, String>.from(j['blockedNames'] ?? const {}),
+      );
+      _blockedHidden.addAll([...?(j['blockedHidden'] as List?)?.cast()]);
     }
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
@@ -221,6 +251,7 @@ class Store extends ChangeNotifier {
     await Phone.stayConnected(false);
     await Account.forget(); // first: without it the rest cannot be read
     await _prefs.clear();
+    await _secret?.close();
     await log?.destroy();
     await files?.removeAll();
     await restart?.call();
@@ -331,6 +362,8 @@ class Store extends ChangeNotifier {
       return c;
     }
     _blocked.remove(invite.id);
+    _blockedNames.remove(invite.id);
+    _blockedHidden.remove(invite.id);
     if (invite.door case final door?) transport?.learnDoor(invite.id, door);
     final c = _newChat(invite.id, newFriend);
     // Tells them who opened their invite, so they get you as well.
@@ -342,12 +375,7 @@ class Store extends ChangeNotifier {
   }
 
   Chat _newChat(String id, String name, {bool request = false}) {
-    final c = Chat(
-      id,
-      name,
-      '$firstFace~${_chats.length % faceColors.length}',
-      request: request,
-    );
+    final c = Chat(id, name, friendFace(id), request: request);
     _chats.add(c);
     return c;
   }
@@ -370,11 +398,23 @@ class Store extends ChangeNotifier {
 
   void block(Chat c) {
     _blocked.add(c.id);
+    _blockedNames[c.id] = c.title;
+    if (c.hidden) _blockedHidden.add(c.id);
+    if (openChatId == c.id) closeChat();
+    alerts?.clear(c.id);
     _remove(c);
     _commit();
     // They had the key to this door, so it gets a new lock.
     final line = transport;
     line?.changeDoor().then((_) => line.tellDoor(_friends));
+  }
+
+  /// They are strangers again: whoever writes first has to be accepted.
+  void unblock(String id) {
+    _blocked.remove(id);
+    _blockedNames.remove(id);
+    _blockedHidden.remove(id);
+    _commit();
   }
 
   /// Takes the chat and its messages away. A friend stays a friend, and
@@ -449,7 +489,20 @@ class Store extends ChangeNotifier {
     c.hidden = hidden;
     c.unhide = false;
     if (hidden) alerts?.clear(c.id); // it would still show the name
-    _commit();
+    if (log == null || _vault == null) {
+      _commit();
+    } else if (_secret == null) {
+      notifyListeners();
+      _putAway(c);
+    } else {
+      // Nothing of it may stay readable in the ordinary file.
+      if (hidden) log!.tidyNext();
+      final saved = _commit();
+      _move(() async {
+        await saved;
+        await _settleVoices(); // before the vault can be shut
+      }).ignore();
+    }
   }
 
   void togglePin(Chat c) {
@@ -585,6 +638,7 @@ class Store extends ChangeNotifier {
       for (final m in c.messages) ?m.file?.$1,
     for (final p in myStickers)
       for (final s in p.stickers) ?AddedRef.parse(s)?.file,
+    if (_chats.any((c) => c.sealed)) ..._secretFiles,
   };
 
   /// Throws out files of messages that are long gone.
@@ -669,8 +723,47 @@ class Store extends ChangeNotifier {
 
   List<String> packOrder = [];
   Set<String> favorites = {};
+
+  /// Packs that stay out of the chat tray. All others are pinned to it.
+  var unpinned = <String>{};
+
+  /// Packs the Stickers tab shows only after the pattern or a finger. In the
+  /// chat tray they behave like any other pack.
+  var hiddenPacks = <String>{};
+
+  /// Whether they are showing now, until you leave the tab or the app.
+  bool packsOpen = false;
+  void openPacks(bool open) {
+    if (packsOpen == open) return;
+    packsOpen = open;
+    notifyListeners();
+  }
+
+  void pinPack(String id, bool pinned) {
+    if (pinned ? unpinned.remove(id) : unpinned.add(id)) _commit();
+  }
+
+  void hidePack(String id, bool hidden) {
+    if (hidden ? hiddenPacks.add(id) : hiddenPacks.remove(id)) _commit();
+  }
+
+  /// Stickers of packs that are hidden and not in the tray either. They must
+  /// not turn up in Recents or as ideas while typing.
+  Set<String> get tuckedAway {
+    final ids = hiddenPacks.intersection(unpinned);
+    if (ids.isEmpty) return const {};
+    return {
+      for (final p in myStickers)
+        if (ids.contains(p.key)) ...p.stickers,
+      for (final p in builtInPacks)
+        if (ids.contains(p.stickers.first.id))
+          for (final s in p.stickers) s.id,
+    };
+  }
+
+  /// [ids] may be some of the packs. The others keep their order after them.
   void arrangePacks(List<String> ids, Set<String> stars) {
-    packOrder = List.of(ids);
+    packOrder = [...ids, ...packOrder.where((id) => !ids.contains(id))];
     favorites = Set.of(stars);
     _commit();
   }
@@ -679,10 +772,14 @@ class Store extends ChangeNotifier {
 
   final stickerImport = ValueNotifier<StickerProgress?>(null);
 
+  /// Voices that did not fit with their stickers in this import.
+  var _mute = 0;
+
   Future<String?> importStickers(StickerSource source) async {
     if (_over || stickerImport.value != null) return null;
     stickerImport.value = (label: 'Reading sticker files…', fraction: null);
     var saved = 0;
+    _mute = 0;
     try {
       final selected = await source();
       if (selected == null || _over) return null;
@@ -706,7 +803,12 @@ class Store extends ChangeNotifier {
       if (saved == 0) return 'Couldn’t read these stickers. Try another file.';
       final message =
           'Added $saved ${saved == 1 ? "sticker" : "stickers"} to your tray';
-      return saved == total ? message : '$message · ${total - saved} skipped';
+      return [
+        message,
+        if (saved < total) '${total - saved} skipped',
+        if (_mute > 0)
+          '$_mute ${_mute == 1 ? "voice" : "voices"} too big to keep',
+      ].join(' · ');
     } catch (_) {
       if (_over) return null;
       return saved == 0
@@ -731,6 +833,7 @@ class Store extends ChangeNotifier {
         final small = await shrinkSticker(p);
         if (_over) throw StateError('Signed out');
         if (small == null) continue;
+        if (hasVoice(p) && !hasVoice(small)) _mute++;
         final id = newId();
         made.add('${AddedRef(id, await into.save(id, small))}');
       }
@@ -763,6 +866,7 @@ class Store extends ChangeNotifier {
   /// Switch versions only after every sticker has been downloaded and saved.
   Future<void> installPack(
     CatalogPack pack, {
+    List<Uint8List>? pictures, // when they were already downloaded
     ValueChanged<StickerProgress>? onProgress,
   }) async {
     final into = files;
@@ -772,7 +876,7 @@ class Store extends ChangeNotifier {
     final made = <String>[];
     final prints = <String, String>{}; // of new and old stickers
     try {
-      final pictures = await StickerCatalog(updates!).download(
+      pictures ??= await StickerCatalog(updates!).download(
         pack,
         onDownload: (percent) {
           onProgress?.call((
@@ -792,7 +896,7 @@ class Store extends ChangeNotifier {
         final id = newId();
         final body = '${AddedRef(id, await into.save(id, picture))}';
         made.add(body);
-        prints[body] = '${sha256.convert(picture)}';
+        prints[body] = _printOf(picture);
       }
       for (final body in [...?installedPack(pack.id)?.stickers]) {
         prints[body] = await _fingerprint(body) ?? '';
@@ -875,10 +979,14 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// Of the picture alone, so it is still the same one with another voice.
+  static String _printOf(Uint8List file) =>
+      '${sha256.convert(splitVoice(file).$1)}';
+
   Future<String?> _fingerprint(String body) async {
     final ref = AddedRef.parse(body);
     final bytes = ref == null ? null : await files?.read(ref.file, ref.parts);
-    return bytes == null ? null : '${sha256.convert(bytes)}';
+    return bytes == null ? null : _printOf(bytes);
   }
 
   /// Takes out [some], or the whole pack. The files go only once that is saved.
@@ -894,6 +1002,7 @@ class Store extends ChangeNotifier {
     if (_over || index < 0) return;
     final before = [...pack.stickers], recent = [...trayHistory.items];
     final order = [...packOrder], stars = {...favorites};
+    final out = {...unpinned}, secret = {...hiddenPacks};
     final known = {...pack.removed};
     pack.stickers.removeWhere(gone.contains);
     pack.removed.addAll(prints);
@@ -919,6 +1028,8 @@ class Store extends ChangeNotifier {
         ..addAll(recent);
       packOrder = order;
       favorites = stars;
+      unpinned = out;
+      hiddenPacks = secret;
       if (!_over) notifyListeners();
       rethrow;
     }
@@ -931,6 +1042,8 @@ class Store extends ChangeNotifier {
     trayHistory.forgetPack(key);
     favorites.remove(key);
     packOrder.remove(key);
+    unpinned.remove(key);
+    hiddenPacks.remove(key);
   }
 
   void renameStickers(AddedPack pack, String name) {
@@ -947,6 +1060,36 @@ class Store extends ChangeNotifier {
     pack.stickers
       ..clear()
       ..addAll(now);
+    _commit();
+  }
+
+  /// They become one in the place of the first, with its cover, star and pin.
+  /// The stickers are the same ones, so chats and Recents keep theirs. It is
+  /// your own pack from then on: updates of a downloaded one no longer reach it.
+  void mergePacks(List<PackTab> packs, String name) {
+    final first = packs.first, ids = {for (final p in packs) p.id};
+    final order = PackTab.ordered(this).map((p) => p.id).toList();
+    final made = AddedPack(name, [
+      ...{for (final p in packs) ...p.bodies},
+    ], localId: newId());
+    myStickers.insert(0, made);
+    packOrder = [
+      for (final id in order)
+        if (id == first.id) made.key else if (!ids.contains(id)) id,
+    ];
+    if (favorites.contains(first.id)) favorites.add(made.key);
+    if (unpinned.contains(first.id)) unpinned.add(made.key);
+    if (hiddenPacks.contains(first.id)) hiddenPacks.add(made.key);
+    trayHistory.mergePacks(ids, made.key);
+    for (final p in packs) {
+      switch (p.classic) {
+        case final classic?:
+          _edit(classic).removed.addAll(p.bodies);
+        case null:
+          myStickers.remove(p.added);
+      }
+      _forgetTab(p.id);
+    }
     _commit();
   }
 
@@ -1155,6 +1298,7 @@ class Store extends ChangeNotifier {
   /// Left the app: friends who were just told you are here learn it at once.
   void wentAway() {
     _outside = true;
+    _exits++;
     if (log case final log? when log.untidy && !_over) {
       log.tidyNext();
       _commit(notify: false).ignore();
@@ -1205,7 +1349,11 @@ class Store extends ChangeNotifier {
     Message? reply,
   }) async {
     final id = newId();
-    final parts = await files!.save(id, Uint8List.fromList(bytes));
+    final parts = await files!.save(
+      id,
+      Uint8List.fromList(bytes),
+      secret: _inVault(c),
+    );
     if (!_chats.contains(c)) return files!.remove(id);
     final body = '${Voice(length, wave, parts)}';
     _send(
@@ -1250,10 +1398,18 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> _parted(Part p) async {
+  Future<void> _parted(Part p) => _alone(() => _keepPart(p));
+
+  Future<void> _keepPart(Part p) async {
     final c = _chats.where((c) => c.id == p.from).firstOrNull;
     if (c == null || c.request) return;
-    await files?.savePart(p.file, p.index, p.bytes);
+    if (c.sealed) _secretFiles.add(p.file);
+    await files?.savePart(
+      p.file,
+      p.index,
+      p.bytes,
+      secret: p.isVoice && _inVault(c),
+    );
   }
 
   void send(Chat c, MsgKind kind, String body, {Message? reply}) =>
@@ -1358,12 +1514,11 @@ class Store extends ChangeNotifier {
 
   /// Says a message reached this phone. Strangers are not told, and a pile of
   /// messages gets one answer.
-  void _tellDelivered(Chat c) {
-    if (c.request || c.isDemo) return;
-    c.got = c.messages
-        .where((m) => !m.mine && !m.kind.localOnly)
-        .lastOrNull
-        ?.id;
+  void _tellDelivered(Chat c, [String? newest]) {
+    if (c.request || c.isDemo || _emptying) return;
+    c.got =
+        newest ??
+        c.messages.where((m) => !m.mine && !m.kind.localOnly).lastOrNull?.id;
     if (c.got == null) return;
     c.gotNote = newId();
     _telling[c.id]?.cancel();
@@ -1462,9 +1617,17 @@ class Store extends ChangeNotifier {
 
   void _stopTyping(String id) => _typing.remove(id)?.cancel();
 
-  Future<void> _noted(Note n) async {
+  Future<void> _noted(Note n) => _alone(() => _heed(n));
+
+  Future<void> _heed(Note n) async {
     final c = _chats.where((c) => c.id == n.from).firstOrNull;
     if (c == null) return;
+    if (c.sealed &&
+        !n.kind.live &&
+        n.kind != NoteKind.retracted &&
+        !(n.kind == NoteKind.face && n.body == 'ask')) {
+      return _vault!.put({'p': c.id, 'k': n.kind.name, 'i': n.id, 'b': n.body});
+    }
     if (n.kind == NoteKind.retract) return _retract(c, n.body);
     if (n.kind == NoteKind.retracted) {
       if (c.pendingDeletes.remove(n.body)) await _commit(notify: false);
@@ -1541,7 +1704,7 @@ class Store extends ChangeNotifier {
         _requestDelete(c, id);
       }
       // Not sure they have your name until you have written.
-      if (!c.messages.any((m) => m.mine)) _tellName(c);
+      if (!c.sealed && !c.messages.any((m) => m.mine)) _tellName(c);
       _sendDelivered(c);
       if (c.toldFace != profile.face) _tellFace(c);
       if (c.nickNote != null) _sendNick(c);
@@ -1561,6 +1724,10 @@ class Store extends ChangeNotifier {
   }
 
   void _stored(String id) {
+    if (_moves > 0) {
+      _turn.then((_) => _stored(id));
+      return;
+    }
     if (Part.readId(id) case (final message, final i)) {
       return _pieceStored(message, i);
     }
@@ -1591,7 +1758,10 @@ class Store extends ChangeNotifier {
       _commit();
       return;
     }
-    for (final m in _chats.expand((c) => c.messages)) {
+    for (final (c, m) in [
+      for (final c in _chats)
+        for (final m in c.messages) (c, m),
+    ]) {
       if (m.reactNote == id) {
         m.reactNote = null;
         _commit();
@@ -1599,16 +1769,23 @@ class Store extends ChangeNotifier {
       }
       if (m.id != id || !m.mine) continue;
       m.sent = true;
+      if (c.sealed) {
+        c.messages.remove(m);
+        _vault!.put({'p': c.id, 's': id}).ignore();
+      }
       _commit();
       return;
     }
   }
 
-  Future<void> _receive(Envelope e) async {
+  Future<void> _receive(Envelope e) => _alone(() => _take(e));
+
+  Future<void> _take(Envelope e) async {
     if (_blocked.contains(e.from) || e.from == myId) return;
     final c =
         _chats.where((c) => c.id == e.from).firstOrNull ??
         _newChat(e.from, e.name, request: true);
+    if (c.sealed) return _slip(c, e);
     if (c.seen.contains(e.message.id)) return;
     c.seen.add(e.message.id);
     if (c.seen.length > 2000) c.seen.removeAt(0);
@@ -1636,28 +1813,60 @@ class Store extends ChangeNotifier {
     _stopTyping(c.id);
     if (!(onScreen && profile.shareSeen)) _tellDelivered(c);
     onScreen ? _tellSeen(c) : c.unread++;
-    final secret = c.hidden && !hiddenOpen;
     // Somebody new rings once. After that they wait for a yes.
-    if (!c.request || c.messages.length == 1) {
-      final quiet = secret && !profile.ringForHidden;
-      final nudge = onScreen && m.kind == MsgKind.nudge;
-      if (!quiet && away) {
-        // Never who or what for a hidden chat, even if hidden mode is open.
-        alerts!.show(
-          c,
-          m,
-          secret: c.hidden,
-          sound: profile.sounds,
-          vibrate: profile.vibration,
-        );
-      } else if (!quiet) {
-        sounds.play(nudge ? Tone.nudge : Tone.bell);
-        Haptics.play(nudge ? Haptic.nudge : Haptic.tap);
-      }
-      // The mascot bounces for hidden chats too, without saying whose they are.
-      nudge ? nudges.value++ : bellRings.value++;
-    }
+    if (!c.request || c.messages.length == 1) _ring(c, m, onScreen: onScreen);
     await _commit();
+  }
+
+  /// A message for a hidden chat while it is locked: this phone can put it in,
+  /// and not read it again.
+  Future<void> _slip(Chat c, Envelope e) async {
+    final m = e.message;
+    if (c.seen.contains(m.id) || c.request && c.unread >= 20) return;
+    c.seen.add(m.id);
+    if (c.seen.length > 2000) c.seen.removeAt(0);
+    _secretFiles.addAll([?m.file?.$1, ?PhotoRef.parse(e.face ?? '')?.file]);
+    c.unread++;
+    _stopTyping(c.id);
+    try {
+      await _vault!.put({
+        'p': c.id,
+        'm': m.toJson(),
+        'n': e.name,
+        'f': ?e.face,
+      });
+    } catch (_) {
+      c.seen.remove(m.id); // it comes again
+      c.unread--;
+      rethrow;
+    }
+    // The vault may have opened meanwhile, with this one in it.
+    final now = _chats.where((o) => o.id == c.id).firstOrNull ?? c;
+    _tellDelivered(now, now.sealed ? m.id : null);
+    if (!c.request || c.unread == 1) _ring(now, m);
+    await _commit();
+  }
+
+  void _ring(Chat c, Message m, {bool onScreen = false}) {
+    if (_emptying) return; // it rang when it came
+    final secret = c.hidden && !hiddenOpen;
+    final quiet = secret && !profile.ringForHidden;
+    final nudge = onScreen && m.kind == MsgKind.nudge;
+    if (!quiet && alerts != null && Alerts.away) {
+      // Never who or what for a hidden chat, even if hidden mode is open.
+      alerts!.show(
+        c,
+        m,
+        secret: c.hidden,
+        sound: profile.sounds,
+        vibrate: profile.vibration,
+      );
+    } else if (!quiet) {
+      sounds.play(nudge ? Tone.nudge : Tone.bell);
+      Haptics.play(nudge ? Haptic.nudge : Haptic.tap);
+    }
+    // The mascot bounces for hidden chats too, without saying whose they are.
+    nudge ? nudges.value++ : bellRings.value++;
   }
 
   /// A hidden chat has news while hidden mode is locked.
@@ -1666,9 +1875,57 @@ class Store extends ChangeNotifier {
 
   // Hidden mode -------------------------------------------------------------
 
-  bool get hasPattern => _prefs.getString('pattern') != null;
+  Vault? _vault;
 
-  String _hash(String salt, List<int> dots) {
+  /// The hidden chats, while the vault is open.
+  ChatLog? _secret;
+
+  /// Files of hidden chats, so that tidying up leaves them alone.
+  Set<String> _secretFiles = {};
+
+  /// Reading what came through the slot, which rang already.
+  var _emptying = false;
+
+  /// What arrives and what moves chats in or out of the vault take turns. In
+  /// between, a message could end up in a copy that is about to go.
+  Future<void> _turn = Future.value();
+  var _moves = 0;
+
+  Future<T> _alone<T>(Future<T> Function() job) {
+    final run = _turn.then((_) => job());
+    _turn = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<void> _move(Future<void> Function() job) {
+    _moves++;
+    return _alone(job).whenComplete(() => _moves--);
+  }
+
+  /// Everything so far is on disk and in its place.
+  @visibleForTesting
+  Future<void> settled() async {
+    for (Future<void>? last; last != _turn;) {
+      await (last = _turn);
+      await _vault?.settled;
+      await _commit(notify: false);
+    }
+  }
+
+  /// Whole chats that came through the slot and are in the vault now, in case
+  /// the slot could not be emptied after that.
+  var _placed = <String>{};
+
+  /// A deleted chat is empty, and comes back as an ordinary one.
+  bool _inVault(Chat c) => c.sealed || _secret != null && c.hidden && !c.unhide;
+
+  bool get hasPattern => _vault != null || _oldPattern != null;
+
+  /// From 1.3.10 and before. It only guarded the screen. The next time it is
+  /// drawn, the hidden chats move into a vault.
+  String? get _oldPattern => _prefs.getString('pattern');
+
+  static String _oldHash(String salt, List<int> dots) {
     List<int> h = utf8.encode('$salt:${dots.join('-')}');
     for (var i = 0; i < 20000; i++) {
       h = sha256.convert(h).bytes;
@@ -1676,80 +1933,402 @@ class Store extends ChangeNotifier {
     return base64Encode(h);
   }
 
-  void setPattern(List<int> dots) {
-    final r = Random.secure();
-    final salt = base64Encode(List.generate(16, (_) => r.nextInt(256)));
-    _prefs.setString('pattern', '$salt|${_hash(salt, dots)}');
-    hiddenOpen = true;
-    notifyListeners();
+  late final tries = Tries(_prefs);
+
+  /// The key to the vault, or null when it is the wrong pattern or too soon.
+  Future<Uint8List?> checkPattern(List<int> dots) async {
+    final key = await _tryPattern(dots);
+    if (key != null && !hiddenOpen) await _shutVault();
+    return key;
   }
 
-  bool isPattern(List<int> dots) {
-    final saved = _prefs.getString('pattern');
-    if (saved == null) return false;
-    final parts = saved.split('|');
-    return parts[1] == _hash(parts[0], dots);
-  }
-
-  /// Opens hidden mode with a finger. Null when it did, otherwise what to say,
-  /// which is nothing when the user changed their mind.
-  Future<String?> unlockByFinger() async {
-    if (!profile.fingerprint || !hasPattern) return '';
-    switch (await Phone.askFingerprint()) {
-      case 'ok' when hasPattern && profile.fingerprint:
-        hiddenOpen = true;
-        notifyListeners();
-        return null;
-      case 'locked':
-        return 'Too many tries, draw your pattern';
-      case 'changed':
-        // Somebody added a finger to this phone. Only the pattern counts now.
-        saveProfile((p) => p.fingerprint = false);
-        return 'Fingerprints changed, draw your pattern';
-      default:
-        return '';
+  Future<Uint8List?> _tryPattern(List<int> dots) async {
+    if (!hasPattern || await tries.left() > 0) return null;
+    await tries.add();
+    Uint8List? key;
+    if (_vault case final vault?) {
+      key = await vault.keyOf(dots);
+    } else if (_oldPattern?.split('|') case [final salt, final hash]) {
+      if (hash == _oldHash(salt, dots)) key = await _makeVault(dots);
     }
+    if (key != null) await tries.clear();
+    return key;
   }
 
-  bool unlock(List<int> dots) {
-    if (!isPattern(dots)) return false;
-    hiddenOpen = true;
+  Future<Uint8List> _makeVault(List<int> dots) async {
+    late Uint8List key;
+    await _move(() async {
+      final (vault, made) = await Vault.make(account, _prefs, log?.dir, dots);
+      key = made;
+      if (log == null) {
+        await vault.remember();
+        _vault = vault;
+      } else {
+        final secret = await vault.open(key);
+        try {
+          await secret.save(const {}, [
+            for (final c in _chats)
+              if (c.hidden && !c.unhide) c,
+          ]);
+          await vault.remember();
+        } catch (_) {
+          await secret.close();
+          await vault.destroy();
+          rethrow;
+        }
+        _vault = vault;
+        _secret = secret..tidyNext();
+        log!.tidyNext();
+        await _commit(notify: false);
+        await _settleVoices();
+      }
+      await _prefs.remove('pattern');
+      // A finger could only say yes until now. It has to be given the key.
+      if (profile.fingerprint) {
+        profile.fingerprint = false;
+        fingerAsleep = true;
+        await _commit(notify: false);
+      }
+    });
+    return key;
+  }
+
+  /// The fingerprint was on before the update and has to be switched on again.
+  var fingerAsleep = false;
+
+  /// Goes up when you lock it or leave the app. Checking a pattern takes a
+  /// moment, and it must not open after that.
+  var _exits = 0;
+
+  /// [open] goes on into hidden mode.
+  Future<void> setPattern(List<int> dots, {bool open = true}) async {
+    final before = _exits;
+    Vault.wipe(await _makeVault(dots));
+    await tries.clear();
+    hiddenOpen = open && before == _exits;
     notifyListeners();
+    if (!hiddenOpen) await _shutVault();
+  }
+
+  Future<bool> unlock(List<int> dots) async {
+    final before = _exits;
+    final key = await _tryPattern(dots);
+    if (key == null) return false;
+    await _enter(key, before);
     return true;
   }
 
-  void lock() {
-    consumeStickerPicker();
-    if (!hiddenOpen) return;
-    hiddenOpen = false;
+  Future<void> _enter(Uint8List key, int before) async {
+    await _move(() => _openVault(key));
+    Vault.wipe(key);
+    if (before != _exits) return _shutVault();
+    hiddenOpen = true;
     notifyListeners();
+    if (online) {
+      // What was written and not sent before it was locked.
+      for (final c in _chats.where(_inVault).toList()) {
+        _sendWaiting(c.id);
+      }
+    }
+  }
+
+  Future<void> _openVault(Uint8List key) async {
+    final vault = _vault;
+    if (log == null || vault == null || _secret != null) return;
+    await vault.settled;
+    final secret = await vault.open(key);
+    final waiting = await vault.waiting();
+    // Still in the ordinary file, because putting it away was cut short.
+    final strays = _chats.any((c) => c.hidden && !c.unhide && !c.sealed);
+    _placed = Set<String>.from(secret.saved?['placed'] ?? const []);
+    final mine = <Chat>{}; // from the vault, not from the ordinary file
+    void place(Chat c) {
+      final i = _chats.indexWhere((o) => o.id == c.id);
+      if (i < 0) {
+        _chats.add(c);
+      } else if (_chats[i].sealed || mine.remove(_chats[i])) {
+        _chats[i] = c..takeOver(_chats[i]);
+      } else {
+        return;
+      }
+      mine.add(c);
+    }
+
+    for (final j in secret.saved?['chats'] ?? const []) {
+      place(Chat.fromJson(j)..hidden = true);
+    }
+    _blockedNames.addAll(
+      Map<String, String>.from(secret.saved?['blockedNames'] ?? const {}),
+    );
+    _secret = secret;
+    _emptying = true;
+    for (final what in waiting) {
+      try {
+        if (what['c'] case final Map<String, dynamic> chat) {
+          // It was an ordinary chat until then, so an older one from before
+          // that is out of date.
+          if (_placed.add(what['i'])) {
+            place(Chat.fromJson(chat)..hidden = true);
+          }
+          continue;
+        }
+        final c = _chats.where((c) => c.id == what['p']).firstOrNull;
+        if (c == null) continue;
+        // Its own record is gone. What still arrives makes it whole again.
+        c.sealed = false;
+        if (what['m'] case final Map<String, dynamic> m) {
+          await _take(
+            Envelope(c.id, what['n'], Message.fromJson(m), what['f']),
+          );
+        } else if (what['s'] case final String id) {
+          c.message(id)?.sent = true;
+        } else {
+          final kind = NoteKind.values.byName(what['k']);
+          await _heed(Note(kind, what['i'], what['b'], c.id));
+        }
+      } catch (_) {
+        // Not something this version knows.
+      }
+    }
+    _emptying = false;
+    for (final c in _chats) {
+      c.sealed = false;
+    }
+    if (strays) log!.tidyNext();
+    try {
+      await _commit(notify: false);
+      await vault.emptySlot();
+      _placed.clear();
+    } catch (_) {
+      // No room on the phone. The slot is kept and read again next time.
+    }
+    await _settleVoices();
+  }
+
+  /// Saves the hidden chats, forgets them and the key.
+  Future<void> _shutVault() => _secret == null
+      ? Future.value()
+      : _move(() async {
+          final secret = _secret;
+          if (secret == null || hiddenOpen || _over) return;
+          if (secret.untidy) secret.tidyNext();
+          try {
+            await _commit(notify: false);
+          } catch (_) {
+            return; // nothing may be lost: tried again next time
+          }
+          _secretFiles = _filesOfSecrets;
+          for (var i = 0; i < _chats.length; i++) {
+            if (_inVault(_chats[i])) _chats[i] = _stub(_chats[i]);
+          }
+          _secret = null;
+          _blockedNames.removeWhere((id, _) => _blockedHidden.contains(id));
+          _vault!.shut();
+          await secret.close();
+        });
+
+  Chat _stub(Chat c) {
+    final stub = Chat.outside(c.outside())
+      ..messages.addAll(c.messages.where((m) => m.mine && !m.sent));
+    if (stub.gotNote != null) scheduleMicrotask(() => _sendDelivered(stub));
+    return stub;
+  }
+
+  Set<String> get _filesOfSecrets => {
+    for (final c in _chats.where(_inVault)) ...[
+      ?PhotoRef.parse(c.face)?.file,
+      for (final m in c.messages) ?m.file?.$1,
+    ],
+  };
+
+  /// Hidden while the vault is shut: the whole chat goes through the slot.
+  Future<void> _putAway(Chat c) => _move(() async {
+    try {
+      await _vault!.put({'c': c.toJson(), 'i': newId()});
+    } catch (_) {
+      return; // it stays where it is until the vault opens
+    }
+    for (final m in c.messages.where((m) => m.kind == MsgKind.voice)) {
+      final (id, parts) = m.file!;
+      await files?.settle(id, parts, secret: true);
+    }
+    _secretFiles.addAll([
+      ?PhotoRef.parse(c.face)?.file,
+      for (final m in c.messages) ?m.file?.$1,
+    ]);
+    final i = _chats.indexOf(c);
+    if (i >= 0) _chats[i] = _stub(c);
+    log!.tidyNext();
+    await _commit(notify: false);
+  });
+
+  /// Voice messages are locked where their chat is.
+  Future<void> _settleVoices() async {
+    for (final c in [..._chats.where((c) => !c.sealed)]) {
+      for (final m in [...c.messages.where((m) => m.kind == MsgKind.voice)]) {
+        final (id, parts) = m.file!;
+        await files?.settle(id, parts, secret: _inVault(c));
+      }
+    }
+  }
+
+  /// Opens hidden mode with a finger. Null when it did, otherwise what to say.
+  Future<String?> unlockByFinger() async {
+    final (problem, key) = await _fingerKey();
+    if (key != null) await _enter(key, _exits);
+    return problem;
+  }
+
+  /// Null when it is a known finger, otherwise what to say, which is nothing
+  /// when the user changed their mind.
+  Future<String?> checkFinger() async {
+    final (problem, key) = await _fingerKey();
+    if (key != null) Vault.wipe(key);
+    return problem;
+  }
+
+  bool get fingerReady => profile.fingerprint && _vault?.finger != null;
+
+  Future<(String?, Uint8List?)> _fingerKey() async {
+    final locked = _vault?.finger;
+    if (!fingerReady || locked == null) return ('', null);
+    switch (await Phone.askFingerprint(open: locked)) {
+      case ('ok', final Uint8List key) when fingerReady:
+        await tries.clear();
+        return (null, key);
+      case ('locked', _):
+        return ('Too many tries, draw your pattern', null);
+      case ('changed', _):
+        // Somebody added a finger to this phone. Only the pattern counts now.
+        await forgetFinger();
+        return ('Fingerprints changed, draw your pattern', null);
+      default:
+        return ('', null);
+    }
+  }
+
+  /// Gives a finger the [key], which is wiped. Answers like [Phone.askFingerprint].
+  Future<String> learnFinger(Uint8List key) async {
+    final (answer, locked) = await Phone.askFingerprint(seal: key);
+    Vault.wipe(key);
+    if (answer != 'ok' || locked == null) return answer;
+    await _vault!.setFinger(locked);
+    fingerAsleep = false;
+    saveProfile((p) => p.fingerprint = true);
+    return 'ok';
+  }
+
+  Future<void> forgetFinger() async {
+    await _vault?.setFinger(null);
+    saveProfile((p) => p.fingerprint = false);
+  }
+
+  Future<void> lock() {
+    consumeStickerPicker();
+    _exits++;
+    if (hiddenOpen) {
+      hiddenOpen = packsOpen = false;
+      notifyListeners();
+    }
+    return _shutVault();
   }
 
   /// Forgetting the pattern costs you the hidden messages. The friends stay,
-  /// still hidden, for the next pattern.
-  void resetHidden() {
-    _chats.where((c) => c.hidden).toList().forEach(_drop);
-    _prefs.remove('pattern');
-    profile.fingerprint = false;
+  /// still hidden, for the next pattern. Your own hidden packs go as well, or
+  /// anybody could reset their way in.
+  Future<void> resetHidden() => _move(() async {
+    for (final p
+        in myStickers.where((p) => hiddenPacks.contains(p.key)).toList()) {
+      myStickers.remove(p);
+      trayHistory.forget(p.stickers);
+      _forgetTab(p.key);
+      for (final s in p.stickers) {
+        _forgetFile(Message(MsgKind.added, s, mine: true));
+      }
+    }
+    hiddenPacks.clear();
+    packsOpen = false;
+    final files = _secret == null ? _secretFiles : _filesOfSecrets;
+    for (final c in _chats.where((c) => c.hidden).toList()) {
+      c.sealed = false;
+      _drop(c);
+    }
+    final (vault, secret) = (_vault, _secret);
+    _vault = _secret = null;
+    _secretFiles = {};
+    _blockedNames.removeWhere((id, _) => _blockedHidden.contains(id));
+    profile.fingerprint = fingerAsleep = false;
     hiddenOpen = false;
-    _commit();
-  }
+    await _prefs.remove('pattern');
+    await tries.clear();
+    await secret?.close();
+    await vault?.destroy();
+    for (final file in files) {
+      if (!_filesInUse.contains(file)) await this.files?.remove(file);
+    }
+    log?.tidyNext();
+    await _commit();
+  });
 
   Map<String, Object?> get _rest => {
     'profile': profile.toJson(),
     'blocked': _blocked.toList(),
+    'blockedNames': {
+      for (final MapEntry(:key, :value) in _blockedNames.entries)
+        if (_vault == null || log == null || !_blockedHidden.contains(key))
+          key: value,
+    },
+    if (log != null && _vault != null) ...{
+      'secret': [
+        for (final c in _chats)
+          if (_inVault(c)) c.outside(),
+      ],
+      'secretFiles': [...(_secret == null ? _secretFiles : _filesOfSecrets)],
+    },
+    'blockedHidden': _blockedHidden.toList(),
     'trayHistory': trayHistory.toJson(),
     'packOrder': packOrder,
     'favoritePacks': favorites.toList(),
+    'unpinned': unpinned.toList(),
+    'hiddenPacks': hiddenPacks.toList(),
     'classicEdits': classicEdits,
     'mine': [for (final p in myStickers) p.toJson()],
   };
 
   Future<void> _commit({bool notify = true}) async {
-    if (_over) return;
-    final saving = log?.save(_rest, _chats) ?? _saveAll();
+    if (_over || _emptying) return;
+    final saving = log == null ? _saveAll() : _saveLogs(log!);
     if (notify) notifyListeners();
     await saving;
+  }
+
+  /// A chat is written where it goes before it leaves where it was.
+  Future<void> _saveLogs(ChatLog log) async {
+    final secret = _secret;
+    if (secret == null) {
+      return log.save(_rest, [
+        for (final c in _chats)
+          if (!c.sealed) c,
+      ]);
+    }
+    bool shown(Chat c) => !_inVault(c);
+    Map<String, Object?> names() => {
+      'placed': [..._placed],
+      'blockedNames': {for (final id in _blockedHidden) id: ?_blockedNames[id]},
+    };
+    final leaving = _chats.any((c) => shown(c) && secret.has(c.id));
+    await secret.save(names(), [
+      for (final c in _chats)
+        if (!shown(c) || secret.has(c.id)) c,
+    ]);
+    await log.save(_rest, [
+      for (final c in _chats)
+        if (shown(c) && !c.sealed) c,
+    ]);
+    if (leaving && _secret == secret) {
+      secret.tidyNext();
+      await secret.save(names(), _chats.where(_inVault).toList());
+    }
   }
 
   /// Moves everything saved by versions up to 1.3.7 into the log. The old copy
@@ -1802,13 +2381,13 @@ class Store extends ChangeNotifier {
       Chat(
         'demo-meera',
         'Shalini',
-        'tamil_0',
+        'mochi_0',
         unread: 2,
         pinned: true,
         messages: [
           t('Reached home?', 34),
           t('Just now. The rain was mad', 31, mine: true),
-          s('ishq_1', 30, mine: true),
+          s('tiny_0', 30, mine: true),
           t('Filter coffee tomorrow?', 6),
           s('pals_0', 5),
         ],

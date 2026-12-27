@@ -1,21 +1,71 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../core/haptics.dart';
 import '../core/store.dart';
+import '../core/theme.dart';
+import '../core/vault.dart';
+import '../widgets/common.dart' show toast;
 
 /// Shown behind the chat card, which slides away when the mascot is tapped.
 class PatternLock extends StatefulWidget {
   /// Room it needs above the lowered card.
-  static double height(Store store) =>
-      store.profile.fingerprint && store.hasPattern ? 418 : 350;
+  static double height(Store store) => store.fingerReady ? 418 : 350;
   final VoidCallback onClose;
 
   /// Only asks who you are and opens nothing.
   final bool check;
-  const PatternLock({super.key, required this.onClose, this.check = false});
+
+  /// Gets the key after a [check], and has to wipe it.
+  final void Function(Uint8List key)? onKey;
+
+  /// Offers the fingerprint too, when it is switched on.
+  final bool finger;
+  const PatternLock({
+    super.key,
+    required this.onClose,
+    this.check = false,
+    this.onKey,
+    this.finger = true,
+  });
   @override
   State<PatternLock> createState() => _PatternLockState();
 }
+
+/// Asks for the pattern or a finger, and opens nothing by itself. Without a
+/// pattern yet, it lets you set one.
+Future<bool> askWho(
+  BuildContext context, {
+  bool finger = true,
+  void Function(Uint8List key)? onKey,
+}) async =>
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.skin.strong,
+      enableDrag: false, // drawing downwards must not close it
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: PatternLock(
+                  check: true,
+                  finger: finger,
+                  onKey: onKey,
+                  onClose: () => Navigator.pop(sheet, true),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ) ??
+    false;
 
 class _PatternLockState extends State<PatternLock> {
   static const _side = 276.0, _cell = _side / 3;
@@ -23,7 +73,31 @@ class _PatternLockState extends State<PatternLock> {
   List<int>? _first;
   Offset? _finger;
   String? _error;
-  var _drawing = false;
+  var _drawing = false, _busy = false;
+
+  /// Seconds to wait after too many wrong patterns.
+  var _wait = 0;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _lookAtClock();
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _lookAtClock() async {
+    final left = await StoreScope.read(context).tries.left();
+    if (!mounted) return;
+    setState(() => _wait = left);
+    _clock?.cancel();
+    if (left > 0) _clock = Timer(const Duration(seconds: 1), _lookAtClock);
+  }
 
   Offset _centre(int i) => Offset((i % 3 + .5) * _cell, (i ~/ 3 + .5) * _cell);
 
@@ -45,7 +119,7 @@ class _PatternLockState extends State<PatternLock> {
     setState(() => _finger = p);
   }
 
-  void _done() {
+  Future<void> _done() async {
     if (!_drawing) return;
     final store = StoreScope.read(context);
     final drawn = List.of(_dots);
@@ -53,20 +127,25 @@ class _PatternLockState extends State<PatternLock> {
     if (drawn.length < 4) {
       error = 'Connect at least 4 dots';
     } else if (store.hasPattern) {
-      if (widget.check ? store.isPattern(drawn) : store.unlock(drawn)) {
-        return widget.onClose();
-      }
+      if (await _slowly(() => _right(store, drawn))) return;
       error = 'Wrong pattern, try again';
     } else if (_first == null) {
       _first = drawn;
     } else if (_first!.join() == drawn.join()) {
-      store.setPattern(drawn);
-      return widget.onClose();
+      final saved = await _slowly(() async {
+        await store.setPattern(drawn, open: !widget.check);
+        return true;
+      });
+      if (saved) return;
+      _first = null;
+      error = 'Could not save it, try again';
     } else {
       _first = null;
       error = 'Patterns did not match, start again';
     }
+    if (!mounted) return;
     if (error != null) Haptics.play(Haptic.nudge);
+    _lookAtClock();
     setState(() {
       _error = error;
       _dots.clear();
@@ -75,8 +154,44 @@ class _PatternLockState extends State<PatternLock> {
     });
   }
 
+  Future<bool> _right(Store store, List<int> drawn) async {
+    if (!widget.check) return store.unlock(drawn);
+    final key = await store.checkPattern(drawn);
+    if (key == null) return false;
+    widget.onKey == null ? Vault.wipe(key) : widget.onKey!(key);
+    return true;
+  }
+
+  /// Checking takes a moment, on purpose. Closes when it went well.
+  Future<bool> _slowly(Future<bool> Function() work) async {
+    setState(() {
+      _busy = true;
+      _drawing = false;
+      _finger = null;
+    });
+    var ok = false;
+    try {
+      ok = await work();
+    } catch (_) {
+      // Nothing was opened or changed.
+    }
+    if (!mounted) return ok;
+    setState(() => _busy = false);
+    if (ok) {
+      final store = StoreScope.read(context);
+      if (store.fingerAsleep && store.hasPattern) {
+        store.fingerAsleep = false;
+        toast(context, 'Switch Fingerprint on again in Profile');
+      }
+      widget.onClose();
+    }
+    return ok;
+  }
+
   Future<void> _byFinger() async {
-    final problem = await StoreScope.read(context).unlockByFinger();
+    final problem = widget.check
+        ? await StoreScope.read(context).checkFinger()
+        : await StoreScope.read(context).unlockByFinger();
     if (!mounted) return;
     if (problem == null) return widget.onClose();
     setState(() => _error = problem.isEmpty ? null : problem);
@@ -85,24 +200,31 @@ class _PatternLockState extends State<PatternLock> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final title =
-        _error ??
-        (_drawing
-            ? 'Release when done'
-            : store.hasPattern
-            ? 'Draw your pattern'
-            : _first == null
-            ? 'Set a pattern for hidden chats'
-            : 'Draw it once more to confirm');
+    final waiting = _wait > 0;
+    final title = waiting
+        ? 'Too many tries. Wait ${_wait ~/ 60}:'
+              '${'${_wait % 60}'.padLeft(2, '0')}'
+        : _busy
+        ? 'Checking…'
+        : _error ??
+              (_drawing
+                  ? 'Release when done'
+                  : store.hasPattern
+                  ? 'Draw your pattern'
+                  : _first == null
+                  ? 'Set a pattern for hidden chats and packs'
+                  : 'Draw it once more to confirm');
     // No box of its own: it sits on the coloured page behind the chat card.
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 14),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
           child: Text(
             title,
-            key: ValueKey(title),
+            key: ValueKey(waiting ? 'wait' : title),
+            textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 18,
@@ -113,12 +235,15 @@ class _PatternLockState extends State<PatternLock> {
         const SizedBox(height: 10),
         GestureDetector(
           onPanDown: (d) {
+            if (_busy || waiting) return;
             _dots.clear();
             _error = null;
             _drawing = true;
             _touch(d.localPosition);
           },
-          onPanUpdate: (d) => _touch(d.localPosition),
+          onPanUpdate: (d) {
+            if (_drawing) _touch(d.localPosition);
+          },
           onPanEnd: (_) => _done(),
           onPanCancel: _done,
           child: Semantics(
@@ -133,10 +258,10 @@ class _PatternLockState extends State<PatternLock> {
             ),
           ),
         ),
-        if (!widget.check && store.profile.fingerprint && store.hasPattern)
+        if (widget.finger && store.fingerReady)
           IconButton(
             tooltip: 'Use fingerprint',
-            onPressed: _byFinger,
+            onPressed: _busy ? null : _byFinger,
             style: IconButton.styleFrom(
               backgroundColor: const Color(0x33FFFFFF),
               fixedSize: const Size.square(60),

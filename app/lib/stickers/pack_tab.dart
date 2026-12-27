@@ -30,6 +30,7 @@ class PackTab {
       : AddedSticker(bodies.first, size: size);
 
   int get count => bodies.length;
+  String get size => count == 1 ? '1 sticker' : '$count stickers';
 
   /// As it is now, or null once nothing is left of it.
   static PackTab? find(Store store, String id) => [
@@ -49,14 +50,22 @@ class PackTab {
       ? store.arrangeStickers(added!, order)
       : store.arrangeClassics(classic!, order);
 
-  static List<PackTab> ordered(Store store, {Map<String, int>? scores}) {
+  /// [only] picks some of them, such as the pinned ones for the tray.
+  static List<PackTab> ordered(
+    Store store, {
+    Map<String, int>? scores,
+    bool Function(String id)? only,
+  }) {
     final tabs = [
       for (final pack in store.myStickers)
         if (!pack.loose && pack.stickers.isNotEmpty) PackTab.added(pack),
       for (final pack in store.availablePacks)
         if (store.stickersIn(pack).isNotEmpty) PackTab.classic(store, pack),
     ];
-    final byId = {for (final p in tabs) p.id: p};
+    final byId = {
+      for (final p in tabs)
+        if (only == null || only(p.id)) p.id: p,
+    };
     final ids = {
       ...store.packOrder.where(byId.containsKey),
       ...byId.keys,
@@ -74,13 +83,19 @@ class PackTab {
   static void move(Store store, List<PackTab> tabs, int from, int to) {
     if (from == to) return;
     final list = [...tabs];
-    final moved = list.removeAt(from);
+    place(store, list, list.removeAt(from), to);
+  }
+
+  /// Puts [moved] into [list], which does not have it yet. Favorites stay
+  /// first, so between them it becomes one.
+  static void place(Store store, List<PackTab> list, PackTab moved, int to) {
     store.trayHistory.placed.add(moved.id);
     final stars = {...store.favorites};
     final boundary = list.where((p) => stars.contains(p.id)).length;
     if (to < boundary) stars.add(moved.id);
     if (to > boundary) stars.remove(moved.id);
-    list.insert(to, moved);
-    store.arrangePacks([for (final p in list) p.id], stars);
+    store.arrangePacks([
+      for (final p in [...list]..insert(to, moved)) p.id,
+    ], stars);
   }
 }

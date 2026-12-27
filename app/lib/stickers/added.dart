@@ -1,5 +1,6 @@
 import 'sticker_data.dart';
 import 'sticker_view.dart';
+import 'sticker_voice.dart';
 
 import 'dart:math';
 import 'dart:typed_data';
@@ -79,7 +80,14 @@ const _keep = 500 * 1000;
 
 /// Small enough to send, or null when it is not a picture. Moving stickers
 /// that are already small stay exactly as they are.
-Future<Uint8List?> shrinkSticker(Uint8List bytes) async {
+/// A voice that came with it stays, if there is room.
+Future<Uint8List?> shrinkSticker(Uint8List file) async {
+  final (picture, voice) = splitVoice(file);
+  final small = await _shrink(picture);
+  return small == null || voice == null ? small : withVoice(small, voice);
+}
+
+Future<Uint8List?> _shrink(Uint8List bytes) async {
   try {
     String at(int from, int to) =>
         String.fromCharCodes(bytes.sublist(from, min(to, bytes.length)));
@@ -140,22 +148,38 @@ Future<void> pickStickers(BuildContext context) =>
 class TraySticker extends StatelessWidget {
   final String body;
   final double size;
-  const TraySticker(this.body, {super.key, required this.size});
+
+  /// Its voice can be heard here.
+  final bool play;
+  const TraySticker(
+    this.body, {
+    super.key,
+    required this.size,
+    this.play = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    if (isSticker(body)) return StickerView(body, size: size);
+    if (isSticker(body)) return StickerView(body, size: size, play: play);
     if (namedOf(body) case (final id, final name)) {
-      return StickerView(id, name: name, size: size);
+      return StickerView(id, name: name, size: size, play: play);
     }
-    return AddedSticker(body, size: size);
+    return AddedSticker(body, size: size, play: play);
   }
 }
 
 class AddedSticker extends StatefulWidget {
   final String body;
   final double size;
-  const AddedSticker(this.body, {super.key, required this.size});
+
+  /// Its voice can be heard here.
+  final bool play;
+  const AddedSticker(
+    this.body, {
+    super.key,
+    required this.size,
+    this.play = false,
+  });
   @override
   State<AddedSticker> createState() => _AddedStickerState();
 }
@@ -197,13 +221,19 @@ class _AddedStickerState extends State<AddedSticker> {
       dimension: widget.size,
       child: _bytes == null
           ? null
-          : Image.memory(
+          : voiced(
+              widget.body,
               _bytes!,
-              fit: BoxFit.contain,
-              gaplessPlayback: true,
-              cacheWidth: 512,
-              excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              size: widget.size,
+              play: widget.play,
+              Image.memory(
+                _bytes!,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                cacheWidth: 512,
+                excludeFromSemantics: true,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
             ),
     ),
   );
