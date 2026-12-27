@@ -37,19 +37,39 @@ class Message {
   final String? reply;
 
   /// Emojis put on it, by you and by them.
-  String? myReaction, theirReaction;
+  String? get myReaction => _myReaction;
+  String? get theirReaction => _theirReaction;
+  String? _myReaction, _theirReaction;
+  set myReaction(String? v) => _change(_myReaction != v, _myReaction = v);
+  set theirReaction(String? v) =>
+      _change(_theirReaction != v, _theirReaction = v);
 
   /// The note that tells them yours, until the server has it.
-  String? reactNote;
+  String? get reactNote => _reactNote;
+  String? _reactNote;
+  set reactNote(String? v) => _change(_reactNote != v, _reactNote = v);
 
   /// The server has it. Always true for messages from others.
-  bool sent;
+  bool get sent => _sent;
+  bool _sent;
+  set sent(bool v) => _change(_sent != v, _sent = v);
 
   /// It is on your friend's phone.
-  bool delivered;
+  bool get delivered => _delivered;
+  bool _delivered;
+  set delivered(bool v) => _change(_delivered != v, _delivered = v);
 
   /// Your friend has seen it.
-  bool read;
+  bool get read => _read;
+  bool _read;
+  set read(bool v) => _change(_read != v, _read = v);
+
+  /// Nothing changed since the chat log took it.
+  bool saved = false;
+  void _change(bool differs, Object? _) {
+    if (differs) saved = false;
+  }
+
   Message(
     this.kind,
     this.body, {
@@ -57,12 +77,12 @@ class Message {
     DateTime? at,
     String? id,
     this.reply,
-    this.myReaction,
-    this.theirReaction,
-    this.reactNote,
-    this.sent = false,
-    this.delivered = false,
-    this.read = false,
+    this._myReaction,
+    this._theirReaction,
+    this._reactNote,
+    this._sent = false,
+    this._delivered = false,
+    this._read = false,
   }) : at = at ?? DateTime.now(),
        id = id ?? newId();
 
@@ -143,7 +163,17 @@ class Chat {
   String face; // their profile picture
   final List<Message> messages;
   bool hidden, pinned;
+
+  /// You scanned their code, and when.
   bool verified;
+  DateTime? verifiedAt;
+
+  /// They say they scanned yours. Only ever shown, never trusted.
+  bool verifiedMe;
+
+  /// Whether they were told that you verified them, and the note on its way.
+  bool toldVerified;
+  String? verifyNote;
 
   /// Someone new wrote first. They wait here until you accept.
   bool request;
@@ -203,6 +233,10 @@ class Chat {
     List<Message>? messages,
     this.hidden = false,
     this.verified = false,
+    this.verifiedAt,
+    this.verifiedMe = false,
+    this.toldVerified = false,
+    this.verifyNote,
     this.pinned = false,
     this.request = false,
     List<String>? seen,
@@ -231,7 +265,8 @@ class Chat {
        pendingDeletes = pendingDeletes ?? {},
        seen = seen ?? [];
 
-  Message? message(String id) => messages.where((m) => m.id == id).firstOrNull;
+  Message? message(String id) =>
+      messages.reversed.where((m) => m.id == id).firstOrNull;
 
   String get title => nick ?? name;
 
@@ -244,21 +279,32 @@ class Chat {
   Message? get last => messages.isEmpty ? null : messages.last;
 
   /// Your newest message they have seen.
-  Message? get lastRead => messages.where((m) => m.mine && m.read).lastOrNull;
+  Message? get lastRead =>
+      messages.reversed.where((m) => m.mine && m.read).firstOrNull;
 
   /// Your newest message on their phone.
   Message? get lastDelivered =>
-      messages.where((m) => m.mine && m.delivered).lastOrNull;
+      messages.reversed.where((m) => m.mine && m.delivered).firstOrNull;
 
   Map<String, dynamic> toJson() => {
+    ...about(),
+    'seen': seen,
+    'ms': messages.map((m) => m.toJson()).toList(),
+  };
+
+  /// All but the messages.
+  Map<String, dynamic> about() => {
     'id': id,
     'n': name,
     'f': face,
     'h': hidden,
     'verified': verified,
+    'va': ?verifiedAt?.millisecondsSinceEpoch,
+    if (verifiedMe) 'vm': true,
+    if (toldVerified) 'vt': true,
+    'vn': ?verifyNote,
     'pin': pinned,
     'rq': request,
-    'seen': seen,
     if (pendingDeletes.isNotEmpty) 'pendingDeletes': pendingDeletes.toList(),
     'u': unread,
     'th': theme,
@@ -280,7 +326,6 @@ class Chat {
     'la': ?lastAt?.millisecondsSinceEpoch,
     if (mergeNudges) 'mn': true,
     'ls': ?lastSeen?.millisecondsSinceEpoch,
-    'ms': messages.map((m) => m.toJson()).toList(),
   };
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
     j['id'],
@@ -288,6 +333,12 @@ class Chat {
     _sampleFaces[j['id']] ?? j['f'],
     hidden: j['h'],
     verified: j['verified'] == true,
+    verifiedAt: j['va'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(j['va']),
+    verifiedMe: j['vm'] == true,
+    toldVerified: j['vt'] == true,
+    verifyNote: j['vn'],
     pinned: j['pin'] ?? false,
     request: j['rq'] ?? false,
     pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),

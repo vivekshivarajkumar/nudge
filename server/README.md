@@ -9,6 +9,7 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-t
 ## How it works
 - **Sign-in:** an ID is a public key. The server sends a random challenge and the phone signs it. There are no passwords or phone numbers to steal.
 - **Messages:** sealed on the phone. The server cannot read them. It stores each one until the receiving phone confirms it has saved it, then deletes it.
+- **Unsigned mail:** `POST /send` takes a message without a sign-in, from anybody with the receiver's door key. Headers: `x-nudge-to`, `x-nudge-door`, `x-nudge-mid`, and `x-nudge-live: 1` for things that are not stored. Answers: 204 stored, 400 malformed, 403 wrong key or a web page asking, 408 too slow, 413 too big, 429 too fast, 500 server trouble, 507 full. A phone registers the hashes of two keys, one for friends and one for invite links. Mail with them may fill three fifths and one fifth of its mailbox.
 - **Limits:** message size, speed, connections per address, queue size, and one sender's share of a queue. All in `src/config.js`, set by environment variables.
 
 | File | Job |
@@ -16,6 +17,7 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-t
 | `src/server.js` | HTTP, WebSocket upgrade, pings |
 | `src/stream.js` | one phone's XMPP connection |
 | `src/identity.js` | IDs and signature checks |
+| `src/unsigned.js` | mail without a sender |
 | `src/router.js` | who is online |
 | `src/queue.js` | waiting messages (SQL) |
 | `src/node-db.js` | SQLite on Node |
@@ -46,7 +48,9 @@ It has its own sign-in mechanism and no rosters, presence, groups or federation,
 
 ## Limits
 - The Node version runs as one process. Growing past one machine means replacing `Router` and `Queue` with shared versions.
-- The server can still see who messages whom, when, and roughly how much.
+- The server sees who receives mail, when, roughly how much, and from which network address. It is told the sender only for signed-in mail, which is the fallback when a phone has no working door key.
+- Behind your own proxy, pass on `/send` as well as `/ws`. Do not log request headers: `x-nudge-door` is a key.
+- Update the server before the app, or phones keep using signed-in mail. Older apps still work.
 - Upgraded phones use Olm for forward secrecy. The relay treats encrypted frames as opaque. Coordinate both app upgrades and drain old-format traffic first.
 - The relay hashes mailbox identifiers, scopes sender tags to a mailbox and hashes retry IDs. Someone who knows the public IDs can still match them. The Cloudflare runtime uses the receiving phone's ID for routing. The queue does not store IP addresses.
 - Existing queue rows migrate when the queue opens. Account for older database copies and backups separately. Rolling back the server without migrating the tags back will strand queued rows.

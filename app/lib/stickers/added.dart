@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../core/files.dart';
+import '../core/picture.dart';
 import '../core/store.dart';
 
 /// A sticker somebody added themself: `file|parts`.
@@ -30,8 +31,13 @@ class AddedRef {
 
 /// Stickers that were added together.
 class AddedPack {
-  final String name;
+  String name;
   final List<String> stickers;
+
+  /// Fingerprints of pictures taken out of a downloaded pack, and whether it
+  /// has your own name. Both outlive updates of the pack.
+  final Set<String> removed;
+  bool renamed;
   final String? catalogId, hash, localId;
   bool get loose => catalogId == null && localId == null && name == 'Yours';
   String get key => catalogId == null ? 'local:$localId' : 'server:$catalogId';
@@ -41,7 +47,9 @@ class AddedPack {
     this.catalogId,
     this.hash,
     this.localId,
-  });
+    this.renamed = false,
+    Set<String>? removed,
+  }) : removed = removed ?? {};
 
   Map<String, dynamic> toJson() => {
     'n': name,
@@ -49,6 +57,8 @@ class AddedPack {
     'catalog': ?catalogId,
     'local': ?localId,
     'hash': ?hash,
+    if (renamed) 'renamed': true,
+    if (removed.isNotEmpty) 'removed': removed.toList(),
   };
   factory AddedPack.fromJson(Map<String, dynamic> j) => AddedPack(
     j['n'],
@@ -60,6 +70,8 @@ class AddedPack {
             ? (j['s'] as List).firstOrNull
             : null),
     hash: j['hash'],
+    renamed: j['renamed'] == true,
+    removed: Set<String>.from(j['removed'] ?? []),
   );
 }
 
@@ -73,6 +85,8 @@ Future<Uint8List?> shrinkSticker(Uint8List bytes) async {
         String.fromCharCodes(bytes.sublist(from, min(to, bytes.length)));
     final moves =
         at(0, 4) == 'GIF8' || at(0, 4) == 'RIFF' && at(8, 12) == 'WEBP';
+    // Photos may be large, since they are made smaller here.
+    if (!await isSafePicture(bytes, most: moves ? 2048 : 9000)) return null;
     for (final side in [512, 320, 200]) {
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       final codec = await ui.instantiateImageCodecWithSize(
@@ -169,7 +183,7 @@ class _AddedStickerState extends State<AddedSticker> {
     if (_bytes != null || ref == null) return;
     final files = StoreScope.read(context).files;
     final read = await files?.read(ref.file, ref.parts);
-    if (read == null) return;
+    if (read == null || !await isSafePicture(read)) return;
     _cache[body] = read;
     if (_cache.length > 40) _cache.remove(_cache.keys.first);
     if (mounted && widget.body == body) setState(() => _bytes = read);

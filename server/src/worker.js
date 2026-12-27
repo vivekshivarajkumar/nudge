@@ -3,11 +3,14 @@ import { DurableObject } from 'cloudflare:workers';
 import { readConfig } from './config.js';
 import { keyFromId } from './identity.js';
 import { invitePart } from './invite-page.js';
+import { network } from './limits.js';
 import { Queue } from './queue.js';
 import { Stream } from './stream.js';
+import { FULL, maxLetter, readLetter, STORED, WRONG_DOOR } from './unsigned.js';
 
 const DAY = 86_400_000;
-const MAX_STRANGERS = 8;
+// Many, so that knocking cannot push the owner out while they sign in.
+const MAX_STRANGERS = 40;
 
 /**
  * One object per phone, named by its ID. It holds that phone's connection and
@@ -118,9 +121,21 @@ export class Phone extends DurableObject {
     }
   }
 
+  /** Mail that does not say who wrote it. Returns an HTTP status. */
+  async slip({ to, door, mid, live }, body) {
+    const by = this.queue.opens(to, door);
+    if (!by) return WRONG_DOOR;
+    if (live) this.passOn(null, to, mid, body);
+    else if (!(await this.#arrived(to, this.queue.add(to, by, mid, body)))) return FULL;
+    return STORED;
+  }
+
   /** Called by the sender's object. Stores first, then delivers. */
-  async deliver(from, to, mid, body) {
-    const row = this.queue.add(to, from, mid, body);
+  deliver(from, to, mid, body) {
+    return this.#arrived(to, this.queue.add(to, from, mid, body));
+  }
+
+  async #arrived(to, row) {
     if (!row) return false;
     if (row.repeat) return true;
     for (const ws of this.ctx.getWebSockets()) {
@@ -158,6 +173,21 @@ async function update(path, env) {
   });
 }
 
+/** POST /send goes straight to the receiver's object, never the sender's. */
+async function unsigned(request, env) {
+  if (request.headers.has('origin')) return 403;
+  const ip = network(request.headers.get('cf-connecting-ip') ?? 'unknown');
+  // Missing in the settings of a server set up before this existed.
+  const free = env.MAIL ? (await env.MAIL.limit({ key: ip })).success : true;
+  if (!free) return 429;
+  const letter = readLetter((name) => request.headers.get(name));
+  const size = Number(request.headers.get('content-length'));
+  if (!letter || !(size > 0)) return 400;
+  if (size > maxLetter(readConfig(env))) return 413;
+  const body = Buffer.from(await request.arrayBuffer()).toString('base64');
+  return env.PHONES.getByName(letter.to).slip(letter, body);
+}
+
 const say = (status) => new Response(null, { status });
 
 export default {
@@ -172,6 +202,7 @@ export default {
       return new Response(body, { headers });
     }
     if (request.method === 'GET' && pathname.startsWith('/update/')) return update(pathname, env);
+    if (request.method === 'POST' && pathname === '/send') return say(await unsigned(request, env));
     if (pathname !== '/ws') return say(404);
     const offered = (request.headers.get('sec-websocket-protocol') ?? '').split(/\s*,\s*/);
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket' || !offered.includes('xmpp'))
@@ -181,7 +212,7 @@ export default {
     const id = request.headers.get('x-nudge-id');
     if (!keyFromId(id)) return say(400);
     const { success } = await env.CONNECTS.limit({
-      key: request.headers.get('cf-connecting-ip') ?? 'unknown',
+      key: network(request.headers.get('cf-connecting-ip') ?? 'unknown'),
     });
     return success ? env.PHONES.getByName(id).fetch(request) : say(429);
   },

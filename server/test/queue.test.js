@@ -8,7 +8,7 @@ test('mailbox migration preserves retries and acknowledgement without raw IDs', 
   const db = openDb(':memory:');
   try {
     const config = readConfig({});
-    new Queue(db.sql, config);
+    new Queue(db.sql, config).make();
     const a = 'a'.repeat(72), b = 'b'.repeat(72), c = 'c'.repeat(72);
     const mid = 'sample-message-12';
     db.sql('INSERT INTO queue(owner,sender,mid,body,at) VALUES(?,?,?,?,?)',

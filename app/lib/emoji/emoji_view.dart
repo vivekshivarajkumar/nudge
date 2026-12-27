@@ -2,17 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../text/mood.dart' show hasPicture;
 import 'emoji_art.dart';
+import 'kylo_reaction.dart';
 
 /// One emoji: ours when there is one, otherwise the phone's.
 class EmojiView extends StatefulWidget {
   final String emoji;
   final double size;
   final bool play, _ours;
+
+  /// The five quick reactions, acted out by the mascot.
+  final bool kylo;
   const EmojiView(
     this.emoji, {
     super.key,
     required this.size,
     this.play = false,
+    this.kylo = false,
   }) : _ours = false;
 
   /// Our own picture for a usual [emoji].
@@ -21,7 +26,8 @@ class EmojiView extends StatefulWidget {
     super.key,
     required this.size,
     this.play = false,
-  }) : _ours = true;
+  }) : _ours = true,
+       kylo = false;
   @override
   State<EmojiView> createState() => _EmojiViewState();
 }
@@ -77,7 +83,7 @@ class _EmojiViewState extends State<EmojiView>
       child: RepaintBoundary(
         child: CustomPaint(
           size: Size.square(widget.size),
-          painter: _EmojiPainter(ours, _time),
+          painter: _EmojiPainter(ours, _time, widget.kylo),
         ),
       ),
     );
@@ -87,18 +93,23 @@ class _EmojiViewState extends State<EmojiView>
 class _EmojiPainter extends CustomPainter {
   final NudgeEmoji emoji;
   final Animation<double> time;
-  _EmojiPainter(this.emoji, this.time) : super(repaint: time);
+  final bool kylo;
+  _EmojiPainter(this.emoji, this.time, this.kylo) : super(repaint: time);
 
   @override
   void paint(Canvas canvas, Size size) {
     // Room around the heart for hats, tears and hearts that float off.
     canvas.scale(size.width / 116);
+    if (kylo && KyloReaction.of(emoji) != null) {
+      return KyloReaction.of(emoji)!.paint(canvas, time.value);
+    }
     canvas.translate(8, 14);
     paintEmoji(canvas, emoji, time.value);
   }
 
   @override
-  bool shouldRepaint(_EmojiPainter old) => old.emoji != emoji;
+  bool shouldRepaint(_EmojiPainter old) =>
+      old.emoji != emoji || old.kylo != kylo;
 }
 
 /// Text with our emojis in place of the phone's.

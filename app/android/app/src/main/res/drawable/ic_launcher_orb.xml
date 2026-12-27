@@ -1,17 +1,37 @@
+<!-- Kylo, as drawn in lib/widgets/nudge_orb.dart. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="54" android:translateY="54" android:scaleX="0.52" android:scaleY="0.52">
-        <path android:pathData="M-50,0a50,50 0,1 0,100 0a50,50 0,1 0,-100 0">
+    <group android:translateX="54" android:translateY="54" android:scaleX="0.56" android:scaleY="0.56">
+        <path android:pathData="M0,-38C7,-38 11,-48 25,-47C41,-45 49,-21 48,4C47,32 27,48 0,48C-27,48 -47,32 -48,4C-49,-21 -41,-45 -25,-47C-11,-48 -7,-38 0,-38Z">
             <aapt:attr name="android:fillColor">
-                <gradient android:type="radial" android:centerX="-37.5" android:centerY="-30" android:gradientRadius="102"
-                    android:startColor="#BCFFF8" android:centerColor="#20F5FC" android:endColor="#03A8FF"/>
+                <gradient android:type="radial" android:centerX="-22.5" android:centerY="-30" android:gradientRadius="112">
+                    <item android:offset="0" android:color="#BCFFF8"/>
+                    <item android:offset="0.42" android:color="#20F5FC"/>
+                    <item android:offset="0.84" android:color="#03A8FF"/>
+                    <item android:offset="1" android:color="#0A7CD0"/>
+                </gradient>
             </aapt:attr>
         </path>
-        <path android:strokeColor="#0C0A1B" android:strokeWidth="3.5"
-            android:pathData="M-8,9a6,6 0,1 0,12 0a6,6 0,1 0,-12 0"/>
-        <path android:fillColor="#0C0A1B" android:pathData="M-25.2,-5a11.7,11.7 0,1 0,23.4 0a11.7,11.7 0,1 0,-23.4 0M-2.2,-5a11.7,11.7 0,1 0,23.4 0a11.7,11.7 0,1 0,-23.4 0"/>
-        <path android:fillColor="#FFFFFF" android:pathData="M-22.3,-5a8.8,8.8 0,1 0,17.6 0a8.8,8.8 0,1 0,-17.6 0M0.7,-5a8.8,8.8 0,1 0,17.6 0a8.8,8.8 0,1 0,-17.6 0"/>
-        <path android:fillColor="#0C0A1B" android:pathData="M-23,-7.8a7.1,7.1 0,1 0,14.2 0a7.1,7.1 0,1 0,-14.2 0M0,-7.8a7.1,7.1 0,1 0,14.2 0a7.1,7.1 0,1 0,-14.2 0"/>
+        <path android:pathData="M0,-38C7,-38 11,-48 25,-47C41,-45 49,-21 48,4C47,32 27,48 0,48C-27,48 -47,32 -48,4C-49,-21 -41,-45 -25,-47C-11,-48 -7,-38 0,-38Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="25" android:centerY="47.5" android:gradientRadius="62">
+                    <item android:offset="0" android:color="#9EBCFFF8"/>
+                    <item android:offset="1" android:color="#00BCFFF8"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#A6FFFFFF" android:pathData="M-41,-14C-40,-34 -29,-45 -17,-43C-9,-42 -12,-36 -19,-33C-29,-29 -34,-22 -36,-13C-37,-9 -41,-9 -41,-14Z"/>
+        <path android:fillColor="#8CFFFFFF" android:pathData="M20.0,-39.25a5.5,2.75 0,1 0,11.0 0a5.5,2.75 0,1 0,-11.0 0"/>
+        <group android:translateX="-2.5" android:translateY="4" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:fillColor="#D9FF86B0" android:pathData="M-31.75,10a5.25,3 0,1 0,10.5 0a5.25,3 0,1 0,-10.5 0M21.25,10a5.25,3 0,1 0,10.5 0a5.25,3 0,1 0,-10.5 0"/>
+            <path android:strokeColor="#1A1033" android:strokeWidth="3.4" android:strokeLineCap="round" android:pathData="M-6.5,9Q0,18 6.5,9"/>
+            <path android:fillColor="#1A1033" android:pathData="M-23.6,-6a7.6,9.6 0,1 0,15.2 0a7.6,9.6 0,1 0,-15.2 0"/>
+            <path android:fillColor="#BF03A8FF" android:pathData="M-21.6,-1.6C-19,-4.4 -13,-4.4 -10.4,-1.6C-12,3.4 -20,3.4 -21.6,-1.6Z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M-21.4,-10a3.5,3.5 0,1 0,7.0 0a3.5,3.5 0,1 0,-7.0 0M-15.4,-2.4a1.6,1.6 0,1 0,3.2 0a1.6,1.6 0,1 0,-3.2 0"/>
+            <path android:fillColor="#1A1033" android:pathData="M8.4,-6a7.6,9.6 0,1 0,15.2 0a7.6,9.6 0,1 0,-15.2 0"/>
+            <path android:fillColor="#BF03A8FF" android:pathData="M10.4,-1.6C13,-4.4 19,-4.4 21.6,-1.6C20,3.4 12,3.4 10.4,-1.6Z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M10.6,-10a3.5,3.5 0,1 0,7.0 0a3.5,3.5 0,1 0,-7.0 0M16.599999999999998,-2.4a1.6,1.6 0,1 0,3.2 0a1.6,1.6 0,1 0,-3.2 0"/>
+        </group>
     </group>
 </vector>

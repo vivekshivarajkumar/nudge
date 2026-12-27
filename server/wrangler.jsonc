@@ -9,7 +9,10 @@
   "durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Phone"] }],
   // Per address. Generous, because some mobile networks share addresses.
-  "ratelimits": [{ "name": "CONNECTS", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
+  "ratelimits": [
+    { "name": "CONNECTS", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } },
+    { "name": "MAIL", "namespace_id": "1002", "simple": { "limit": 1500, "period": 60 } }
+  ],
   // No request logs: who connects, and when, is nobody's business.
   "observability": { "enabled": false }
 }

@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import '../main.dart';
 
 import '../core/models.dart';
+import '../widgets/verified_tick.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../core/haptics.dart';
@@ -726,10 +727,8 @@ class _Friend extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    chat.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  FriendName(
+                    chat,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 17.5,
@@ -919,13 +918,14 @@ class _Composer extends StatelessWidget {
         builder: (_, _) {
           final store = StoreScope.of(context);
           final suggestions = suggestStickers(text.text);
-          final ideas = store.updates == null
+          final ideas = suggestions.isEmpty
               ? suggestions
               : suggestions
                     .where(
-                      (s) => store.availablePacks.any(
-                        (p) => p.stickers.contains(s),
-                      ),
+                      {
+                        for (final p in store.availablePacks)
+                          ...store.stickersIn(p),
+                      }.contains,
                     )
                     .toList();
           final moods = suggestEmojis(text.text);

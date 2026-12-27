@@ -9,7 +9,8 @@ import '../stickers/sticker_view.dart';
 import '../widgets/common.dart';
 import 'chat_screen.dart';
 
-Invite myInvite(Store store) => Invite(store.myId, store.server?.host);
+Invite myInvite(Store store) =>
+    Invite(store.myId, store.server?.host, store.transport?.door);
 
 Future<void> shareInvite(BuildContext context) async {
   final box = context.findRenderObject() as RenderBox?;

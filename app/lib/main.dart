@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/alerts.dart';
+import 'core/chat_log.dart';
 import 'core/chat_server.dart';
 import 'core/crypto.dart';
 import 'core/store.dart';
@@ -28,11 +29,16 @@ Future<void> main() async {
 Future<void> _begin() async {
   final prefs = await SharedPreferences.getInstance();
   final account = await Account.load();
-  final store = Store(prefs, account)
+  final folder = await Phone.filesDir;
+  final log = folder == null
+      ? null
+      : await ChatLog.open(Directory('$folder/chats'), account);
+  final store = Store(prefs, account, log: log)
     ..dial = ((server) => XmppTransport.to(server, account, prefs))
     ..restart = _begin;
-  if (await Phone.filesDir case final dir?) {
-    store.files = Files(Directory(dir), account);
+  await store.moveToLog();
+  if (folder != null) {
+    store.files = Files(Directory(folder), account);
     store.tidyFiles();
   }
   store.updates = Updates.fromBuild(account);

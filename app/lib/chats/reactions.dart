@@ -304,7 +304,7 @@ class _BouncyState extends State<_Bouncy> {
                       shape: BoxShape.circle,
                     )
                   : null,
-              child: EmojiView(widget.emoji, size: 48, play: true),
+              child: EmojiView(widget.emoji, size: 50, play: true, kylo: true),
             ),
           ),
         ),
@@ -344,7 +344,7 @@ class ReactionChip extends StatelessWidget {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: [for (final e in both) EmojiView(e, size: 25)],
+          children: [for (final e in both) EmojiView(e, size: 27, kylo: true)],
         ),
       ),
     );

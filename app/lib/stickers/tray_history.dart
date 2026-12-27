@@ -85,10 +85,13 @@ class TrayHistory {
     if (_uses.length > 80) _uses.removeLast();
   }
 
-  void forgetFiles(Iterable<String> bodies) {
-    final gone = bodies.where((b) => AddedRef.parse(b) != null).toSet();
+  /// A sticker with a name on it goes along with the plain one.
+  void forget(Iterable<String> bodies) {
+    final gone = bodies.toSet();
     items.removeWhere(
-      (item) => item.$1 == RecentKind.sticker && gone.contains(item.$2),
+      (item) =>
+          item.$1 == RecentKind.sticker &&
+          (gone.contains(item.$2) || gone.contains(namedOf(item.$2)?.$1)),
     );
   }
 

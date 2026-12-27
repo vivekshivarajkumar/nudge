@@ -205,6 +205,68 @@ class Account {
     }
   }
 
+  // Keys that a quantum computer cannot work out: X-Wing, from libsodium.
+  static const kemPublicBytes = 1216, kemAnswerBytes = 1120;
+
+  ({Uint8List public, Uint8List secret}) kemPair() {
+    final pair = _na.crypto.kem.keyPair();
+    final secret = pair.secretKey.extractBytes();
+    pair.secretKey.dispose();
+    return (public: pair.publicKey, secret: secret);
+  }
+
+  /// A fresh secret that only the owner of [public] can work out from the
+  /// answer.
+  ({Uint8List answer, Uint8List shared}) kemAnswer(Uint8List public) {
+    final made = _na.crypto.kem.enc(publicKey: public);
+    final shared = made.sharedSecret.extractBytes();
+    made.sharedSecret.dispose();
+    return (answer: made.ciphertext, shared: shared);
+  }
+
+  Uint8List kemOpen(Uint8List answer, Uint8List secret) {
+    final key = _na.secureCopy(secret);
+    try {
+      final shared = _na.crypto.kem.dec(
+        ciphertext: Uint8List.fromList(answer),
+        secretKey: key,
+      );
+      final bytes = shared.extractBytes();
+      shared.dispose();
+      return bytes;
+    } finally {
+      key.dispose();
+    }
+  }
+
+  Uint8List lock(Uint8List plain, Uint8List key) {
+    final box = _na.crypto.secretBox, k = _na.secureCopy(key);
+    final nonce = _na.randombytes.buf(box.nonceBytes);
+    try {
+      return Uint8List.fromList([
+        ...nonce,
+        ...box.easy(message: plain, nonce: nonce, key: k),
+      ]);
+    } finally {
+      k.dispose();
+    }
+  }
+
+  /// Throws when it does not fit.
+  Uint8List unlock(Uint8List locked, Uint8List key) {
+    final box = _na.crypto.secretBox, k = _na.secureCopy(key);
+    final n = box.nonceBytes;
+    try {
+      return box.openEasy(
+        cipherText: Uint8List.fromList(locked.sublist(n)),
+        nonce: Uint8List.fromList(locked.sublist(0, n)),
+        key: k,
+      );
+    } finally {
+      k.dispose();
+    }
+  }
+
   /// The same for files, kept as bytes.
   Uint8List sealBytes(Uint8List plain) {
     final box = _na.crypto.secretBox;
@@ -221,6 +283,30 @@ class Account {
       cipherText: sealed.sublist(n),
       nonce: sealed.sublist(0, n),
       key: legacy ? _local : _media,
+    );
+  }
+
+  /// For the chat log, see chat_log.dart.
+  Uint8List sealRecord(Uint8List plain, {bool hidden = false}) {
+    final box = _na.crypto.secretBox;
+    final nonce = _na.randombytes.buf(box.nonceBytes);
+    final sealed = box.easy(
+      message: plain,
+      nonce: nonce,
+      key: hidden ? _hidden : _local,
+    );
+    return (BytesBuilder(copy: false)
+          ..add(nonce)
+          ..add(sealed))
+        .takeBytes();
+  }
+
+  Uint8List openRecord(Uint8List sealed, {bool hidden = false}) {
+    final n = _na.crypto.secretBox.nonceBytes;
+    return _na.crypto.secretBox.openEasy(
+      cipherText: Uint8List.fromList(Uint8List.sublistView(sealed, n)),
+      nonce: Uint8List.fromList(Uint8List.sublistView(sealed, 0, n)),
+      key: hidden ? _hidden : _local,
     );
   }
 

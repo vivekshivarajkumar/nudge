@@ -14,7 +14,9 @@ import 'package:xml/xml.dart';
 
 import 'chat_server.dart';
 import 'crypto.dart';
+import 'doors.dart';
 import 'models.dart';
+import 'quantum.dart';
 import 'transport.dart';
 
 /// A small XMPP-over-WebSocket client (RFC 7395) for this app's own server.
@@ -47,7 +49,262 @@ class XmppTransport extends ChatTransport {
   final _unsure = <String, Timer>{};
   static var patience = const Duration(seconds: 10);
 
-  void _sure(String id) => _unsure.remove(id)?.cancel();
+  void _sure(String id) {
+    final peer = _signed.remove(id);
+    _unsure.remove(id)?.cancel();
+    if (peer != null) _signal(peer);
+  }
+
+  // Mail that does not say who wrote it --------------------------------------
+
+  late final doors = Doors(account, prefs);
+  late final _box = Letterbox(server);
+
+  /// Whether this server takes unsigned mail. It says so at sign-in.
+  var _unsigned = false;
+
+  /// On the signed-in connection and not answered yet: message id -> friend.
+  final _signed = <String, String>{};
+
+  /// Waiting for a friend's door, in order. One at a time for each friend.
+  final _lanes = <String, List<_Letter>>{};
+
+  /// Hellos sent since signing in, and the ones that carry this door's key.
+  final _said = <String>{};
+  final _telling = <String, (String, int)>{};
+
+  /// How long to wait for a new key after an old one was refused. It is often
+  /// on its way already.
+  static var grace = const Duration(seconds: 4);
+
+  @override
+  String get door => doors.invite;
+
+  @override
+  void learnDoor(String peer, String door) => doors.learn(peer, door);
+
+  @override
+  Future<void> changeDoor() async {
+    await doors.change();
+    if (!_closed && online.value) _registerDoor();
+  }
+
+  void _registerDoor() {
+    if (!_unsigned) return;
+    _write(
+      '<door xmlns="$_e2e" friends="${Doors.hash(doors.mine)}" '
+      'invites="${Doors.hash(doors.invite)}"/>',
+    );
+  }
+
+  /// Greetings that nobody waits for are spread out. All at once they would
+  /// show the server a list of friends.
+  static var spread = const Duration(seconds: 20);
+
+  @override
+  void tellDoor(Iterable<String> friends) {
+    final s = _socket;
+    if (s == null || !online.value) return;
+    for (final peer in friends) {
+      final news = doors.theirs(peer) != null && !doors.told(peer);
+      if (!news && (lock(peer) == SecondLock.on || !doors.shouldGreet(peer))) {
+        continue;
+      }
+      final wait = spread * Random.secure().nextDouble();
+      Timer(wait, () {
+        _serial(s, () async {
+          if (!isFriend(peer)) return;
+          await doors.setGreeted(peer);
+          await _greet(s, peer, OlmChannel(account, peer, prefs));
+        });
+      });
+    }
+  }
+
+  @override
+  SecondLock lock(String peer) {
+    final q = OlmChannel(account, peer, prefs).quantum;
+    return q.safe
+        ? SecondLock.on
+        : q.supported || q.on
+        ? SecondLock.waiting
+        : SecondLock.off;
+  }
+
+  /// Written into messages until the second lock is on.
+  static const _speaksLock = '{"lk":1,';
+
+  /// Sessions of people without a chat: the oldest go when there are many.
+  static const _mostStrangers = 200;
+  Future<void> _stranger(String slot) async {
+    final all = prefs.getStringList('strangers') ?? [];
+    if (all.contains(slot)) return;
+    all.add(slot);
+    while (all.length > _mostStrangers) {
+      final old = all.removeAt(0);
+      if (!_met.contains(old)) await prefs.remove(old);
+    }
+    await prefs.setStringList('strangers', all);
+  }
+
+  /// Strangers' sessions that now belong to a chat, and so are kept.
+  Future<void> _meet(String slot) async {
+    if (!_met.add(slot)) return;
+    final all = prefs.getStringList('strangers');
+    if (all != null && all.remove(slot)) {
+      await prefs.setStringList('strangers', all);
+    }
+  }
+
+  final _met = <String>{};
+
+  /// Gives a friend the key to this door, and anybody we talk to a public key
+  /// for the second lock.
+  Future<void> _greet(WebSocket s, String peer, OlmChannel channel) async {
+    if (isFriend(peer)) {
+      final ask = doors.shouldAsk(peer);
+      if (ask || !doors.told(peer)) {
+        final turn = doors.turn;
+        final hello = Hello(
+          asks: ask,
+          door: (turn: turn, door: Doors.bytes(doors.mine)),
+        );
+        if (ask) await doors.setAsked(peer);
+        if (s != _socket || _closed) return;
+        final id = _setupId(peer, hello.encode());
+        if (_said.add(id)) {
+          _telling[id] = (peer, turn);
+          _control(peer, hello.encode());
+        }
+      }
+    }
+    final offer = channel.quantum.offer();
+    if (offer == null) return;
+    if (offer.isNew) await channel.save();
+    if (s != _socket || _closed) return;
+    final hello = Hello(key: (epoch: offer.epoch, public: offer.public))
+        .encode();
+    if (_said.add(_setupId(peer, hello))) _control(peer, hello);
+  }
+
+  Future<void> _hello(WebSocket s, String peer, Hello hello) async {
+    if (hello.door case final d?) {
+      await doors.learn(
+        peer,
+        Doors.text(d.door),
+        turn: d.turn,
+        kept: isKnown(peer),
+      );
+    }
+    final channel = OlmChannel(account, peer, prefs);
+    if (!channel.quantum.supported && isKnown(peer)) {
+      channel.quantum.supported = true;
+      await channel.save();
+      if (s != _socket || _closed) return;
+    }
+    final waited = channel.quantum.waits;
+    if (hello.key case final k?) {
+      var answer = false;
+      try {
+        answer = channel.quantum.take(k.epoch, k.public);
+      } on Exception {
+        return; // not a key
+      }
+      if (answer) {
+        final frame = channel.ready ? channel.encrypt('') : null;
+        await channel.save();
+        if (s != _socket || _closed) return;
+        if (frame != null) _control(peer, frame);
+        if (waited) retryPeer(peer);
+        onSetupChanged();
+      }
+    }
+    if (hello.asksKey || hello.asks && isFriend(peer)) {
+      _said.clear();
+      if (hello.asks && isFriend(peer)) await doors.setTold(peer, -1);
+      if (s == _socket && !_closed) await _greet(s, peer, channel);
+    }
+  }
+
+  bool _canSlip(String peer) =>
+      _unsigned &&
+      doors.theirs(peer) != null &&
+      // What is under way on the other connection has to arrive first.
+      !_signed.containsValue(peer);
+
+  Future<void> _carry(WebSocket s, String peer, List<_Letter> lane) async {
+    bool over() => s != _socket || _closed;
+    var tries = 0;
+    while (lane.isNotEmpty) {
+      final door = doors.theirs(peer);
+      if (door == null || !_unsigned) break;
+      final letter = lane.first;
+      final code = await _box.post(
+        peer,
+        door,
+        letter.wire,
+        letter.sealed,
+        patience: patience * (1 + letter.sealed.length / 12000),
+      );
+      if (over()) return;
+      if (code == 204) {
+        tries = 0;
+        lane.removeAt(0);
+        _kept(letter.id);
+      } else if (code == 403) {
+        for (var left = 20; left > 0 && doors.theirs(peer) == door; left--) {
+          await Future.delayed(grace ~/ 20);
+          if (over()) return;
+        }
+        await doors.refused(peer, door);
+        if (over()) return;
+      } else if (code == 404 || code == 405) {
+        _unsigned = false; // a proxy in between does not know the address
+      } else if (code == 400 || code == 413) {
+        // Never signed instead: this one can only be tried again later.
+        lane.removeAt(0);
+      } else {
+        await Future.delayed(
+          Duration(milliseconds: min(30000, 1000 << min(tries++, 5))),
+        );
+        if (over()) return;
+      }
+    }
+    _lanes.remove(peer);
+    // No key that works. Being delivered matters more, so sign in for these,
+    // and ask for the new key.
+    if (lane.isEmpty) return _signal(peer);
+    for (final letter in lane) {
+      _sendSigned(peer, letter);
+    }
+    _serial(s, () => _greet(s, peer, OlmChannel(account, peer, prefs)));
+  }
+
+  bool _busy(String peer) =>
+      _lanes[peer] != null || _signed.containsValue(peer);
+
+  /// Typing and presence that wait until the messages before them are out.
+  final _signals = <String, List<(String, List<int>, DateTime)>>{};
+  void _signal(String peer) {
+    final s = _socket;
+    if (s == null || _busy(peer)) return;
+    final waiting = _signals.remove(peer);
+    if (waiting == null) return;
+    for (final (id, plain, at) in waiting) {
+      if (DateTime.now().difference(at) > const Duration(seconds: 8)) continue;
+      _serial(s, () => _sendSecure(s, peer, id, plain, true));
+    }
+  }
+
+  /// The server has it.
+  void _kept(String id) {
+    if (_telling.remove(id) case (final peer, final turn)) {
+      doors.setTold(peer, turn);
+    } else if (!id.startsWith('setup.')) {
+      onStored(id);
+    }
+  }
+
   void _forgetUnsure() {
     for (final t in _unsure.values) {
       t.cancel();
@@ -67,6 +324,11 @@ class XmppTransport extends ChatTransport {
     }
     _setup.clear();
     _wireIds.clear();
+    _signed.clear();
+    _signals.clear();
+    _lanes.clear();
+    _said.clear();
+    _telling.clear();
   }
 
   void _serial(WebSocket s, Future<void> Function() job) {
@@ -169,6 +431,7 @@ class XmppTransport extends ChatTransport {
           );
         } else {
           _step = _Step.bind;
+          _unsigned = x.getElement('unsigned', namespaceUri: _e2e) != null;
           _write(
             '<iq xmlns="jabber:client" type="set" id="bind">'
             '<bind xmlns="$_bind"/></iq>',
@@ -195,6 +458,7 @@ class XmppTransport extends ChatTransport {
         if (name != 'iq' || x.getAttribute('type') != 'result') return _drop();
         _step = _Step.ready;
         _fails = 0;
+        _registerDoor();
         online.value = true;
         onReady();
       case _Step.ready:
@@ -203,7 +467,7 @@ class XmppTransport extends ChatTransport {
           final id = _wireIds.remove(wire);
           if (id != null) {
             _sure(id);
-            if (name == 'stored' && !id.startsWith('setup.')) onStored(id);
+            if (name == 'stored') _kept(id);
             if (name == 'refused') _drop();
           }
         } else if (name == 'message') {
@@ -227,15 +491,30 @@ class XmppTransport extends ChatTransport {
         opened.from != account.id &&
         !isBlocked(opened.from)) {
       final peer = opened.from;
+      final hello = seq == null ? null : Hello.decode(opened.plain);
+      if (hello != null) await _hello(s, peer, hello);
+      if (s != _socket || _closed) return;
       final channel = OlmChannel(account, peer, prefs);
+      if (hello != null && !isKnown(peer) && prefs.containsKey(channel.slot)) {
+        await _stranger(channel.slot);
+      }
+      final wasSafe = channel.quantum.safe;
       final result = channel.receive(opened.plain, live: seq == null);
       if (result != null) {
         final text = result.text;
+        if (!channel.quantum.on && (text?.startsWith(_speaksLock) ?? false)) {
+          channel.quantum.supported = true;
+        }
         if (text != null && text.isNotEmpty) {
           await _deliver(peer, utf8.encode(text), seq == null);
         }
         if (_closed) return;
         await channel.save();
+        await (isKnown(peer) ? _meet(channel.slot) : _stranger(channel.slot));
+        if (s != _socket || _closed) return;
+        if (channel.quantum.safe != wasSafe) onSetupChanged();
+        // The public key goes first, so that even the first message is locked.
+        await _greet(s, peer, channel);
         if (s != _socket || _closed) return;
         if (result.reply case final reply?) _control(peer, reply);
         if (channel.ready && _setup.containsKey(peer)) {
@@ -298,10 +577,23 @@ class XmppTransport extends ChatTransport {
         _closed ||
         isBlocked(peer) ||
         _out.containsKey(id) ||
-        _unsure.containsKey(id)) {
+        _unsure.containsKey(id) ||
+        (_lanes[peer]?.any((l) => l.id == id) ?? false)) {
+      return;
+    }
+    // A signal sent now would overtake what is still waiting, and their phone
+    // can only catch up with a few messages that were skipped.
+    if (live && _busy(peer)) {
+      final later = _signals[peer] ??= [];
+      if (later.length == 4) later.removeAt(0);
+      later.add((id, plain, DateTime.now()));
       return;
     }
     final channel = OlmChannel(account, peer, prefs);
+    if (!live) {
+      await _greet(s, peer, channel);
+      if (s != _socket || _closed) return;
+    }
     if (!channel.ready) {
       if (live) return;
       if (_setup.containsKey(peer)) return;
@@ -319,14 +611,25 @@ class XmppTransport extends ChatTransport {
       onSetupChanged();
       return;
     }
-    final frame = channel.encrypt(utf8.decode(plain));
+    if (channel.quantum.waits) {
+      if (!live) _control(peer, const Hello(asksKey: true).encode());
+      return; // sent again as soon as the key is here
+    }
+    var text = utf8.decode(plain);
+    if (!channel.quantum.on && text.startsWith('{')) {
+      text = '$_speaksLock${text.substring(1)}';
+    }
+    final frame = channel.encrypt(text);
     // Persist the next sending key before releasing any ciphertext.
     await channel.save();
     if (s == _socket && !_closed) _emit(peer, id, frame, live);
   }
 
+  static String _setupId(String peer, Uint8List frame) =>
+      'setup.${sha256.convert([...ascii.encode(peer), ...frame])}';
+
   void _control(String peer, Uint8List frame) {
-    final id = 'setup.${sha256.convert([...ascii.encode(peer), ...frame])}';
+    final id = _setupId(peer, frame);
     if (!_out.containsKey(id) && !_unsure.containsKey(id)) {
       _emit(peer, id, frame, false);
     }
@@ -338,15 +641,37 @@ class XmppTransport extends ChatTransport {
       sha256,
       account.sessionKey,
     ).convert(utf8.encode('$peer:$id')).toString();
+    final letter = _Letter(id, wire, account.encryptFor(peer, frame));
+    // Keeps the order, whichever way these end up going.
+    if (!live && _lanes[peer] != null) return _lanes[peer]!.add(letter);
+    if (!_canSlip(peer)) return _sendSigned(peer, letter, live: live);
+    if (live) {
+      _box.post(
+        peer,
+        doors.theirs(peer)!,
+        wire,
+        letter.sealed,
+        live: true,
+        patience: patience,
+      );
+      return;
+    }
+    _carry(_socket!, peer, _lanes[peer] = [letter]);
+  }
+
+  /// Without a key to their door, the way it was before: the server sees who
+  /// it is from.
+  void _sendSigned(String peer, _Letter letter, {bool live = false}) {
     final hint = live ? '<no-store xmlns="urn:xmpp:hints"/>' : '';
     final text =
-        '<message xmlns="jabber:client" type="chat" id="$wire" '
+        '<message xmlns="jabber:client" type="chat" id="${letter.wire}" '
         'to="$peer@$domain"><payload xmlns="$_e2e">'
-        '${base64Encode(account.encryptFor(peer, frame))}</payload>'
+        '${base64Encode(letter.sealed)}</payload>'
         '$hint</message>';
     if (live) return _write(text);
-    _wireIds[wire] = id;
-    _out[id] = text;
+    _signed[letter.id] = peer;
+    _wireIds[letter.wire] = letter.id;
+    _out[letter.id] = text;
     if (_pace == null) _next();
   }
 
@@ -371,8 +696,15 @@ class XmppTransport extends ChatTransport {
     _forgetUnsure();
     _clearSetup();
     _socket?.close();
+    _box.close();
     online.dispose();
   }
+}
+
+class _Letter {
+  final String id, wire;
+  final Uint8List sealed;
+  const _Letter(this.id, this.wire, this.sealed);
 }
 
 enum _Step { open, auth, reopen, bind, ready }

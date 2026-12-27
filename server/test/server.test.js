@@ -11,6 +11,7 @@ const base = {
   domain: DOMAIN, host: '127.0.0.1', port: 0, trustProxy: false, dbFile: ':memory:',
   appSite: 'https://app.example/', maxStanza: 65536, maxQueue: 1000, queueDays: 14, maxPerIp: 500, authMs: 1500,
   pingMs: 30000, ratePerSec: 1000, rateBurst: 2000,
+  mailPerSec: 1000, mailBurst: 2000,
 };
 // WORKER_PORT runs the shared tests against `wrangler dev` instead of Node.
 const worker = Number(process.env.WORKER_PORT) || (process.env.WORKER_URL ? 443 : null);
@@ -275,5 +276,24 @@ test('at real limits, a phone can confirm a backlog of 150', nodeOnly, async () 
     assert.equal(s.queue.after(b.id, 0).length, 0);
   } finally {
     await s.stop();
+  }
+});
+
+test('the invite page hands on the door key, on both kinds of server', async () => {
+  const { invitePart } = await import('../src/invite-page.js');
+  const id = person().id, key = 'A'.repeat(22);
+  for (const [site, hash, want] of [
+    [undefined, `#${id}?k=${key}`, `?k=${key}`],
+    [undefined, `#${id}`, ''],
+    ['https://app.example/', `#${id}?k=${key}`, `?s=me.example&k=${key}`],
+    ['https://app.example/', `#${id}`, '?s=me.example'],
+  ]) {
+    const js = (await invitePart(site)).body.match(/<script>([\s\S]*)<\/script>/)[1];
+    const parts = {};
+    const document = { getElementById: (n) => (parts[n] ??= {}) };
+    new Function('document', 'location', 'fetch', js)(
+      document, { hash, host: 'me.example' }, () => new Promise(() => {}),
+    );
+    assert.equal(parts.open.href, `nudge://add/${id}${want}`);
   }
 });

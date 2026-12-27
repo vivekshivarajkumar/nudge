@@ -98,6 +98,7 @@ class Note {
   /// theme: revision|catalog index. themeApplied: the accepted change ID.
   /// retract and retracted carry the original message ID.
   /// react: `message id|emoji`, with no emoji to take it back.
+  /// verified: they scanned your code in person.
   /// nick: what they call you, or nothing. face: their profile picture. here: they are in the app, and with
   /// `ask` they would like to know if you are too. gone: they are not, and left
   /// this many seconds ago (now, if empty), or `hide` when they do not share it.
@@ -133,6 +134,7 @@ enum NoteKind {
   retract,
   retracted,
   nick,
+  verified,
   face,
   here,
   gone;
@@ -140,6 +142,9 @@ enum NoteKind {
   /// Only true right now, so it never waits for a friend who is offline.
   bool get live => this == typing || this == here || this == gone;
 }
+
+/// waiting: both apps have the second lock, and still it has not started.
+enum SecondLock { off, waiting, on }
 
 /// The only seam between the app and a server.
 abstract class ChatTransport {
@@ -158,6 +163,27 @@ abstract class ChatTransport {
   late bool Function(String peer) isBlocked;
   late void Function() onSetupChanged;
   bool settingUp(String peer) => false;
+
+  /// Friends get the key to this phone's door. Strangers do not.
+  late bool Function(String peer) isFriend;
+
+  /// Whether there is a chat with them, also one still to be accepted.
+  late bool Function(String peer) isKnown;
+
+  /// The key to this phone's door, for invite links. Null without a server.
+  String? get door => null;
+
+  /// One that came with an invite.
+  void learnDoor(String peer, String door) {}
+
+  /// After blocking somebody: the old key stops working.
+  Future<void> changeDoor() async {}
+
+  /// Gives [friends] this door's key if they have an old one.
+  void tellDoor(Iterable<String> friends) {}
+
+  /// The second lock on messages with them, see quantum.dart.
+  SecondLock lock(String peer) => SecondLock.off;
 
   final online = ValueNotifier(false);
   void start();

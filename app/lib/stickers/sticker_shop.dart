@@ -8,6 +8,7 @@ import '../widgets/cute_icons.dart';
 
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../chats/kylo_cover.dart' show KyloFriends;
 import 'sticker_data.dart';
 import 'sticker_view.dart';
 
@@ -237,12 +238,7 @@ class _StickerShopState extends State<StickerShop> {
                         Expanded(
                           child: AspectRatio(
                             aspectRatio: 1.24,
-                            child: Ink.image(
-                              image: const AssetImage(
-                                'assets/nudge-friends.png',
-                              ),
-                              fit: BoxFit.cover,
-                            ),
+                            child: CustomPaint(painter: KyloFriends()),
                           ),
                         ),
                         Expanded(
@@ -399,43 +395,58 @@ void previewPack(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
-  builder: (sheet) => SafeArea(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            pack.name,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-          ),
-          Text(
-            '${pack.stickers.length} stickers in your tray',
-            style: TextStyle(color: sheet.skin.muted, fontSize: 15),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 14,
-            runSpacing: 14,
-            children: [
-              for (final s in pack.stickers)
-                StickerView(s.id, size: 100, play: s.isOrbReply),
-            ],
-          ),
-          if (fromChat) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              icon: const Icon(Icons.chat_bubble_outline),
-              label: const Text('Open in chat'),
-              onPressed: () {
-                Navigator.pop(sheet);
-                Navigator.pop(context, pack);
-              },
+  builder: (sheet) {
+    final store = StoreScope.of(sheet);
+    final left = store.stickersIn(pack).length;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              pack.name,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
+            Text(
+              left == pack.stickers.length
+                  ? '$left stickers in your tray'
+                  : '$left of ${pack.stickers.length} stickers in your tray',
+              style: TextStyle(color: sheet.skin.muted, fontSize: 15),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                for (final s in pack.stickers)
+                  StickerView(s.id, size: 100, play: s.isOrbReply),
+              ],
+            ),
+            if (left < pack.stickers.length) ...[
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: () => store.restoreClassics(pack),
+                child: Text(
+                  'Bring back ${pack.stickers.length - left} deleted',
+                ),
+              ),
+            ],
+            if (fromChat && left > 0) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Open in chat'),
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  Navigator.pop(context, pack);
+                },
+              ),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-  ),
+    );
+  },
 );
