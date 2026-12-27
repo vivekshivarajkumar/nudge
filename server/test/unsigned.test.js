@@ -108,8 +108,10 @@ test('unsigned mail cannot flood, and leaves room for signed mail', nodeOnly, as
       for (let i = 0; i < n; i++) got.push(await mail(b, key, 'x', { port: s.port }));
       return got;
     };
-    // Junk through an invite link never takes the room friends have.
-    assert.deepEqual(await post(invite, 4), [204, 204, 507, 507]);
+    // Junk through an invite link never takes the room friends have, and is
+    // not told when there was room again.
+    assert.deepEqual(await post(invite, 4), [204, 204, 204, 204]);
+    assert.equal(s.queue.after(b.id, 0).length, 2);
     assert.deepEqual(await post(door, 8), [...Array(6).fill(204), 507, 429]);
     const pa = await new Phone(s.port).login(a);
     pa.message(b.id, 'still room');

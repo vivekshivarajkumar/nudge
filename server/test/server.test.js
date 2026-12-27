@@ -194,23 +194,33 @@ test('floods, idle connections, browsers and connection hogs are cut off', nodeO
   }
 });
 
-test('one sender cannot fill a queue and block others', nodeOnly, async () => {
-  const s = await startServer({ ...base, maxQueue: 10 });
-  try {
-    const [spam, friend, b] = [person(), person(), person()];
-    const p = await new Phone(s.port).login(spam);
-    const names = [];
-    for (let i = 0; i < 5; i++) {
-      p.message(b.id, 'spam');
+// Filling somebody's mailbox and trying again later must not tell when they
+// were online. 205 is more than one sender may keep there.
+test('a stranger is answered the same before and after a phone collects', { skip: process.env.WORKER_URL ? 'local servers only' : false }, async () => {
+  const [spy, friend, b] = [person(), person(), person()];
+  const p = await new Phone().login(spy);
+  const names = [];
+  const poke = async (n) => {
+    for (let i = 0; i < n; i++) {
+      p.message(b.id, `spam ${i}`);
       names.push((await p.next()).name);
     }
-    assert.deepEqual(names, ['stored', 'stored', 'refused', 'refused', 'refused']);
-    const f = await new Phone(s.port).login(friend);
-    f.message(b.id, 'hi');
-    assert.equal((await f.next()).name, 'stored');
-  } finally {
-    await s.stop();
+  };
+  await poke(205);
+  const f = await new Phone().login(friend);
+  f.message(b.id, 'hi');
+  assert.equal((await f.next()).name, 'stored');
+  const pb = await new Phone().login(b);
+  const got = [];
+  for (let i = 0; i < 201; i++) {
+    const m = await pb.next();
+    got.push(read(m));
+    pb.got(m);
   }
+  // The flood pushed out its own oldest messages and nobody else's.
+  assert.deepEqual([got[0], got[199], got[200]], ['spam 5', 'spam 204', 'hi']);
+  await poke(5);
+  assert.deepEqual(new Set(names), new Set(['stored']));
 });
 
 test('a second sign-in replaces the first', async () => {

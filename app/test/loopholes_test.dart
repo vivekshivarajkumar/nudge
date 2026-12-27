@@ -257,6 +257,50 @@ void main() {
       expect(drops, 0);
     });
 
+    test('a flood is told nothing, and keeps no friend request out', () async {
+      await serve(room: 50);
+      final me = person(), s = await phone(me), line = s.dial;
+      await Future.delayed(const Duration(milliseconds: 200));
+      final door = s.transport!.door!;
+      s
+        ..dial = ((_) => Line())
+        ..connect(ChatServer.main!);
+      final them = await phone(person());
+      them.addFriend(Invite(me.id));
+      await until(() => waiting() > 0, 'knock');
+      await Future.delayed(const Duration(milliseconds: 500));
+
+      final box = Letterbox(Uri.parse('ws://127.0.0.1:$port/ws'));
+      final junk = Uint8List(200);
+      final answers = <int?>{};
+      Future<void> flood(String name) async {
+        for (var i = 0; i < 60; i++) {
+          answers.add(
+            await box.post(
+              me.id,
+              door,
+              '$name-junk-$i',
+              junk,
+              patience: const Duration(seconds: 5),
+            ),
+          );
+        }
+      }
+
+      await flood('before');
+      expect(waiting(), lessThanOrEqualTo(20));
+      s
+        ..dial = line
+        ..connect(ChatServer.main!);
+      await until(() => s.friends.isNotEmpty, 'request');
+      await until(() => waiting() == 0, 'collected');
+      await flood('after');
+      box.close();
+      expect(answers, {204});
+      expect(s.friends.single.request, isTrue);
+      expect(s.friends.single.name, 'Shals');
+    });
+
     test('an invite with a broken ID cannot take a phone offline', () async {
       await serve();
       final s = await phone(person());

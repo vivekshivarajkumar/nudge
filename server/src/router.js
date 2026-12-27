@@ -17,10 +17,7 @@ export class Router {
   }
   /** Stores first, then delivers, so a dropped connection loses nothing. */
   send(from, to, mid, body) {
-    const row = this.queue.add(to, from, mid, body);
-    if (!row) return false;
-    if (!row.repeat) this.#online.get(to)?.wake();
-    return true;
+    if (!this.queue.add(to, from, mid, body).repeat) this.#online.get(to)?.wake();
   }
   /** Mail that does not say who wrote it. Returns an HTTP status. */
   slip({ to, door, mid, live }, body) {
