@@ -1,7 +1,9 @@
 import 'dart:math';
 
+import '../faces/face.dart' show firstFace;
 import '../stickers/added.dart';
 import '../voice/voice.dart';
+import 'identity.dart' show newFriend;
 import 'theme.dart';
 
 /// Each phone writes nickname and theme announcements locally.
@@ -217,6 +219,10 @@ class Chat {
   /// Deleted while hidden: comes back as a normal chat.
   bool unhide;
 
+  /// Only what the app needs to receive for a hidden chat. The rest is locked,
+  /// see vault.dart. [messages] has nothing but your own on their way out.
+  bool sealed = false;
+
   /// Who wrote last in a deleted chat, and when. Not what.
   bool? lastMine;
   DateTime? lastAt;
@@ -291,6 +297,45 @@ class Chat {
     'seen': seen,
     'ms': messages.map((m) => m.toJson()).toList(),
   };
+
+  /// What stays readable of a hidden chat: no name, no words, no times.
+  Map<String, dynamic> outside() => {
+    'id': id,
+    if (request) 'rq': true,
+    if (unread > 0) 'u': unread,
+    if (pendingDeletes.isNotEmpty) 'pendingDeletes': pendingDeletes.toList(),
+    'to': ?told,
+    'tg': ?telling,
+    'go': ?got,
+    'gn': ?gotNote,
+    'tf': ?toldFace,
+  };
+  factory Chat.outside(Map<String, dynamic> j) => Chat(
+    j['id'],
+    newFriend,
+    firstFace,
+    hidden: true,
+    request: j['rq'] ?? false,
+    unread: j['u'] ?? 0,
+    pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
+    told: j['to'],
+    telling: j['tg'],
+    got: j['go'],
+    gotNote: j['gn'],
+    toldFace: j['tf'],
+  )..sealed = true;
+
+  /// The vault opened: this one goes on where [stub] was.
+  void takeOver(Chat stub) {
+    pendingDeletes
+      ..clear()
+      ..addAll(stub.pendingDeletes);
+    told = stub.told;
+    telling = stub.telling;
+    got = stub.got;
+    gotNote = stub.gotNote;
+    toldFace = stub.toldFace;
+  }
 
   /// All but the messages.
   Map<String, dynamic> about() => {

@@ -19,7 +19,10 @@ import 'models.dart';
 class ChatLog {
   final Directory dir;
   final Account account;
-  ChatLog._(this.dir, this.account);
+
+  /// For hidden chats, see vault.dart. Null means the phone's own key.
+  final Uint8List? key;
+  ChatLog._(this.dir, this.account, this.key);
 
   static const _magic = [0x4e, 0x44, 0x47, 0x31]; // NDG1
   static const _biggest = 1 << 28;
@@ -34,8 +37,12 @@ class ChatLog {
 
   /// Reads what is there. Something this phone cannot read is put aside, never
   /// deleted.
-  static Future<ChatLog> open(Directory dir, Account account) async {
-    final log = ChatLog._(dir, account);
+  static Future<ChatLog> open(
+    Directory dir,
+    Account account, {
+    Uint8List? key,
+  }) async {
+    final log = ChatLog._(dir, account, key);
     await dir.create(recursive: true);
     if (await log._file.exists()) {
       final data = await log._file.readAsBytes();
@@ -128,10 +135,20 @@ class ChatLog {
       j == null ? const {} : j as Map<String, dynamic>;
   static String _keyOf(bool mine, String id) => mine ? '>$id' : '<$id';
 
-  Uint8List _seal(Object json, bool hidden) =>
-      account.sealRecord(utf8.encode(jsonEncode(json)), hidden: hidden);
-  Map<String, dynamic> _unseal(Uint8List sealed, bool hidden) =>
-      jsonDecode(utf8.decode(account.openRecord(sealed, hidden: hidden)));
+  Uint8List _seal(Object json, bool hidden) {
+    final plain = utf8.encode(jsonEncode(json));
+    return key == null
+        ? account.sealRecord(plain, hidden: hidden)
+        : account.lock(plain, key!);
+  }
+
+  Map<String, dynamic> _unseal(Uint8List sealed, bool hidden) => jsonDecode(
+    utf8.decode(
+      key == null
+          ? account.openRecord(sealed, hidden: hidden)
+          : account.unlock(sealed, key!),
+    ),
+  );
 
   // Saving -------------------------------------------------------------------
 
@@ -148,6 +165,9 @@ class ChatLog {
   /// Makes the next save fail halfway, as a full disk does.
   @visibleForTesting
   var failNext = false;
+
+  /// Whether the file has this chat, or will after what is being saved.
+  bool has(String id) => _known.containsKey(id);
 
   /// Something was deleted, and is still in the file.
   var _leftovers = false;
@@ -346,6 +366,7 @@ class ChatLog {
 
   Future<void> close() async {
     _closed = true;
+    key?.fillRange(0, key!.length, 0); // what is on its way is sealed already
     await _working;
     await _shut();
   }

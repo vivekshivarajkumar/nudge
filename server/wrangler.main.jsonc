@@ -7,6 +7,9 @@
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Phone"] }],
+  // The certificate the app is signed with (public), so that invite links open
+  // in the app without the web page.
+  "vars": { "APP_CERT": "87:2F:D7:35:A5:5D:53:12:36:0E:F3:B4:CD:31:0A:5E:3C:9D:8B:F6:CE:36:DF:6D:E8:58:2C:A4:89:10:76:02" },
   // The APKs people download.
   "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "nudge-releases" }],
   "ratelimits": [

@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -10,6 +11,11 @@ plugins {
 val keyFolder = rootProject.file("../../signing-keys")
 val keyFile = keyFolder.resolve("key.properties")
 val keys = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use { load(it) } }
+
+// The server whose invite links this build opens: --dart-define=DOMAIN=...
+val inviteHost = (project.findProperty("dart-defines") as String? ?: "").split(",")
+    .filter { it.isNotEmpty() }.map { String(Base64.getDecoder().decode(it)) }
+    .firstOrNull { it.startsWith("DOMAIN=") }?.substringAfter("=") ?: "localhost"
 
 android {
     namespace = "com.fastapps.nudge"
@@ -34,6 +40,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["inviteHost"] = inviteHost
     }
 
     signingConfigs {

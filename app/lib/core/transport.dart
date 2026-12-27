@@ -48,8 +48,27 @@ class Envelope {
         }),
       );
 
+  /// How far a phone's clock may be off before its date is not believed.
+  static const _slack = Duration(minutes: 10);
+
+  /// When a message is from. The sender writes the time inside the encryption,
+  /// and the server says in which hour ([hour], since 1970) it took it. They
+  /// have to agree, so neither can make up a date alone. If not, it is now:
+  /// the moment it arrived. Older servers say nothing, but none of them keeps
+  /// mail for longer than a few days.
+  static DateTime when(DateTime said, DateTime now, int? hour) {
+    final from = hour == null
+        ? now.subtract(const Duration(days: 3))
+        : DateTime.fromMillisecondsSinceEpoch(hour * 3600000);
+    final to = hour == null ? now : from.add(const Duration(hours: 1));
+    final fits =
+        !said.isBefore(from.subtract(_slack)) && !said.isAfter(to.add(_slack));
+    // A wrong clock must not put messages in the future.
+    return fits && said.isBefore(now) ? said : now;
+  }
+
   /// Null when the content is not something this app understands.
-  static Envelope? decode(String from, Uint8List plain) {
+  static Envelope? decode(String from, Uint8List plain, {int? hour}) {
     try {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       final id = j['id'] as String, body = j['b'] as String;
@@ -66,9 +85,7 @@ class Envelope {
       if (kind == MsgKind.named && namedOf(body) == null) return null;
       if (kind == MsgKind.added && AddedRef.parse(body) == null) return null;
       final face = j['p'];
-      // A wrong clock on the other phone must not put messages in the future.
-      final now = DateTime.now();
-      final at = DateTime.fromMillisecondsSinceEpoch(j['t'] as int);
+      final said = DateTime.fromMillisecondsSinceEpoch(j['t'] as int);
       return Envelope(
         from,
         cleanName(j['n'] as String?),
@@ -78,7 +95,7 @@ class Envelope {
           mine: false,
           id: id,
           reply: reply,
-          at: at.isAfter(now) ? now : at,
+          at: when(said, DateTime.now(), hour),
         ),
         face is String && isFace(face) ? face : null,
       );

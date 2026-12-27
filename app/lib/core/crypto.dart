@@ -1,7 +1,8 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show sha256;
+import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sodium/sodium_sumo.dart';
 
@@ -203,6 +204,50 @@ class Account {
     } on RangeError {
       return null;
     }
+  }
+
+  /// A key from the hidden pattern. There are few patterns, so each guess is
+  /// made slow, and needs a secret from this phone's secure storage as well.
+  Future<Uint8List> fromPattern(
+    String dots,
+    Uint8List salt, {
+    required int ops,
+    required int mem,
+  }) async {
+    final slow = mem < 1 << 20
+        ? _argon(_na, dots, salt, ops, mem)
+        : await Isolate.run(
+            () async =>
+                _argon(await SodiumSumoInit.init(), dots, salt, ops, mem),
+          );
+    final half = _hidden.extractBytes();
+    final key = Hmac(
+      sha256,
+      half,
+    ).convert([...utf8.encode('nudge-pattern-v1'), ...slow]).bytes;
+    half.fillRange(0, half.length, 0);
+    slow.fillRange(0, slow.length, 0);
+    return Uint8List.fromList(key);
+  }
+
+  static Uint8List _argon(
+    SodiumSumo na,
+    String dots,
+    Uint8List salt,
+    int ops,
+    int mem,
+  ) {
+    final key = na.crypto.pwhash.callRaw(
+      outLen: 32,
+      password: Int8List.fromList(utf8.encode(dots)),
+      salt: salt,
+      opsLimit: ops,
+      memLimit: mem,
+      alg: CryptoPwhashAlgorithm.argon2id13,
+    );
+    final bytes = key.extractBytes();
+    key.dispose();
+    return bytes;
   }
 
   // Keys that a quantum computer cannot work out: X-Wing, from libsodium.

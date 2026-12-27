@@ -203,14 +203,16 @@ export class Stream {
     if (this.state === 'ready' && !this.wire.busy?.()) this.#write(this.#message(body));
   }
 
-  #message(body, seq) {
+  #message(body, seq, at) {
     const m = el('message', {
       xmlns: CLIENT,
       type: 'chat',
       // Phones authenticate the sender and message ID inside the ciphertext.
       to: `${this.id}@${this.domain}`,
     });
-    m.c('payload', seq === undefined ? { xmlns: E2E } : { xmlns: E2E, seq: String(seq) }).t(body);
+    // Which hour it came in. The phone compares it with the date inside.
+    const kept = seq !== undefined && { seq: String(seq), hour: String(Math.floor(Number(at) / 3600000)) };
+    m.c('payload', { xmlns: E2E, ...kept }).t(body);
     return m;
   }
 
@@ -225,7 +227,7 @@ export class Stream {
         const seq = Number(row.seq);
         this.sent = seq;
         this.inFlight.add(seq);
-        this.#write(this.#message(row.body, seq));
+        this.#write(this.#message(row.body, seq, row.at));
       }
     }
   }

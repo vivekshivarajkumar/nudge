@@ -56,3 +56,10 @@ export async function invitePart(site) {
     },
   };
 }
+
+/** Lets Android open invite links in the app that is signed with APP_CERT. */
+export const appLinks = (cert) =>
+  Response.json([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.fastapps.nudge', sha256_cert_fingerprints: [cert] },
+  }]);

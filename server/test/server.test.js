@@ -35,6 +35,9 @@ test('two phones chat, and the server confirms storage', async () => {
   assert.equal(read(m), 'cipher');
   assert.equal(m.attrs.id, undefined);
   assert.equal(m.attrs.from, undefined);
+  // The hour it came in, for checking the date inside.
+  const hour = Math.floor(Date.now() / 3600000);
+  assert.ok([hour, hour - 1].includes(Number(m.getChild('payload').attrs.hour)));
 });
 
 test('typing reaches a phone that is online, and is never stored', async () => {
@@ -296,4 +299,14 @@ test('the invite page hands on the door key, on both kinds of server', async () 
     );
     assert.equal(parts.open.href, `nudge://add/${id}${want}`);
   }
+});
+
+test('Android may open invite links in the real app only', async () => {
+  const { appLinks } = await import('../src/invite-page.js');
+  const r = appLinks('AA:BB');
+  assert.match(r.headers.get('content-type'), /application\/json/);
+  const [{ relation, target }] = await r.json();
+  assert.deepEqual(relation, ['delegate_permission/common.handle_all_urls']);
+  assert.equal(target.package_name, 'com.fastapps.nudge');
+  assert.deepEqual(target.sha256_cert_fingerprints, ['AA:BB']);
 });

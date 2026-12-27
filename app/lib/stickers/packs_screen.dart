@@ -18,7 +18,8 @@ class PacksScreen extends StatefulWidget {
 }
 
 class _PacksScreenState extends State<PacksScreen> {
-  List<PackTab?>? _dragging;
+  /// The rows as they were when one was picked up, by whether they are hidden.
+  Map<bool, List<PackTab?>>? _dragging;
 
   /// In the order they were picked. The first one gives the place and cover.
   final _picked = <String>{};
@@ -80,18 +81,6 @@ class _PacksScreenState extends State<PacksScreen> {
       pinned ? to : to - line - 1,
     );
   }
-
-  Widget _heading(Skin skin) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
-    child: Text(
-      'Pinned',
-      style: TextStyle(
-        color: skin.ink,
-        fontSize: 21,
-        fontWeight: FontWeight.w800,
-      ),
-    ),
-  );
 
   /// Hold a pack to pick it, then pick the ones to merge with it. Hidden packs
   /// go only with each other, so none comes into view.
@@ -172,8 +161,8 @@ class _PacksScreenState extends State<PacksScreen> {
     );
   }
 
-  /// Without [index] it cannot be dragged.
-  Widget _row(Store store, PackTab p, {int? index}) {
+  Widget _row(Store store, PackTab p, int index) {
+    final hidden = store.hiddenPacks.contains(p.id);
     final skin = context.skin;
     final pinned = !store.unpinned.contains(p.id);
     final picked = _picked.contains(p.id);
@@ -232,48 +221,83 @@ class _PacksScreenState extends State<PacksScreen> {
                   ),
                   // Delete is inside the pack.
                   IconButton(
-                    tooltip:
-                        '${index == null ? "Stop hiding" : "Hide"} ${p.name}',
-                    onPressed: () => index == null
+                    tooltip: '${hidden ? "Stop hiding" : "Hide"} ${p.name}',
+                    onPressed: () => hidden
                         ? store.hidePack(p.id, false)
                         : hidePack(context, p),
                     icon: Icon(
-                      index == null
+                      hidden
                           ? Icons.visibility_rounded
                           : Icons.visibility_off_outlined,
                       size: 21,
                       color: skin.muted,
                     ),
                   ),
-                  if (index != null)
-                    ReorderableDragStartListener(
-                      index: index,
-                      child: Semantics(
-                        label: 'Reorder ${p.name}',
-                        child: SizedBox.square(
-                          dimension: 44,
-                          child: Icon(
-                            Icons.drag_handle_rounded,
-                            color: skin.muted,
-                          ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Semantics(
+                      label: 'Reorder ${p.name}',
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: Icon(
+                          Icons.drag_handle_rounded,
+                          color: skin.muted,
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
       ),
     );
   }
 
+  /// Pinned above the line, the rest below. The hidden ones work the same.
+  List<PackTab?> _rows(Store store, {required bool hidden}) {
+    List<PackTab> shown({required bool pinned}) => PackTab.ordered(
+      store,
+      only: (id) =>
+          store.hiddenPacks.contains(id) == hidden &&
+          store.unpinned.contains(id) != pinned,
+    );
+    return [...shown(pinned: true), null, ...shown(pinned: false)];
+  }
+
+  /// Rows that can be dragged, also across the line, which pins or unpins.
+  Widget _list(Store store, {required bool hidden}) {
+    final now = _dragging?[hidden] ?? _rows(store, hidden: hidden);
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      sliver: SliverReorderableList(
+        itemCount: now.length,
+        onReorderStart: (_) => _dragging = {hidden: now},
+        onReorderEnd: (_) => setState(() => _dragging = null),
+        onReorderItem: (from, to) => _move(store, now, from, to),
+        itemBuilder: (context, i) {
+          final p = now[i];
+          if (p != null) return _row(store, p, i);
+          return SizedBox(
+            key: const ValueKey('not pinned'),
+            height: 28,
+            child: i == now.length - 1
+                ? null
+                : Divider(
+                    indent: 8,
+                    endIndent: 8,
+                    color: context.skin.ink.withValues(alpha: .1),
+                  ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _hiddenPart(Store store) {
     final skin = context.skin;
-    final all = PackTab.ordered(store, only: store.hiddenPacks.contains);
-    // Pinned first here as well.
-    final hidden = [
-      ...all.where((p) => !store.unpinned.contains(p.id)),
-      ...all.where((p) => store.unpinned.contains(p.id)),
-    ];
-    final packs = store.packsOpen ? hidden : const <PackTab>[];
+    final count = PackTab.ordered(
+      store,
+      only: store.hiddenPacks.contains,
+    ).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -291,18 +315,17 @@ class _PacksScreenState extends State<PacksScreen> {
             ),
             label: Text(
               '${store.packsOpen ? "Close hidden packs" : "Hidden packs"}'
-              ' (${hidden.length})',
+              ' ($count)',
             ),
           ),
         ),
         const SizedBox(height: 8),
-        if (store.packsOpen && packs.isEmpty)
+        if (store.packsOpen && count == 0)
           Text(
             'No hidden packs. Tap the crossed eye on a pack to hide it.',
             textAlign: TextAlign.center,
             style: skin.rowNote,
           ),
-        for (final p in packs) _row(store, p),
       ],
     );
   }
@@ -317,14 +340,6 @@ class _PacksScreenState extends State<PacksScreen> {
           PackTab.find(store, id) == null ||
           store.hiddenPacks.contains(id) && !store.packsOpen,
     );
-    List<PackTab> shown({required bool pinned}) => PackTab.ordered(
-      store,
-      only: (id) =>
-          !store.hiddenPacks.contains(id) &&
-          store.unpinned.contains(id) != pinned,
-    );
-    final rows =
-        _dragging ?? [...shown(pinned: true), null, ...shown(pinned: false)];
     return PopScope(
       canPop: _picked.isEmpty,
       onPopInvokedWithResult: (popped, _) {
@@ -382,37 +397,25 @@ class _PacksScreenState extends State<PacksScreen> {
                   child: Stack(
                     alignment: Alignment.bottomCenter,
                     children: [
-                      ReorderableListView.builder(
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          22,
-                          12,
-                          _picked.isEmpty ? 20 : 90,
-                        ),
-                        header: _heading(skin),
-                        footer: _hiddenPart(store),
-                        buildDefaultDragHandles: false,
-                        itemCount: rows.length,
-                        onReorderStart: (_) => _dragging = rows,
-                        onReorderEnd: (_) => setState(() => _dragging = null),
-                        onReorderItem: (from, to) =>
-                            _move(store, rows, from, to),
-                        itemBuilder: (_, i) {
-                          final p = rows[i];
-                          if (p != null) return _row(store, p, index: i);
-                          // Pinned above, the rest below.
-                          return SizedBox(
-                            key: const ValueKey('not pinned'),
-                            height: 28,
-                            child: i == rows.length - 1
-                                ? null
-                                : Divider(
-                                    indent: 8,
-                                    endIndent: 8,
-                                    color: skin.ink.withValues(alpha: .1),
-                                  ),
-                          );
-                        },
+                      CustomScrollView(
+                        slivers: [
+                          const SliverPadding(
+                            padding: EdgeInsets.only(top: 22),
+                          ),
+                          _list(store, hidden: false),
+                          SliverToBoxAdapter(child: _hiddenPart(store)),
+                          if (store.packsOpen &&
+                              PackTab.ordered(
+                                store,
+                                only: store.hiddenPacks.contains,
+                              ).isNotEmpty)
+                            _list(store, hidden: true),
+                          SliverPadding(
+                            padding: EdgeInsets.only(
+                              bottom: _picked.isEmpty ? 20 : 90,
+                            ),
+                          ),
+                        ],
                       ),
                       if (_picked.isNotEmpty)
                         Padding(

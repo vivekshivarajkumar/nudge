@@ -2,7 +2,7 @@ import { stickers } from './stickers.js';
 import { DurableObject } from 'cloudflare:workers';
 import { readConfig } from './config.js';
 import { keyFromId } from './identity.js';
-import { invitePart } from './invite-page.js';
+import { appLinks, invitePart } from './invite-page.js';
 import { network } from './limits.js';
 import { Queue } from './queue.js';
 import { Stream } from './stream.js';
@@ -195,6 +195,7 @@ export default {
     const { pathname, protocol, hostname } = new URL(request.url);
     if (protocol === 'http:' && hostname.endsWith('.workers.dev')) return say(403);
     if (pathname === '/health') return say(200);
+    if (pathname === '/.well-known/assetlinks.json') return env.APP_CERT ? appLinks(env.APP_CERT) : say(404);
     if (request.method === 'GET' && pathname.startsWith('/stickers/')) return stickers(pathname, env.RELEASES);
     if (request.method === 'GET' && (pathname === '/' || pathname === '/add')) {
       // Only Nudge's own server has the app. Others point to it.

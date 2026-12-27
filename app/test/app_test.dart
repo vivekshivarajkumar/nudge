@@ -1,3 +1,4 @@
+import 'package:nudge/core/vault.dart';
 import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/pack_tab.dart';
 import 'package:nudge/stickers/pack_editor.dart';
@@ -113,6 +114,8 @@ class FakeLine extends ChatTransport {
 }
 
 void main() {
+  Vault.ops = 1;
+  Vault.mem = 8192; // the real thing is slow on purpose
   group('servers', () {
     test('reads an address however it is written', () {
       for (final t in [
@@ -371,13 +374,13 @@ void main() {
     test('hidden chats need the right pattern', () async {
       final s = await makeStore();
       final c = s.visibleChats.first;
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       s.setHidden(c, true);
-      s.lock();
+      await s.lock();
       expect(s.visibleChats, isNot(contains(c)));
-      expect(s.unlock([0, 1, 2, 4]), isFalse);
+      expect(await s.unlock([0, 1, 2, 4]), isFalse);
       expect(s.hiddenOpen, isFalse);
-      expect(s.unlock([0, 1, 2, 5]), isTrue);
+      expect(await s.unlock([0, 1, 2, 5]), isTrue);
       expect(s.visibleChats, contains(c));
     });
 
@@ -398,8 +401,8 @@ void main() {
       final s = await makeStore();
       final total = s.visibleChats.length;
       s.setHidden(s.visibleChats.first, true);
-      s.setPattern([0, 1, 2, 5]);
-      s.resetHidden();
+      await s.setPattern([0, 1, 2, 5]);
+      await s.resetHidden();
       expect(s.hasPattern, isFalse);
       expect(s.visibleChats.length, total - 1);
     });
@@ -539,7 +542,7 @@ void main() {
       expect(c.unread, unread + 1);
       expect(s.bellRings.value, 1);
       expect(s.secretWaiting, isTrue);
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       expect(s.secretWaiting, isFalse);
     });
 
@@ -810,7 +813,7 @@ void main() {
       await t.pump();
       expect(updates.checks, 1);
       expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       s.setHidden(c, true);
       await t.pump();
       expect(s.hiddenOpen, isTrue);
@@ -833,7 +836,7 @@ void main() {
       expect(find.text('Nudge 1.3.6 is here'), findsOneWidget);
       await t.tap(find.byTooltip('Not now'));
       await t.pump();
-      s.lock();
+      await s.lock();
       await t.pump();
       expect(find.text('Nudge 1.3.6 is here'), findsNothing);
       await t.pumpWidget(const SizedBox());
@@ -988,7 +991,7 @@ void main() {
     );
     final s = await makeStore();
     final c = s.visibleChats.first;
-    s.setPattern([0, 1, 2, 5]);
+    await s.setPattern([0, 1, 2, 5]);
     s.setHidden(c, true);
     await t.pumpWidget(
       StoreScope(
@@ -1089,7 +1092,7 @@ void main() {
       );
       final s = await makeStore();
       final c = s.visibleChats.first;
-      s.setPattern([0, 1, 2, 5]);
+      await s.setPattern([0, 1, 2, 5]);
       s.setHidden(c, true);
       await t.pumpWidget(
         StoreScope(
@@ -1622,7 +1625,7 @@ void main() {
     expect('${c.toJson()}', isNot(contains('secret')));
     s.hiddenOpen = true;
     s.send(c, MsgKind.text, 'hi again');
-    s.lock();
+    await s.lock();
     expect(s.visibleChats, contains(c));
     expect(c.hidden, isFalse);
     // Hidden again by hand, it stays hidden.
@@ -2097,15 +2100,15 @@ void main() {
 
     // Somebody from a hidden chat is listed only while hidden chats are open.
     final secret = copy.addFriend(Invite(friendId))!..name = 'Eve';
-    copy.setPattern([0, 1, 2, 5]);
+    await copy.setPattern([0, 1, 2, 5]);
     secret.hidden = true;
     copy.block(secret);
     expect(copy.blockedPeople, hasLength(1));
-    copy.lock();
+    await copy.lock();
     expect(copy.blockedPeople, isEmpty);
     final again = await makeStore(fresh: false, samples: false);
     expect(again.blockedPeople, isEmpty);
-    expect(again.unlock([0, 1, 2, 5]), isTrue);
+    expect(await again.unlock([0, 1, 2, 5]), isTrue);
     expect(again.blockedPeople, [(friendId, 'Eve')]);
     expect(t.takeException(), isNull);
   });
@@ -2241,21 +2244,30 @@ void main() {
     final asked = <Object?>[];
     var answer = 'ok';
     Phone.android = true;
-    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
+    Future<Object?> android(MethodCall call) async {
       if (call.method == 'fingerprint') return 'ok';
       if (call.method != 'askFingerprint') return null;
       asked.add(call.arguments);
-      return answer;
+      // Stands in for Android's key store, which locks what it is given.
+      final Uint8List? seal = call.arguments['seal'];
+      final Uint8List? open = call.arguments['open'];
+      final data = Uint8List.fromList([for (final b in seal ?? open!) b ^ 7]);
+      return {'answer': answer, 'data': answer == 'ok' ? data : null};
+    }
+
+    // What comes from Android cannot be written to, so wiping it would fail.
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMessageHandler(channel.name, (message) async {
+      final answer = await android(channel.codec.decodeMethodCall(message));
+      return channel.codec.encodeSuccessEnvelope(answer).asUnmodifiableView();
     });
     addTearDown(() {
       Phone.android = false;
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMessageHandler(channel.name, null);
     });
     final s = await makeStore();
-    s.setPattern([0, 1, 2, 5]);
-    s.lock();
+    await s.setPattern([0, 1, 2, 5]);
+    await s.lock();
     expect(await s.unlockByFinger(), '');
     expect(asked, isEmpty, reason: 'it is off');
     expect(s.hiddenOpen, isFalse);
@@ -2273,7 +2285,9 @@ void main() {
       ),
     );
     expect(find.byTooltip('Use fingerprint'), findsNothing);
-    s.saveProfile((p) => p.fingerprint = true);
+    Future<String> learn() async =>
+        s.learnFinger((await s.checkPattern([0, 1, 2, 5]))!);
+    expect(await learn(), 'ok');
     await t.pump();
     answer = 'cancel';
     await t.tap(find.byTooltip('Use fingerprint'));
@@ -2284,12 +2298,14 @@ void main() {
     await t.pump();
     expect((closed, s.hiddenOpen), (1, true));
 
-    s.lock();
+    await s.lock();
     answer = 'changed';
     expect(await s.unlockByFinger(), contains('changed'));
     expect((s.hiddenOpen, s.profile.fingerprint), (false, false));
-    s.saveProfile((p) => p.fingerprint = true);
-    s.resetHidden();
+    answer = 'ok';
+    await learn();
+    expect(s.fingerReady, isTrue);
+    await s.resetHidden();
     expect(s.profile.fingerprint, isFalse);
     await t.pump(const Duration(seconds: 1));
   });
@@ -2458,14 +2474,14 @@ void main() {
 
     // A hidden friend is never found from outside hidden mode.
     s.setHidden(c, true);
-    s.setPattern([0, 1, 2, 5]);
+    await s.setPattern([0, 1, 2, 5]);
     s.deleteChat(c);
     expect(s.friends, contains(c));
-    s.lock();
+    await s.lock();
     expect(s.friends, isNot(contains(c)));
-    s.resetHidden();
+    await s.resetHidden();
     expect(s.friends, isNot(contains(c)));
-    s.setPattern([0, 3, 6, 7]);
+    await s.setPattern([0, 3, 6, 7]);
     expect(s.friends, contains(c));
     expect(c.messages, isEmpty);
   });
@@ -2520,6 +2536,25 @@ void main() {
       'photo|../x|1',
     ]) {
       expect(isFace(no), isFalse, reason: no);
+    }
+  });
+
+  testWidgets('nobody looks like the logo', (t) async {
+    // The old first picture, with and without a background, and the new ones.
+    final faces = [
+      'orb',
+      for (var i = 0; i < 12; i++) ...[
+        'orb~$i',
+        friendFace('0000${i.toRadixString(16).padLeft(2, '0')}aa'),
+      ],
+      ...orbFaces.keys,
+      Profile().face,
+    ];
+    for (final face in faces) {
+      expect(isFace(face), isTrue, reason: face);
+      await t.pumpWidget(MaterialApp(home: Center(child: Face(face))));
+      final orb = t.widget<NudgeOrb>(find.byType(NudgeOrb)).orb;
+      expect([Orb.aqua, Orb.blue], isNot(contains(orb)), reason: face);
     }
   });
 

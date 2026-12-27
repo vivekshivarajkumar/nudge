@@ -7,7 +7,7 @@ class Brand {
   static const sheetCorners = BorderRadius.vertical(top: Radius.circular(28));
   static const tagline = 'Say it with a sticker';
 
-  static const avatar = 'orb';
+  static const avatar = 'orb-sunset';
   static const violet = Color(0xFF7727CE);
   static const blue = Color(0xFF3945D9);
   static const sky = Color(0xFF006EB8);

@@ -8,8 +8,8 @@ import '../core/store.dart';
 import '../core/theme.dart';
 import '../faces/face.dart';
 import '../widgets/common.dart';
-import '../widgets/nudge_orb.dart';
 import 'chat_screen.dart';
+import 'scan_friend.dart';
 
 Invite myInvite(Store store) =>
     Invite(store.myId, store.server?.host, store.transport?.door);
@@ -62,7 +62,7 @@ Future<void> openInvite(BuildContext context, String text) async {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const NudgeOrb(size: 116, mood: OrbMood.happy, gaze: 0),
+            Face(friendFace(invite.id), size: 116),
             const SizedBox(height: 10),
             const Text(
               'Add this friend?',
@@ -71,10 +71,22 @@ Future<void> openInvite(BuildContext context, String text) async {
             ),
             const SizedBox(height: 6),
             Text(
-              'ID ${shortId(invite.id)}\nTheir name appears once you are connected.',
+              'Their name appears once you are connected.',
               textAlign: TextAlign.center,
               style: TextStyle(color: sheet.skin.muted, fontSize: 15),
             ),
+            const SizedBox(height: 14),
+            IdBlocks(invite.id),
+            // Only the web page behind a link opens the app this way.
+            if (text.trim().startsWith('nudge://')) ...[
+              const SizedBox(height: 10),
+              Text(
+                'A web page opened this. Check that the ID is the same as in '
+                'the link your friend sent you.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: sheet.skin.ink, fontSize: 15),
+              ),
+            ],
             const SizedBox(height: 20),
             BigButton(
               'Add friend',
@@ -96,8 +108,21 @@ Future<void> openInvite(BuildContext context, String text) async {
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }
 
+/// For a row. The last eight are only a checksum, so most of it is the start.
 String shortId(String id) =>
-    '${id.substring(0, 6)}...${id.substring(id.length - 6)}';
+    '${id.substring(0, 4)} ${id.substring(4, 8)} ${id.substring(8, 12)} '
+    '${id.substring(12, 16)}…${id.substring(id.length - 4)}';
+
+/// Shows your code, or scans theirs and adds them.
+Future<void> scanFriend(BuildContext context, {bool scanning = false}) async {
+  final code = await Navigator.of(context).push<String>(
+    MaterialPageRoute(builder: (_) => ScanFriend(scanning: scanning)),
+  );
+  if (code != null && context.mounted) await openInvite(context, code);
+}
+
+/// Closes the sheet to scan.
+const _scan = Object();
 
 /// The "+" button: share your link, paste someone else's, or go back to a
 /// friend whose chat you deleted.
@@ -108,6 +133,8 @@ Future<void> showAddFriend(BuildContext context) async {
     isScrollControlled: true,
     builder: (_) => const _AddFriendSheet(),
   );
+  if (!context.mounted) return;
+  if (got == _scan) await scanFriend(context, scanning: true);
   if (!context.mounted) return;
   if (got is String) await openInvite(context, got);
   if (got is Chat && context.mounted) {
@@ -166,7 +193,13 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
                 onPressed: () => shareInvite(button),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: () => Navigator.pop(context, _scan),
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 21),
+              label: const Text('Next to each other? Scan a code'),
+            ),
+            const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
                 color: context.skin.page,

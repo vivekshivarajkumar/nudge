@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../widgets/dusk_sky.dart';
 
 import 'package:flutter/material.dart';
@@ -125,6 +127,14 @@ class ProfileScreen extends StatelessWidget {
                                           style: skin.rowNote,
                                         ),
                                       ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Show my code',
+                                    onPressed: () => scanFriend(context),
+                                    icon: Icon(
+                                      Icons.qr_code_rounded,
+                                      color: skin.accent,
                                     ),
                                   ),
                                   IconButton(
@@ -424,8 +434,8 @@ class _AdvancedSettings extends StatelessWidget {
                         context,
                         'Reset hidden mode?',
                         'Your pattern, all hidden messages and hidden packs '
-                            'you added are deleted for good. The friends stay. Set a new pattern, '
-                            'then search for them.',
+                            'you added are deleted for good. The friends stay: set a new pattern to '
+                            'see them. Their names come back when they write.',
                         'Reset',
                       )) {
                         store.resetHidden();
@@ -600,7 +610,7 @@ class _FingerprintRowState extends State<_FingerprintRow> {
 
   Future<void> _change(bool on) async {
     final store = StoreScope.read(context);
-    if (!on) return store.saveProfile((p) => p.fingerprint = false);
+    if (!on) return store.forgetFinger();
     if (!store.hasPattern) {
       return toast(context, 'Tap the face beside Nudge and set a pattern');
     }
@@ -609,9 +619,10 @@ class _FingerprintRowState extends State<_FingerprintRow> {
     if (_state != 'ok') {
       return toast(context, "Add a finger in your phone's settings first");
     }
-    if (!await askWho(context, finger: false)) return;
-    final answer = await Phone.askFingerprint(switchOn: true);
-    if (answer == 'ok') store.saveProfile((p) => p.fingerprint = true);
+    Uint8List? key;
+    await askWho(context, finger: false, onKey: (k) => key = k);
+    if (key == null) return;
+    final answer = await store.learnFinger(key!);
     if (answer == 'changed' && mounted) {
       toast(context, "Add a finger in your phone's settings first");
     }
@@ -625,7 +636,7 @@ class _FingerprintRowState extends State<_FingerprintRow> {
           mark: Icons.fingerprint_rounded,
           'Fingerprint',
           note: 'Open hidden chats and packs with your finger',
-          value: StoreScope.of(context).profile.fingerprint,
+          value: StoreScope.of(context).fingerReady,
           onChanged: _change,
         );
 }

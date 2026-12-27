@@ -35,9 +35,24 @@ class Phone {
   static Future<String> get fingerprint async =>
       await _ask<String>('fingerprint') ?? 'none';
 
-  /// Shows Android's own box: `ok`, `cancel`, `locked` or `changed`.
-  static Future<String> askFingerprint({bool switchOn = false}) async =>
-      await _ask<String>('askFingerprint', switchOn) ?? 'cancel';
+  /// Shows Android's own box: `ok`, `cancel`, `locked` or `changed`. A finger
+  /// locks [seal] away, or gets [open] out again.
+  static Future<(String, Uint8List?)> askFingerprint({
+    Uint8List? seal,
+    Uint8List? open,
+  }) async {
+    final got = await _ask<Map>('askFingerprint', {'seal': seal, 'open': open});
+    final data = got?['data'] as Uint8List?;
+    // What Android sends is read-only, and a key has to be wiped after use.
+    return (
+      got?['answer'] as String? ?? 'cancel',
+      data == null ? null : Uint8List.fromList(data),
+    );
+  }
+
+  /// Milliseconds since the phone was switched on. Nobody can set that clock.
+  static Future<int> get uptime async =>
+      await _ask<int>('uptime') ?? DateTime.now().millisecondsSinceEpoch;
 
   static Future<String?> get filesDir => _ask<String>('filesDir');
 

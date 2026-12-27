@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/vault.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/models.dart';
@@ -64,6 +66,8 @@ Future<void> settle(WidgetTester t) async {
 }
 
 void main() {
+  Vault.ops = 1;
+  Vault.mem = 8192; // the real thing is slow on purpose
   final tile = find.descendant(
     of: find.byType(PackEditor),
     matching: find.byType(TraySticker),
@@ -261,6 +265,7 @@ void main() {
       s.unpinned.add(id);
     }
     await show(t, s, const Scaffold(body: PacksScreen()));
+    expect(find.text('Pinned'), findsNothing, reason: 'the line says it');
     Future<void> drag(String name, Finder to, double by) async {
       final handle = find.descendant(
         of: find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
@@ -280,7 +285,7 @@ void main() {
 
     await drag('Pets', find.byKey(const ValueKey('not pinned')), 60);
     expect(s.unpinned, contains('local:pets'));
-    await drag('Pets', find.text('Pinned'), 60);
+    await drag('Pets', find.byType(ListTile).first, -45);
     expect(s.unpinned, isNot(contains('local:pets')));
     expect(PackTab.ordered(s).first.id, 'local:pets');
     expect(PackTab.ordered(s).map((p) => p.id).toSet(), all.toSet());
@@ -368,7 +373,7 @@ void main() {
     final copy = await open(fresh: false);
     expect(copy.packsOpen, isFalse);
     expect(copy.hiddenPacks, {'local:pets'});
-    copy.resetHidden();
+    await copy.resetHidden();
     expect(copy.myStickers, isEmpty);
     expect(copy.hiddenPacks, isEmpty);
   });
@@ -398,6 +403,38 @@ void main() {
     await t.tap(find.byTooltip('Unpin $last'));
     await settle(t);
     expect(order().last, last);
+
+    // They can be put in any order, and stay hidden.
+    final before = order();
+    final list = find.byType(CustomScrollView);
+    await t.drag(list, const Offset(0, -900));
+    await settle(t);
+    final handle = find.descendant(
+      of: find.ancestor(
+        of: find.text(before[2]),
+        matching: find.byType(ListTile),
+      ),
+      matching: find.byIcon(Icons.drag_handle_rounded),
+    );
+    final from = t.getCenter(handle);
+    final g = await t.startGesture(from);
+    await t.pump(const Duration(milliseconds: 100));
+    final to = t.getCenter(find.text(before[0])).dy - 20;
+    for (var i = 1; i <= 10; i++) {
+      await g.moveTo(Offset(from.dx, from.dy + (to - from.dy) * i / 10));
+      await t.pump(const Duration(milliseconds: 60));
+    }
+    await t.pump(const Duration(milliseconds: 300));
+    await g.up();
+    await settle(t);
+    expect(order(), [before[2], before[0], before[1]]);
+    expect(s.hiddenPacks.length, 3);
+    final copy = await open(fresh: false);
+    copy.openPacks(true);
+    await show(t, copy, const Scaffold(body: PacksScreen()));
+    await t.drag(list, const Offset(0, -900));
+    await settle(t);
+    expect(order(), [before[2], before[0], before[1]]);
   });
 
   testWidgets('holding a pack merges it with another', (t) async {
@@ -449,7 +486,7 @@ void main() {
     await t.tap(find.byTooltip('Stop selecting'));
     s.openPacks(false);
     await settle(t);
-    await t.drag(find.byType(ReorderableListView), const Offset(0, 900));
+    await t.drag(find.byType(CustomScrollView), const Offset(0, 900));
     await settle(t);
 
     // A built-in pack goes into your own one, under a name you choose.
@@ -491,6 +528,57 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('a shop pack shows its stickers before you add it', (t) async {
+    final s = await open();
+    final art = [
+      for (var i = 0; i < 9; i++)
+        File('../sticker-packs/besharam/besharam_$i.webp').readAsBytesSync(),
+    ];
+    final pack = CatalogPack.of({
+      'id': 'besharam',
+      'name': 'Besharam',
+      'hash': 'a' * 64,
+      'size': 1000,
+      'count': 9,
+      'cover': base64Encode(art.first),
+      'tags': <String>[],
+    });
+    var tries = 0;
+    bool? added;
+    await show(
+      t,
+      s,
+      Scaffold(
+        body: Builder(
+          builder: (c) => TextButton(
+            onPressed: () async => added = await showModalBottomSheet<bool>(
+              context: c,
+              isScrollControlled: true,
+              builder: (_) => PackPreview(
+                pack,
+                load: () async =>
+                    ++tries == 1 ? throw const SocketException('') : art,
+                label: 'Add',
+                enabled: true,
+              ),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('go'));
+    await settle(t);
+    expect(find.text('9 stickers'), findsOneWidget);
+    await t.tap(find.text('Try again'));
+    await settle(t);
+    expect(find.byType(Image), findsNWidgets(9));
+    await t.tap(find.text('Add'));
+    await settle(t);
+    expect(added, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('the shop does not tell that a hidden pack is yours', (t) async {
     final s = await open();
     final hash = 'a' * 64;
@@ -520,6 +608,18 @@ void main() {
     s.openPacks(false);
     await t.pump();
     expect(find.text('Added'), findsOneWidget);
+    // One you have opens from this phone.
+    await t.tap(find.text('Spicy'));
+    await settle(t);
+    expect(
+      find.descendant(
+        of: find.byType(PackPreview),
+        matching: find.byType(TraySticker),
+      ),
+      findsOneWidget,
+    );
+    await t.tapAt(const Offset(200, 20));
+    await settle(t);
     s.hidePack('server:spicy', true);
     await t.pump();
     expect(find.text('Added'), findsNothing);

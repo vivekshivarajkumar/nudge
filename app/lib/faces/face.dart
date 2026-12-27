@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
@@ -19,20 +21,27 @@ const faceColors = [
 /// Uploaded pictures use [PhotoRef]. Older versions also used sticker IDs.
 (String, Color?) _read(String id) {
   final cut = id.indexOf('~');
-  if (cut < 0) return (id, null);
-  final n = int.tryParse(id.substring(cut + 1)) ?? -1;
-  return (id.substring(0, cut), n < 0 ? null : faceColors.elementAtOrNull(n));
+  final n = cut < 0 ? -1 : int.tryParse(id.substring(cut + 1)) ?? -1;
+  final base = cut < 0 ? id : id.substring(0, cut);
+  return (
+    base == _logo ? _characters[max(n, 0) % _characters.length] : base,
+    n < 0 ? null : faceColors.elementAtOrNull(n),
+  );
 }
+
+/// The light blue one is the logo, so nobody wears it. People who still have it
+/// from 1.3.10 and before are shown as one of the others.
+const _logo = 'orb';
+final _characters = orbFaces.keys.toList();
 
 NudgeEmoji? _heart(String base) => base.startsWith('heart-')
     ? NudgeEmoji.values.asNameMap()[base.substring(6)]
     : null;
 
 const orbFaces = {
-  Brand.avatar: Orb.aqua,
-  'orb-blue': Orb.blue,
+  Brand.avatar: Orb.sunset,
   'orb-mint': Orb.mint,
-  'orb-sunset': Orb.sunset,
+  'orb-blue': Orb.grape, // looked too much like the logo
 };
 
 /// False for anything this app cannot draw, as it may come from a friend.
@@ -45,6 +54,13 @@ bool isFace(String id) {
 
 /// What new people start with, until they choose.
 const firstFace = Brand.avatar;
+
+/// For somebody new, until their own picture is here.
+String friendFace(String id) {
+  final n = int.tryParse(id.substring(0, min(id.length, 6)), radix: 16) ?? 0;
+  return '${_characters[n % _characters.length]}~'
+      '${n ~/ _characters.length % faceColors.length}';
+}
 
 String faceBase(String id) => _read(id).$1;
 bool isAvatar(String id) {

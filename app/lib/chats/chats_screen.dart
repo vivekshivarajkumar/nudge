@@ -44,7 +44,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _tapMascot() {
     final store = StoreScope.read(context);
-    if (store.hiddenOpen) return store.lock();
+    if (store.hiddenOpen) {
+      store.lock();
+      return;
+    }
     FocusScope.of(context).unfocus();
     widget.dropped.value = false;
     setState(() => _locking = !_locking);
@@ -82,11 +85,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
               item(
                 c.hidden ? Cute.unlock : Cute.lock,
                 c.hidden ? 'Unhide chat' : 'Hide chat',
-                () {
-                  store.setHidden(c, !c.hidden);
-                  if (c.hidden && !store.hasPattern) {
-                    setState(() => _locking = true);
+                () async {
+                  // Without a pattern there is nothing to hide it behind.
+                  if (!c.hidden && !store.hasPattern) {
+                    if (!await askWho(context)) return;
                   }
+                  store.setHidden(c, !c.hidden);
                 },
                 note: c.hidden
                     ? 'Show it in the normal list again'

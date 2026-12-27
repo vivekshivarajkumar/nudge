@@ -106,10 +106,16 @@ class Wire {
 }
 
 class Person {
-  final account = Account.fromSeed(na, na.randombytes.buf(32));
+  late final Account account;
   final Wire wire;
   late final Store store;
-  Person({bool old = false}) : wire = Wire(old: old);
+  Person({bool old = false, Person? above}) : wire = Wire(old: old) {
+    Account next;
+    do {
+      next = Account.fromSeed(na, na.randombytes.buf(32));
+    } while (above != null && next.id.compareTo(above.id) < 0);
+    account = next;
+  }
   String get id => account.id;
   XmppTransport get line => store.transport as XmppTransport;
   Chat? chat(Person other) =>
@@ -182,8 +188,8 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<Person> person(String name, {bool old = false}) async {
-    final p = Person(old: old);
+  Future<Person> person(String name, {bool old = false, Person? above}) async {
+    final p = Person(old: old, above: above);
     people.add(p);
     await p.start(name);
     return p;
@@ -337,12 +343,10 @@ void main() {
   });
 
   test('a server that hides the lock cannot go unnoticed', () async {
-    // Who has the lower ID, and so waits for the key, is chance.
-    final seen = <bool>{};
-    for (var i = 0; i < 8 && seen.length < 2; i++) {
-      final a = await person('Asha'), b = await person('Ravi');
-      final low = a.id.compareTo(b.id) < 0 ? a : b, high = low == a ? b : a;
-      if (!seen.add(low == a)) continue;
+    // The lower ID waits for the key. It can be on either side.
+    for (final lowInvites in [true, false]) {
+      final low = await person('Asha'), high = await person('Ravi', above: low);
+      final (a, b) = lowInvites ? (low, high) : (high, low);
       // Public keys are the only packets of this size.
       a.wire.swallow = b.wire.swallow = (n) => n > 1300 && n < 1500;
       b.store.addFriend(a.invite);
@@ -368,7 +372,6 @@ void main() {
       await until(() => low.line.lock(high.id) == SecondLock.on, 'low on');
       await until(() => high.line.lock(low.id) == SecondLock.on, 'high on');
     }
-    expect(seen.length, 2);
   });
 
   test('a signal waits for a message on its way, and still comes', () async {

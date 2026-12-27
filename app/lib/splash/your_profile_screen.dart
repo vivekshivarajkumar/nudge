@@ -13,7 +13,7 @@ import '../widgets/wordmark.dart';
 import '../widgets/common.dart';
 import 'open_chats.dart';
 
-/// Glides in after Welcome, whose mascot becomes the first avatar.
+/// Glides in after Welcome.
 Route<void> yourProfileRoute() => PageRouteBuilder(
   transitionDuration: const Duration(milliseconds: 650),
   reverseTransitionDuration: const Duration(milliseconds: 400),

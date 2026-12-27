@@ -1,4 +1,6 @@
-import 'added.dart' show StickerProgress;
+import 'dart:typed_data';
+
+import 'added.dart' show AddedPack, StickerProgress, TraySticker;
 import '../core/store.dart';
 import 'catalog.dart';
 
@@ -27,6 +29,9 @@ class _StickerShopState extends State<StickerShop> {
 
   bool _loading = false, _failed = false;
   final _busy = <String, StickerProgress>{};
+
+  /// Pictures of packs you looked into, so adding one does not fetch it again.
+  final _seen = <String, List<Uint8List>>{};
 
   @override
   void initState() {
@@ -57,6 +62,7 @@ class _StickerShopState extends State<StickerShop> {
     try {
       await store.installPack(
         pack,
+        pictures: _seen[pack.hash],
         onProgress: (progress) {
           if (mounted) setState(() => _busy[pack.id] = progress);
         },
@@ -80,8 +86,8 @@ class _StickerShopState extends State<StickerShop> {
     }
   }
 
-  Widget _row(Store store, CatalogPack pack) {
-    final progress = _busy[pack.id];
+  /// Yours, when it may show, and whether nothing is missing from it.
+  (AddedPack?, bool) _mine(Store store, CatalogPack pack) {
     var installed = store.installedPack(pack.id);
     // A hidden pack looks like one you never added, unless it is in view.
     if (installed != null &&
@@ -94,11 +100,59 @@ class _StickerShopState extends State<StickerShop> {
     final current =
         installed?.hash == pack.hash &&
         installed?.stickers.length == pack.count;
+    return (installed, current);
+  }
+
+  /// What the button of a pack says and does, if it does anything.
+  (String, VoidCallback?) _action(Store store, CatalogPack pack) {
+    final (installed, current) = _mine(store, pack);
+    if (current) {
+      return widget.fromChat
+          ? ('Open', () => Navigator.pop(context, installed))
+          : ('Added', null);
+    }
+    return (
+      installed == null
+          ? 'Add'
+          : installed.hash == pack.hash
+          ? 'Restore'
+          : 'Update',
+      () => _add(store, pack),
+    );
+  }
+
+  Future<void> _look(Store store, CatalogPack pack) async {
+    final (installed, current) = _mine(store, pack);
+    final (label, act) = _action(store, pack);
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => PackPreview(
+        pack,
+        bodies: current ? installed!.stickers : null,
+        load: () async =>
+            _seen[pack.hash] ??= await StickerCatalog(store.updates!)
+                .download(pack),
+        label: label,
+        enabled: act != null && !_busy.containsKey(pack.id),
+      ),
+    );
+    if (go == true && mounted) act!();
+  }
+
+  Widget _row(Store store, CatalogPack pack) {
+    final progress = _busy[pack.id];
+    final (_, current) = _mine(store, pack);
+    final (label, act) = _action(store, pack);
     return Card(
       color: context.skin.card,
       elevation: 0,
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
+        onTap: () => _look(store, pack),
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         leading: Image.memory(
           pack.cover,
@@ -127,24 +181,7 @@ class _StickerShopState extends State<StickerShop> {
                   semanticsLabel: progress.label,
                 ),
               )
-            : FilledButton.tonal(
-                onPressed: current
-                    ? widget.fromChat
-                          ? () => Navigator.pop(context, installed)
-                          : null
-                    : () => _add(store, pack),
-                child: Text(
-                  current
-                      ? widget.fromChat
-                            ? 'Open'
-                            : 'Added'
-                      : installed == null
-                      ? 'Add'
-                      : installed.hash == pack.hash
-                      ? 'Restore'
-                      : 'Update',
-                ),
-              ),
+            : FilledButton.tonal(onPressed: act, child: Text(label)),
       ),
     );
   }
@@ -458,3 +495,132 @@ void previewPack(
     );
   },
 );
+
+/// Every sticker in a pack of the shop, before you add it. Closes with true
+/// when its button is tapped.
+class PackPreview extends StatefulWidget {
+  final CatalogPack pack;
+
+  /// The stickers on this phone, when you have them all.
+  final List<String>? bodies;
+  final Future<List<Uint8List>> Function() load;
+  final String label;
+  final bool enabled;
+  const PackPreview(
+    this.pack, {
+    super.key,
+    this.bodies,
+    required this.load,
+    required this.label,
+    required this.enabled,
+  });
+
+  @override
+  State<PackPreview> createState() => _PackPreviewState();
+}
+
+class _PackPreviewState extends State<PackPreview> {
+  List<Uint8List>? _pictures;
+  var _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.bodies == null) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _failed = false);
+    try {
+      final pictures = await widget.load();
+      if (mounted) setState(() => _pictures = pictures);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final size = ((MediaQuery.sizeOf(context).width - 64) / 3).clamp(
+      70.0,
+      130.0,
+    );
+    final sharp = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
+    final count = widget.bodies?.length ?? widget.pack.count;
+    return SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.pack.name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+          ),
+          Text(
+            count == 1 ? '1 sticker' : '$count stickers',
+            style: TextStyle(color: skin.muted, fontSize: 15),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: _failed
+                  ? Column(
+                      children: [
+                        Text(
+                          'Can’t show the stickers right now',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: skin.muted, fontSize: 16),
+                        ),
+                        TextButton(
+                          onPressed: _load,
+                          child: const Text('Try again'),
+                        ),
+                      ],
+                    )
+                  : Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 14,
+                      runSpacing: 14,
+                      children: [
+                        for (var i = 0; i < count; i++)
+                          SizedBox.square(
+                            dimension: size,
+                            child: switch ((widget.bodies, _pictures)) {
+                              (final bodies?, _) => TraySticker(
+                                bodies[i],
+                                size: size,
+                              ),
+                              (_, final pictures?) => Image.memory(
+                                pictures[i],
+                                cacheWidth: sharp,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) => const SizedBox(),
+                              ),
+                              _ => DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: skin.ink.withValues(alpha: .05),
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                            },
+                          ),
+                      ],
+                    ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            child: BigButton(
+              widget.label,
+              onPressed: widget.enabled
+                  ? () => Navigator.pop(context, true)
+                  : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

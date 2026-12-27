@@ -35,6 +35,7 @@ import '../links/gif_card.dart';
 import '../links/video_link.dart';
 import '../widgets/common.dart';
 import 'add_friend.dart';
+import 'scan_friend.dart' show IdBlocks;
 import 'chat_themes.dart';
 import '../voice/recorder.dart';
 import '../voice/voice.dart';
@@ -788,6 +789,8 @@ class _Request extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: context.skin.ink, fontSize: 15.5),
               ),
+              const SizedBox(height: 10),
+              IdBlocks(chat.id),
               const SizedBox(height: 12),
               BigButton('Accept', onPressed: () => store.accept(chat)),
               TextButton(

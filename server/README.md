@@ -38,7 +38,7 @@ The steps are in the [main README](../README.md#run-your-own-server). Good to kn
 - **Without Docker:** `DOMAIN=chat.example.com TRUST_PROXY=1 npm start`, behind any proxy that adds HTTPS and `X-Forwarded-For`. The app refuses a server without HTTPS.
 - **One container:** `docker compose` starts two, this server and Caddy for HTTPS. If something in front already adds HTTPS, run only the server: `docker build -t nudge-server .` then `docker run -d --restart unless-stopped -e DOMAIN=chat.example.com -e TRUST_PROXY=1 -p 127.0.0.1:5280:5280 -v nudge-messages:/app/data nudge-server`, and point the proxy at port 5280.
 - **Check it:** `https://chat.example.com/health` answers 200.
-- **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to nudge-main for the app. Set `APP_SITE` to change that.
+- **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to nudge-main for the app. Set `APP_SITE` to change that. `APP_CERT` (Worker) is the SHA-256 of the app's signing certificate; with it, Android opens the links in the app.
 - App updates always come from nudge-main.
 
 ## App updates
@@ -55,5 +55,5 @@ It has its own sign-in mechanism and no rosters, presence, groups or federation,
 - Upgraded phones use Olm for forward secrecy. The relay treats encrypted frames as opaque. Coordinate both app upgrades and drain old-format traffic first.
 - The relay hashes mailbox identifiers, scopes sender tags to a mailbox and hashes retry IDs. Someone who knows the public IDs can still match them. The Cloudflare runtime uses the receiving phone's ID for routing. The queue does not store IP addresses.
 - Existing queue rows migrate when the queue opens. Account for older database copies and backups separately. Rolling back the server without migrating the tags back will strand queued rows.
-- Acknowledgement deletes the row. Pending messages default to three days (previously 14). Set `QUEUE_DAYS` to override. Timestamps round down to the hour, and expiration runs on a schedule. The Worker sweeps daily, so delivery and deletion times can vary.
+- Acknowledgement deletes the row. Pending messages default to three days (previously 14). Set `QUEUE_DAYS` to override. Timestamps round down to the hour, the phone is told that hour, and expiration runs on a schedule. The Worker sweeps daily, so delivery and deletion times can vary.
 - Get an independent security review.
