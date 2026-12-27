@@ -16,5 +16,5 @@ export function readLetter(header) {
 /** Raw bytes take less room than the base64 they become in the stream. */
 export const maxLetter = (config) => Math.floor((config.maxStanza * 3) / 4) - 1024;
 
-/** Answers of POST /send. */
+/** Answers of POST /send. Only friends are told that it is full. */
 export const STORED = 204, WRONG_DOOR = 403, FULL = 507;

@@ -190,12 +190,9 @@ export class Stream {
     // "Typing" is worth nothing later, so it is passed on and never stored.
     if (node.getChild('no-store', HINTS)) return this.router.pass(this.id, to, mid, body);
     // The sender is the signed-in ID. Any "from" the phone writes is ignored.
-    const kept = await this.router.send(this.id, to, mid, body);
-    this.#write(
-      kept
-        ? el('stored', { xmlns: E2E, id: mid })
-        : el('refused', { xmlns: E2E, id: mid, reason: 'queue-full' }),
-    );
+    // The answer never depends on their mailbox: see Queue.
+    await this.router.send(this.id, to, mid, body);
+    this.#write(el('stored', { xmlns: E2E, id: mid }));
   }
 
   /** Something that is only worth having now. No seq, so nothing to confirm. */

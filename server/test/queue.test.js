@@ -35,17 +35,26 @@ test('mailbox migration preserves retries and acknowledgement without raw IDs', 
   }
 });
 
-test('made-up senders cannot take the room friends have', () => {
+test('made-up senders cannot take the room friends have, or keep others out', () => {
   const db = openDb(':memory:');
   try {
     const queue = new Queue(db.sql, { maxQueue: 100, queueDays: 3 });
     const fill = (from, n) =>
-      Array.from({ length: n }, (_, i) => queue.add('me', from, `${from}-${i}`, 'x')).filter(Boolean).length;
-    let junk = 0;
-    for (let i = 0; i < 20; i++) junk += fill(`stranger${i}`, 30);
-    assert.equal(junk, 40);
-    assert.equal(fill('invite', 5), 0);
+      Array.from({ length: n }, (_, i) => queue.add('me', from, `${from}-${i}`, from)).filter(Boolean).length;
+    const waiting = () => queue.after('me', 0).map((r) => r.body);
+    const count = (from) => waiting().filter((b) => b === from).length;
     assert.equal(fill('friend', 70), 60);
+    // Every one is answered the same, and only so many are kept.
+    for (let i = 0; i < 20; i++) assert.equal(fill(`stranger${i}`, 30), 30);
+    assert.equal(waiting().length, 100);
+    assert.equal(count('friend'), 60);
+    // Whoever takes most room makes way, so a new request stays.
+    queue.add('me', 'someone new', 'their-request', 'request');
+    fill('loud', 300);
+    assert.equal(count('request'), 1);
+    assert.equal(waiting().length, 100);
+    assert.equal(count('friend'), 60);
+    assert.equal(fill('friend', 60), 60, 'a retry is not new');
   } finally {
     db.close();
   }
