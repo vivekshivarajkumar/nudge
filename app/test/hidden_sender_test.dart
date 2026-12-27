@@ -63,7 +63,7 @@ class Wire {
       _open.add(phone);
       phone.listen((d) {
         if ('$d'.startsWith('<message')) signed.add('$d');
-        up.add(d);
+        if (up.readyState == WebSocket.open) up.add(d); // or just cut
       }, onDone: up.close);
       up.listen((d) {
         if (phone.readyState != WebSocket.open) return; // just cut

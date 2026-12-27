@@ -99,6 +99,12 @@ class _StickerTrayState extends State<StickerTray> {
       MaterialPageRoute(builder: (_) => const StickerShop(fromChat: true)),
     );
     if (!mounted || selected == null) return;
+    // Chosen for this chat, so it belongs in the tray.
+    StoreScope.read(context).pinPack(switch (selected) {
+      AddedPack p => p.key,
+      StickerPack p => p.stickers.first.id,
+      _ => '',
+    }, true);
     if (selected is AddedPack) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _selectKey(selected.key);
@@ -154,7 +160,11 @@ class _StickerTrayState extends State<StickerTray> {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final store = StoreScope.of(context);
-    final next = PackTab.ordered(store, scores: _scores);
+    final next = PackTab.ordered(
+      store,
+      scores: _scores,
+      only: (id) => !store.unpinned.contains(id),
+    );
     if (!_dragging) {
       _tabs = next;
       final id = _selectedKey;
@@ -194,9 +204,11 @@ class _StickerTrayState extends State<StickerTray> {
                                   label: const Text('Retry sticker download'),
                                 )
                               : Text(
-                                  store.classicEdits.values.any(
-                                        (e) => e.removed.isNotEmpty,
-                                      )
+                                  store.unpinned.isNotEmpty
+                                      ? 'Pin packs in the Stickers tab'
+                                      : store.classicEdits.values.any(
+                                          (e) => e.removed.isNotEmpty,
+                                        )
                                       ? 'Find packs in the sticker shop'
                                       : 'Loading sticker packs…',
                                 ),
@@ -340,7 +352,12 @@ class _StickerTrayState extends State<StickerTray> {
   }
 
   Widget _recents(Store store) {
-    final items = store.trayHistory.items;
+    final tucked = store.tuckedAway;
+    final items = [
+      for (final item in store.trayHistory.items)
+        if (!tucked.contains(item.$2) && !tucked.contains(namedOf(item.$2)?.$1))
+          item,
+    ];
     final skin = context.skin;
     return Column(
       children: [

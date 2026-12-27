@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/haptics.dart';
 import '../core/store.dart';
+import '../core/theme.dart';
 
 /// Shown behind the chat card, which slides away when the mascot is tapped.
 class PatternLock extends StatefulWidget {
@@ -12,10 +13,46 @@ class PatternLock extends StatefulWidget {
 
   /// Only asks who you are and opens nothing.
   final bool check;
-  const PatternLock({super.key, required this.onClose, this.check = false});
+
+  /// Offers the fingerprint too, when it is switched on.
+  final bool finger;
+  const PatternLock({
+    super.key,
+    required this.onClose,
+    this.check = false,
+    this.finger = true,
+  });
   @override
   State<PatternLock> createState() => _PatternLockState();
 }
+
+/// Asks for the pattern or a finger, and opens nothing by itself. Without a
+/// pattern yet, it lets you set one.
+Future<bool> askWho(BuildContext context, {bool finger = true}) async =>
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.skin.strong,
+      enableDrag: false, // drawing downwards must not close it
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: PatternLock(
+                  check: true,
+                  finger: finger,
+                  onClose: () => Navigator.pop(sheet, true),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ) ??
+    false;
 
 class _PatternLockState extends State<PatternLock> {
   static const _side = 276.0, _cell = _side / 3;
@@ -60,7 +97,7 @@ class _PatternLockState extends State<PatternLock> {
     } else if (_first == null) {
       _first = drawn;
     } else if (_first!.join() == drawn.join()) {
-      store.setPattern(drawn);
+      store.setPattern(drawn, open: !widget.check);
       return widget.onClose();
     } else {
       _first = null;
@@ -76,7 +113,9 @@ class _PatternLockState extends State<PatternLock> {
   }
 
   Future<void> _byFinger() async {
-    final problem = await StoreScope.read(context).unlockByFinger();
+    final problem = widget.check
+        ? await StoreScope.read(context).checkFinger()
+        : await StoreScope.read(context).unlockByFinger();
     if (!mounted) return;
     if (problem == null) return widget.onClose();
     setState(() => _error = problem.isEmpty ? null : problem);
@@ -92,10 +131,11 @@ class _PatternLockState extends State<PatternLock> {
             : store.hasPattern
             ? 'Draw your pattern'
             : _first == null
-            ? 'Set a pattern for hidden chats'
+            ? 'Set a pattern for hidden chats and packs'
             : 'Draw it once more to confirm');
     // No box of its own: it sits on the coloured page behind the chat card.
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 14),
         AnimatedSwitcher(
@@ -103,6 +143,7 @@ class _PatternLockState extends State<PatternLock> {
           child: Text(
             title,
             key: ValueKey(title),
+            textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 18,
@@ -133,7 +174,7 @@ class _PatternLockState extends State<PatternLock> {
             ),
           ),
         ),
-        if (!widget.check && store.profile.fingerprint && store.hasPattern)
+        if (widget.finger && store.profile.fingerprint && store.hasPattern)
           IconButton(
             tooltip: 'Use fingerprint',
             onPressed: _byFinger,

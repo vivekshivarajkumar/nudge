@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../chats/pattern_lock.dart' show askWho;
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
@@ -132,6 +133,19 @@ class _PackEditorState extends State<PackEditor> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _hide(Store store, PackTab pack) async {
+    if (!store.hasPattern && !await askWho(context)) return;
+    if (!mounted) return;
+    store.hidePack(pack.id, true);
+    toast(
+      context,
+      store.unpinned.contains(pack.id)
+          ? 'Hidden from Stickers'
+          : 'Hidden from Stickers. Still pinned to your chat tray',
+    );
+    Navigator.pop(context);
   }
 
   Future<void> _rename(Store store, PackTab pack) async {
@@ -350,6 +364,12 @@ class _PackEditorState extends State<PackEditor> {
                         textAlign: TextAlign.center,
                         style: skin.rowNote,
                       ),
+                      if (!loose && !store.hiddenPacks.contains(pack.id))
+                        TextButton.icon(
+                          onPressed: () => _hide(store, pack),
+                          icon: const Icon(Icons.visibility_off_rounded),
+                          label: const Text('Hide pack'),
+                        ),
                       if (away > 0)
                         TextButton(
                           onPressed: () => store.restoreClassics(classic!),

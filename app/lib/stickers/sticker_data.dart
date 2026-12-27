@@ -518,7 +518,12 @@ final friendsPack = StickerPack(
 final builtInPacks = [friendsPack, ...packs];
 
 final _byId = {
-  for (final p in [..._retired, ..._legacyPacks, ...builtInPacks])
+  for (final p in [
+    ..._retired,
+    ..._legacyPacks,
+    ..._withdrawn,
+    ...builtInPacks,
+  ])
     for (final s in p.stickers) s.id: s,
 };
 
@@ -526,16 +531,10 @@ bool isSticker(String id) => _byId.containsKey(id);
 Sticker stickerById(String id) => _byId[id] ?? packs.first.stickers.first;
 
 /// Stickers that suit any sweet name in place of their own words.
-const nameStickers = [
-  'pals_1',
-  'ishq_4',
-  'mochi_4',
-  'tiny_0',
-  'ishq_1',
-  'pals_8',
-];
+const nameStickers = ['pals_1', 'mochi_4', 'tiny_0', 'pals_8'];
 const _oldNames = [
   'bb_hug', 'cp_rose', 'cp_kiss', 'bb_dance', 'cp_hug', 'crazy', //
+  'ishq_4', 'ishq_1',
 ];
 
 /// Splits `sticker|name`. Null when it is not one of [nameStickers].

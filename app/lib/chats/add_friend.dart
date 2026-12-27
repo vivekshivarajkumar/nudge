@@ -5,8 +5,8 @@ import 'package:share_plus/share_plus.dart';
 import '../core/identity.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
-import '../stickers/sticker_view.dart';
 import '../widgets/common.dart';
+import '../widgets/nudge_orb.dart';
 import 'chat_screen.dart';
 
 Invite myInvite(Store store) =>
@@ -60,7 +60,7 @@ Future<void> openInvite(BuildContext context, String text) async {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const StickerView('yaar_0', size: 120, play: true),
+            const NudgeOrb(size: 116, mood: OrbMood.happy, gaze: 0),
             const SizedBox(height: 10),
             const Text(
               'Add this friend?',

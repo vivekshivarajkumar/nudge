@@ -17,11 +17,30 @@ if (publish && pub !== readFileSync('../signing-keys/nudge-updates.pub', 'utf8')
   throw Error('Wrong catalog signing key');
 if (!publish) writeFileSync(join(out,'test.pub'),pub);
 
+const stem = f => f.slice(0,f.lastIndexOf('.'));
+
+// The app reads this in lib/stickers/sticker_voice.dart. Older apps, which take
+// up to 500 KB, just show the picture.
+function withVoice(picture, file) {
+  const seconds = Number(execFileSync('ffprobe',['-v','error','-show_entries','format=duration','-of','csv=p=0',file],{encoding:'utf8'}));
+  if (!(seconds > 0 && seconds <= 15)) throw Error('A voice must be at most 15 seconds: ' + file);
+  const sound = execFileSync('ffmpeg',['-v','error','-i',file,'-map','0:a:0','-map_metadata','-1','-fflags','+bitexact',
+    '-flags:a','+bitexact','-ac','1','-ar','44100','-b:a','64k','-f','mp3','-'],{maxBuffer:2_000_000});
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(sound.length);
+  const all = Buffer.concat([picture,sound,size,Buffer.from('NUDGEVOX')]);
+  if (all.length > 500000) throw Error('Picture and voice together exceed 500 KB: ' + file);
+  return all;
+}
+
 function build(id) {
   if (!/^[a-z0-9-]{1,48}$/.test(id)) throw Error('Invalid pack folder: ' + id);
   const dir = join(root,id);
   const { name, tags = [], classic = false, hidden = false, order = 999 } = JSON.parse(readFileSync(join(dir,'pack.json')));
   const files = readdirSync(dir).filter(f => f.endsWith('.webp')).sort();
+  const sounds = readdirSync(dir).filter(f => /\.(mp3|ogg|opus|m4a|aac|wav)$/.test(f));
+  const lost = sounds.find(s => !files.some(f => stem(f) === stem(s)));
+  if (lost) throw Error('No sticker for this voice: ' + id + '/' + lost);
   if (typeof name !== 'string' || !name.trim() || name.length > 40 || !Array.isArray(tags)
       || tags.some(t => typeof t !== 'string') || files.length < 1 || files.length > 60)
     throw Error('Invalid metadata or sticker count: ' + id);
@@ -41,6 +60,8 @@ function build(id) {
       const info = execFileSync('webpinfo',[join(work,file)],{ encoding:'utf8' });
       const dims = [...info.matchAll(/(?:Width|Height):\s*(\d+)/g)];
       if (!dims.length || dims.some(m=>Number(m[1])>1024)) throw Error('Image dimensions must be at most 1024: '+f);
+      const voice = sounds.find(s => stem(s) === stem(f));
+      if (voice) writeFileSync(join(work,file),withVoice(bytes,join(dir,voice)));
     }
     for (const file of names) utimesSync(join(work,file),946684800,946684800);
     const zip = execFileSync('zip',['-X','-0','-q','-',...names],{
@@ -50,7 +71,7 @@ function build(id) {
     const hash = createHash('sha256').update(zip).digest('hex');
     writeFileSync(join(out,hash+'.zip'),zip);
     const cover = execFileSync('cwebp',['-quiet','-resize','128','0','-q','78',join(work,'00.webp'),'-o','-']);
-    console.log(id, files.length, 'stickers', hash+'.zip');
+    console.log(id, files.length, 'stickers', sounds.length, 'voices', hash+'.zip');
     return { id,name,tags,classic,hidden,order,count:files.length,hash,size:zip.length,cover:cover.toString('base64') };
   } finally { rmSync(work,{recursive:true,force:true}); }
 }

@@ -24,7 +24,11 @@ import 'add_friend.dart';
 import 'chat_screen.dart';
 import 'look_picker.dart';
 import 'open_locks.dart';
+import 'friend_page.dart';
+import '../widgets/heart_reveal.dart' show heartPath;
+import 'kylo_invite.dart';
 import 'pattern_lock.dart';
+import 'set_up.dart';
 
 class ChatsScreen extends StatefulWidget {
   /// True while the card is lowered to show the app themes.
@@ -88,6 +92,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     ? 'Show it in the normal list again'
                     : 'Tap the face beside Nudge to see it later',
               ),
+              if (!c.isDemo)
+                item(
+                  Cute.close,
+                  'Block',
+                  () => askBlock(context, c),
+                  note: 'They can no longer reach you',
+                ),
               item(Cute.trash, 'Delete chat', () async {
                 if (await confirm(
                   context,
@@ -331,6 +342,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ),
                     ),
                   ),
+                if (chats.isEmpty && _query.isEmpty && !store.hiddenOpen)
+                  const SliverToBoxAdapter(child: SetUpCard()),
                 if (chats.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -354,8 +367,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       onLongPress: () => _options(chats[i]),
                     ),
                   ),
-                  if (_query.isEmpty && !store.hiddenOpen)
-                    const SliverToBoxAdapter(child: _InviteRow()),
+                  if (_query.isEmpty && !store.hiddenOpen) ...const [
+                    SliverToBoxAdapter(child: SetUpCard()),
+                    SliverToBoxAdapter(child: _InviteRow()),
+                  ],
                 ],
               ],
             ),
@@ -417,7 +432,8 @@ class _InviteRow extends StatelessWidget {
 class MascotButton extends StatefulWidget {
   final bool open;
 
-  /// Winks every few seconds until the hidden news is read.
+  /// Shakes with heart eyes and changing colors, again and again, until the
+  /// hidden news is read.
   final bool waiting;
   final VoidCallback onTap;
   const MascotButton({
@@ -432,20 +448,33 @@ class MascotButton extends StatefulWidget {
 
 class _MascotButtonState extends State<MascotButton>
     with TickerProviderStateMixin {
-  late final _wink = AnimationController(
+  late final _shake = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 2200),
   );
+  static const _colors = [
+    Orb.rose,
+    Orb.sunset,
+    Orb.mint,
+    Orb.blue,
+    Orb.ember,
+    Orb.aqua,
+  ];
   Timer? _again;
 
   void _watch() {
     if (!widget.waiting) {
       _again?.cancel();
       _again = null;
-    } else {
-      _again ??= Timer.periodic(const Duration(milliseconds: 3200), (_) {
-        if (!_c.isAnimating) _wink.forward(from: 0);
-      });
+      _shake.value = 0;
+    } else if (_again == null) {
+      void go() {
+        if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+        if (!_c.isAnimating) _shake.forward(from: 0);
+      }
+
+      _again = Timer.periodic(const Duration(milliseconds: 3800), (_) => go());
+      WidgetsBinding.instance.addPostFrameCallback((_) => go());
     }
   }
 
@@ -474,7 +503,7 @@ class _MascotButtonState extends State<MascotButton>
   void dispose() {
     _rings.removeListener(_beat);
     _again?.cancel();
-    _wink.dispose();
+    _shake.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -489,21 +518,43 @@ class _MascotButtonState extends State<MascotButton>
       duration: const Duration(milliseconds: 380),
       curve: Curves.easeOut,
       builder: (_, open, _) => AnimatedBuilder(
-        animation: Listenable.merge([_c, _wink]),
+        animation: Listenable.merge([_c, _shake]),
         builder: (_, _) {
           final t = _c.value, fade = 1 - t;
-          final wink = sin(_wink.value * pi);
+          final s = _shake.value;
+          // Three bursts, each one a quick left and right that dies down.
+          final burst = s * 3 % 1;
+          final calm = 1 - burst;
+          final shake = sin(burst * pi * 8) * calm;
+          final color = widget.waiting
+              ? _colors[(s * 2 * _colors.length).floor() % _colors.length]
+              : Orb.aqua;
           return CustomPaint(
-            foregroundPainter: _c.isAnimating ? _FlyingDots(t) : null,
-            child: Transform.rotate(
-              angle: sin(t * pi * 8) * .2 * fade,
-              child: Transform.scale(
-                // Two beats, the first one stronger.
-                scale: 1 + .38 * sin(t * pi * 2).abs() * fade + .14 * wink,
-                child: NudgeOrb(
-                  size: 40,
-                  mood: t > 0 && t < .8 ? OrbMood.happy : OrbMood.calm,
-                  blink: max(open, min(1, wink * 1.4)),
+            foregroundPainter: _c.isAnimating
+                ? _FlyingDots(t)
+                : _shake.isAnimating
+                ? _FlyingDots(s, hearts: true)
+                : null,
+            child: Transform.translate(
+              offset: Offset(3.5 * shake, 0),
+              child: Transform.rotate(
+                angle: sin(t * pi * 8) * .2 * fade + .3 * shake,
+                child: Transform.scale(
+                  // Two beats, the first one stronger.
+                  scale:
+                      1 +
+                      .38 * sin(t * pi * 2).abs() * fade +
+                      .16 * sin(burst * pi),
+                  child: NudgeOrb(
+                    size: 40,
+                    orb: color,
+                    mood: widget.waiting
+                        ? OrbMood.love
+                        : t > 0 && t < .8
+                        ? OrbMood.happy
+                        : OrbMood.calm,
+                    blink: open,
+                  ),
                 ),
               ),
             ),
@@ -514,10 +565,11 @@ class _MascotButtonState extends State<MascotButton>
   );
 }
 
-/// Small dots that float off the logo when somebody writes.
+/// Small dots that float off the logo when somebody writes, or hearts.
 class _FlyingDots extends CustomPainter {
   final double t;
-  _FlyingDots(this.t);
+  final bool hearts;
+  _FlyingDots(this.t, {this.hearts = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -532,11 +584,14 @@ class _FlyingDots extends CustomPainter {
         ((t - i * .07) / .72).clamp(0.0, 1.0),
       );
       if (k == 0 || k == 1) continue;
-      canvas.drawCircle(
-        from + Offset(dx, dy) * (.45 + .75 * k),
-        4 - 1.5 * k,
-        Paint()..color = Colors.white.withValues(alpha: 1 - k * k),
-      );
+      final at = from + Offset(dx, dy) * (.45 + .75 * k);
+      final paint = Paint()
+        ..color = (hearts ? const Color(0xFFFF7FAF) : Colors.white).withValues(
+          alpha: 1 - k * k,
+        );
+      hearts
+          ? canvas.drawPath(heartPath(at, 6), paint)
+          : canvas.drawCircle(at, 4 - 1.5 * k, paint);
     }
   }
 
@@ -670,17 +725,14 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = context.skin;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 12, 32, 24),
+      padding: const EdgeInsets.fromLTRB(32, 10, 32, 16),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          StickerView(
-            searching ? 'mochi_7' : 'yaar_0',
-            size: searching ? 150 : 210,
-            caption: false,
-            play: true,
-          ),
-          const SizedBox(height: 18),
+          searching
+              ? const NudgeOrb(size: 120, mood: OrbMood.sad, gaze: 0)
+              : const KyloInvite(),
+          const SizedBox(height: 12),
           Text(
             searching ? 'Nobody with that name' : 'Invite your people',
             textAlign: TextAlign.center,
@@ -693,11 +745,11 @@ class _Empty extends StatelessWidget {
           if (!searching) ...[
             const SizedBox(height: 6),
             Text(
-              'Send your link. When they open it, you can chat.',
+              'Send your link. They open it, you chat.',
               textAlign: TextAlign.center,
               style: TextStyle(color: skin.muted, fontSize: 16),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 14),
             Builder(
               builder: (button) => FilledButton.icon(
                 onPressed: () => shareInvite(button),

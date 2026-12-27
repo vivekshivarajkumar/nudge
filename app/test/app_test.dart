@@ -51,6 +51,8 @@ import 'package:nudge/links/link_text.dart';
 import 'package:nudge/links/video_link.dart';
 import 'package:nudge/main.dart';
 import 'package:nudge/home.dart';
+import 'package:nudge/chats/chats_screen.dart';
+import 'package:nudge/profile/profile_screen.dart';
 import 'package:nudge/stickers/emoji_page.dart';
 import 'package:nudge/stickers/sticker_data.dart';
 import 'package:nudge/stickers/sticker_view.dart';
@@ -610,11 +612,23 @@ void main() {
     expect(ids.toSet().length, ids.length);
     List<String> hits(String t) => suggestStickers(t).map((s) => s.id).toList();
     expect(hits('Good night!'), contains('pals_4'));
-    expect(hits('வணக்கம்'), contains('tamil_0'));
-    expect(hits('नमस्ते'), contains('hindi_0'));
+    // Taken out: no longer offered, still shown in old messages.
+    for (final (words, id) in [
+      ('வணக்கம்', 'tamil_0'),
+      ('नमस्ते', 'hindi_0'),
+      ('తిన్నావా?', 'telugu_6'),
+    ]) {
+      expect(hits(words), isEmpty);
+      expect(ids, isNot(contains(id)));
+      expect(stickerById(id).id, id);
+    }
+    expect(
+      [for (final p in packs) p.name],
+      ['Oye Yaar', 'Panda & Chiku', 'Peachy Paws', 'Bun & Pip'],
+    );
+    expect(namedOf('ishq_4|Kanna'), ('ishq_4', 'Kanna'));
+    expect(nameStickers, isNot(contains('ishq_4')));
     expect(hits('nothing here'), isEmpty);
-    expect(hits('తిన్నావా?'), contains('telugu_6'));
-    expect(hits('சாப்பிட்டியா?'), contains('tamil_6'));
     expect(hits('I am on my way!').first, 'yaar_5');
     expect(hits('come over'), isEmpty);
     expect(hits("I don't love you"), isEmpty);
@@ -702,16 +716,17 @@ void main() {
     await t.tap(find.byTooltip('Sticker shop'));
     await t.pumpAndSettle();
     expect(find.byType(StickerShop), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'telugu');
+    await t.enterText(find.byType(TextField), 'peachy');
     await t.pump();
-    expect(find.text('Chennai Mates'), findsNothing);
-    await t.tap(find.text('Telugu Drama'));
+    expect(find.text('Bun & Pip'), findsNothing);
+    expect(find.text('Telugu Drama'), findsNothing);
+    await t.tap(find.text('Peachy Paws'));
     await t.pumpAndSettle();
     await t.tap(find.text('Open in chat'));
     await t.pumpAndSettle();
-    expect(find.text('Telugu Drama'), findsOneWidget);
+    expect(find.text('Peachy Paws'), findsOneWidget);
     expect(
-      find.byWidgetPredicate((w) => w is StickerView && w.id == 'drama_4'),
+      find.byWidgetPredicate((w) => w is StickerView && w.id == 'mochi_4'),
       findsOneWidget,
     );
   });
@@ -1136,6 +1151,43 @@ void main() {
     await t.pump(const Duration(seconds: 2));
     expect(s.profile.name, 'Lini');
     expect(find.text('Shalini'), findsOneWidget);
+    // One setting at a time above the invite. An answer brings the next.
+    Future<void> next(Future<void> Function() act) async {
+      await act();
+      for (var i = 0; i < 8; i++) {
+        await t.pump(const Duration(milliseconds: 150));
+      }
+    }
+
+    expect(find.text('Show seen, typing and online?'), findsOneWidget);
+    expect(find.text('Hear your nudges?'), findsNothing);
+    expect(s.profile.shareSeen, isFalse);
+    await next(() => t.tap(find.text('Turn on')));
+    expect(s.profile.shareSeen, isTrue);
+    expect(find.text('Show seen, typing and online?'), findsNothing);
+    final sounds = s.profile.sounds;
+    final hear = find.text('Hear your nudges?');
+    await next(() => t.drag(hear, const Offset(700, 0)));
+    expect(hear, findsNothing);
+    expect(s.profile.sounds, sounds, reason: 'swiping changes no setting');
+    await next(() => t.tap(find.text('Undo')));
+    expect(hear, findsOneWidget);
+    await next(() => t.drag(hear, const Offset(700, 0)));
+    expect(find.text('Feel your nudges?'), findsOneWidget);
+    await next(() => t.tap(find.text('Turn off')));
+    expect(s.profile.vibration, isFalse);
+    s.saveProfile((p) => p.vibration = true);
+    await next(() => t.tap(find.text('Keep on')));
+    expect(s.profile.ringForHidden, isTrue);
+    expect(find.text('Keep on'), findsNothing, reason: 'none left');
+    expect(Profile.fromJson(s.profile.toJson()).swiped, {
+      'seen',
+      'sounds',
+      'vibration',
+      'hidden',
+    });
+    await t.pump(const Duration(seconds: 6));
+    await t.pump(const Duration(seconds: 1));
     await t.tap(find.text('Profile'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -1275,8 +1327,8 @@ void main() {
       s.myStickers.add(local);
       s.send(c, MsgKind.added, local.stickers.single);
       s.send(c, MsgKind.sticker, 'yaar_1');
-      s.send(c, MsgKind.sticker, 'tamil_1');
-      s.send(c, MsgKind.sticker, 'tamil_1');
+      s.send(c, MsgKind.sticker, 'tiny_1');
+      s.send(c, MsgKind.sticker, 'tiny_1');
       s.send(c, MsgKind.text, 'hello 🥰');
       s.send(c, MsgKind.text, 'https://giphy.com/gifs/hello-abc123?tracking=1');
       s.trayHistory.placed.add('pals_0');
@@ -1287,18 +1339,18 @@ void main() {
       final history = copy.trayHistory;
       expect(history.items, [
         (RecentKind.emoji, '🥰'),
-        (RecentKind.sticker, 'tamil_1'),
+        (RecentKind.sticker, 'tiny_1'),
         (RecentKind.sticker, 'yaar_1'),
         (RecentKind.sticker, local.stickers.single),
       ]);
-      expect(history.scores(), {'local:sample': 1, 'yaar_0': 1, 'tamil_0': 2});
+      expect(history.scores(), {'local:sample': 1, 'yaar_0': 1, 'tiny_0': 2});
       expect(
         history.ranked(
-          ['yaar_0', 'mochi_0', 'pals_0', 'tamil_0', 'local:sample'],
+          ['yaar_0', 'mochi_0', 'pals_0', 'tiny_0', 'local:sample'],
           {'mochi_0'},
           history.scores(),
         ),
-        ['mochi_0', 'tamil_0', 'pals_0', 'yaar_0', 'local:sample'],
+        ['mochi_0', 'tiny_0', 'pals_0', 'yaar_0', 'local:sample'],
       );
       await copy.removeStickers(copy.myStickers.single);
       expect(history.items.length, 3);
@@ -1963,6 +2015,97 @@ void main() {
     }
     await t.pumpWidget(const SizedBox());
     store.dispose();
+  });
+
+  testWidgets('hidden news makes the mascot shake with heart eyes', (t) async {
+    final s = await makeStore();
+    Future<void> show(bool waiting) => t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(Skin.light),
+          home: Center(
+            child: MascotButton(open: false, waiting: waiting, onTap: () {}),
+          ),
+        ),
+      ),
+    );
+    NudgeOrb orb() => t.widget(find.byType(NudgeOrb));
+    await show(false);
+    expect((orb().orb, orb().mood), (Orb.aqua, OrbMood.calm));
+    await show(true);
+    final colors = <Orb>{}, spots = <double>{};
+    for (var i = 0; i < 60; i++) {
+      await t.pump(const Duration(milliseconds: 33));
+      colors.add(orb().orb);
+      spots.add(t.getTopLeft(find.byType(NudgeOrb)).dx.roundToDouble());
+      expect(orb().mood, OrbMood.love);
+    }
+    expect(colors.length, greaterThan(4));
+    expect(spots.length, greaterThan(4), reason: 'it moves');
+    await show(false);
+    await t.pump(const Duration(seconds: 5));
+    expect((orb().orb, orb().mood), (Orb.aqua, OrbMood.calm));
+    expect(t.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('a friend can be blocked, and unblocked in Profile', (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final s = await makeStore(samples: false);
+    final c = s.addFriend(Invite(friendId))!..name = 'Eve';
+    s.send(c, MsgKind.text, 'hi');
+    Future<void> show(Store s, Widget page) async {
+      await t.pumpWidget(
+        StoreScope(
+          key: UniqueKey(),
+          store: s,
+          child: MaterialApp(theme: buildTheme(Skin.light), home: page),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 700));
+    }
+
+    Future<void> tap(Finder what) async {
+      await t.ensureVisible(what);
+      await t.pump();
+      await t.tap(what);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 700));
+    }
+
+    await show(s, FriendPage(c));
+    await tap(find.text('Block Eve'));
+    await tap(find.text('Cancel'));
+    expect(s.blockedPeople, isEmpty);
+    await tap(find.text('Block Eve'));
+    await tap(find.text('Block'));
+    expect(s.visibleChats, isEmpty);
+    expect(s.friends, isEmpty);
+
+    // Still blocked after a restart, and still by name.
+    final copy = await makeStore(fresh: false, samples: false);
+    expect(copy.blockedPeople, [(friendId, 'Eve')]);
+    await show(copy, const BlockedPeople());
+    await tap(find.text('Unblock'));
+    await tap(find.text('Unblock').last);
+    expect(copy.blockedPeople, isEmpty);
+    expect(find.text('Nobody is blocked'), findsOneWidget);
+
+    // Somebody from a hidden chat is listed only while hidden chats are open.
+    final secret = copy.addFriend(Invite(friendId))!..name = 'Eve';
+    copy.setPattern([0, 1, 2, 5]);
+    secret.hidden = true;
+    copy.block(secret);
+    expect(copy.blockedPeople, hasLength(1));
+    copy.lock();
+    expect(copy.blockedPeople, isEmpty);
+    final again = await makeStore(fresh: false, samples: false);
+    expect(again.blockedPeople, isEmpty);
+    expect(again.unlock([0, 1, 2, 5]), isTrue);
+    expect(again.blockedPeople, [(friendId, 'Eve')]);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('a nickname is picked on the friend page and used', (t) async {

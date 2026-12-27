@@ -19,11 +19,11 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 
 **GIFs** — Tap GIF in the sticker tray to browse GIPHY inside Nudge. Open a GIF and tap **Send GIF** to share its link. Tap the card in chat to play it. GIPHY sees activity in its browser and requests to play GIFs. Opening a chat alone does not load GIFs.
 
-**Stickers** shows packs available on this phone. Drag a handle to reorder the chat tray. Tap **Add** to browse packs or import a file. Single stickers you save and recently used stickers and emoji stay in the chat tray. GIFs stay out of Recents.
+**Stickers** shows packs available on this phone. Pinned packs come first, then the others. Drag a handle to reorder the chat tray. Tap **Add** to browse packs or import a file. Single stickers you save and recently used stickers and emoji stay in the chat tray. GIFs stay out of Recents. A pack file (ZIP) may hold a sound for a sticker under the same name, such as `hi.webp` and `hi.mp3`. The speaker on the sticker plays it in chats, for both of you. Versions before voices show only the picture.
 
-**Kylo & Friends** includes eight animated replies. Open the sticker shop from the tray and search by language, pack or phrase. Tap a pack and choose **Open in chat** to jump to it. Suggestions run on your phone. Flirty packs appear only when browsing. Older messages keep their original artwork. Both people need an app version containing a new sticker to see it.
+**Kylo & Friends** includes eight animated replies. Open the sticker shop from the tray and search by language, pack or phrase. Tap a pack and choose **Open in chat** to jump to it. Suggestions run on your phone. Flirty packs are downloads and never appear as suggestions. Older messages keep their original artwork. Both people need an app version containing a new sticker to see it.
 
-**Make a pack yours.** In the Stickers tab tap a pack, or tap the pencil in the chat tray. Tap stickers to delete them, or hold and drag to move them. The first one is the cover. The pencil renames the pack. Pack updates keep your name, order and deletions. **Bring back** (built-in packs) or **Restore** in the shop (downloaded packs) returns deleted stickers.
+**Make a pack yours.** In the Stickers tab tap a pack, or tap the pencil in the chat tray. Pin a pack to show it in every chat's tray, or unpin it to keep it in the Stickers tab only. **Hide pack** moves it behind **Hidden packs**, which opens with your pattern or fingerprint. Tap stickers to delete them, or hold and drag to move them. The first one is the cover. The pencil renames the pack. Pack updates keep your name, order and deletions. **Bring back** (built-in packs) or **Restore** in the shop (downloaded packs) returns deleted stickers.
 
 **App colors** are under the Nudge wordmark above your chats. Tap it and swipe to choose Dusk, Breeze or another theme. Tap the chat list to close the picker. New profiles start with Dusk. Existing profiles keep their saved colors.
 
@@ -59,7 +59,7 @@ cd server
 DOMAIN=chat.example.com docker compose up -d --build
 ```
 
-Caddy gets the HTTPS certificate. Messages wait in a Docker volume.
+One command starts two containers: the Nudge server, where messages wait in a Docker volume, and [Caddy](https://caddyserver.com), which gets the HTTPS certificate. The app only connects over HTTPS. If something in front already handles that, such as Cloudflare Tunnel or your own proxy, the server container is enough on its own. See [server/README.md](server/README.md).
 
 Then open Nudge, choose **Self-hosted** and enter the address. Friends must be on the same server, because servers do not talk to each other. More in [server/README.md](server/README.md).
 
@@ -68,6 +68,8 @@ Then open Nudge, choose **Self-hosted** and enter the address. Friends must be o
 **Upgrade both phones together.** Let pending messages arrive before upgrading. This source version preserves saved chats and IDs. It rejects old-format messages still in transit. The first new message waits for both phones to exchange setup messages through the server. After setup, either person can send while the other is offline.
 
 New messages, attachments and chat signals use the Olm double ratchet through vodozemac. Nudge signs and seals each frame to the other phone with libsodium. After a message key is consumed and discarded, stealing the long-term identity key alone does not reveal that message from recorded traffic. Older traffic and history saved on a phone have different protections.
+
+**Block somebody.** Use **Block** on their profile, or hold their chat in the list. It deletes the chat from your phone, ignores their messages and changes your door key, and they are not told. **Profile → Blocked people** undoes it. There is no reporting, because nobody at the server can read messages to judge a report.
 
 **Verify a friend in person.** Open their profile from the chat, choose **Verify identity** on both phones and take turns scanning the other screen. Each QR code signs both IDs in a specific order. Each phone saves its own verification result. A blue tick then appears beside that friend's name on your phone. Only your own scan can add it. The page also shows whether they have scanned you, as reported by their phone. Verify again if either ID changes. A screenshot can be forwarded, so check the phone in person.
 
@@ -117,13 +119,13 @@ cd app && flutter pub get && tool/build-olm-host.sh && flutter test
 
 ## Licence
 
-[MIT](LICENSE). The illustrated sticker packs use generated artwork distributed through the signed catalog. The [art prompts](app/tool/sticker-prompts.md) describe each pack. Legacy stickers, icons and sounds are drawn or generated in code.
+[MIT](LICENSE). The illustrated sticker packs use generated artwork distributed through the signed catalog. The [art prompts](app/tool/sticker-prompts.md) describe each pack. The five flirty Kylo packs are drawn in code by [draw_flirty_packs.dart](app/tool/draw_flirty_packs.dart), with lettering in Rubik (SIL Open Font License). Legacy stickers, icons and sounds are drawn or generated in code.
 
 ## Publishing stickers independently
 
-Nudge 1.3.0 reads the signed catalog at startup after onboarding, when the sticker shop opens and when you tap Refresh. The original 17 packs download automatically and are cached for offline use. A first launch offline shows captions until artwork is available. Search runs locally. Add saves a pack on the phone for offline use in its own tray tab. Star a pack to move it to the front. Long-press its icon and drag to reorder. The plus tab keeps single stickers and supports imports. Sending uses the existing encrypted custom sticker format, so the recipient can see it without downloading a pack. The service can see the requesting IP and pack hash when a pack is downloaded. No chat, search text or contact ID is sent to the catalog.
+Nudge 1.3.0 reads the signed catalog at startup after onboarding, when the sticker shop opens and when you tap Refresh. The original 17 packs download automatically and are cached for offline use. Thirteen of them are retired: nobody is offered them, but older messages still show their pictures. A first launch offline shows captions until artwork is available. Search runs locally. Add saves a pack on the phone for offline use in its own tray tab. Star a pack to move it to the front. Long-press its icon and drag to reorder. The plus tab keeps single stickers and supports imports. Sending uses the existing encrypted custom sticker format, so the recipient can see it without downloading a pack. The service can see the requesting IP and pack hash when a pack is downloaded. No chat, search text or contact ID is sent to the catalog.
 
-1. Add a directory under `sticker-packs/` with a permanent lowercase ID (letters, digits and hyphens, up to 48 characters). Include `pack.json` with e.g. `{"name":"Tea time","tags":["chai","break"]}` and 1–60 WebPs sorted by filename. The first image is the cover. Each image must be at most 1024 pixels per side and 500 KB. Keep the ZIP under 10 MB.
+1. Add a directory under `sticker-packs/` with a permanent lowercase ID (letters, digits and hyphens, up to 48 characters). Include `pack.json` with e.g. `{"name":"Tea time","tags":["chai","break"]}` and 1–60 WebPs sorted by filename. The first image is the cover. Each image must be at most 1024 pixels per side and 500 KB. Keep the ZIP under 10 MB. To give a sticker a voice, put a sound of up to 15 seconds next to it with the same name, such as `hi.webp` and `hi.mp3` (also ogg, opus, m4a, aac or wav; this needs `ffmpeg`).
 2. From `server/`, run `npm ci` for initial setup. Use Node 22.13+, Info-ZIP and the WebP tools `webpinfo` and `cwebp`. Run `npm run stickers` for a local preview in `app/build/sticker-catalog/` signed with a temporary test key.
 3. From a current checkout containing **all** packs, run `npm run stickers -- --publish` in `server/` with Wrangler access to the release bucket and the release signing key at `signing-keys/nudge-updates.pem` (or set `NUDGE_RELEASE_KEY` to its path). Keep private keys outside version control. The publisher uploads immutable ZIPs first and the signed catalog last. No APK build or Worker redeploy is required for pack changes.
 

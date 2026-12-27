@@ -30,13 +30,16 @@ export async function startServer(config) {
     if (!mail.get(ip).take()) return 429;
     const letter = readLetter((name) => req.headers[name]);
     if (!letter) return 400;
-    if (!queue.opens(letter.to, letter.door)) return WRONG_DOOR;
+    // Read even when the door is wrong: hanging up halfway can reach the phone
+    // as a broken connection, and it would never learn that its key is old.
+    const opens = queue.opens(letter.to, letter.door);
     const parts = [];
     let size = 0;
     for await (const part of req) {
       if ((size += part.length) > maxLetter(config)) return 413;
-      parts.push(part);
+      if (opens) parts.push(part);
     }
+    if (!opens) return WRONG_DOOR;
     return size ? router.slip(letter, Buffer.concat(parts).toString('base64')) : 400;
   };
 

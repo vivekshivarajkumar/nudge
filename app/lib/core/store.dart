@@ -27,6 +27,7 @@ import 'crypto.dart';
 import 'updates.dart';
 import '../chats/nudge_fight.dart';
 import '../chats/chat_themes.dart' show chatThemes;
+import '../stickers/sticker_voice.dart';
 import '../voice/voice.dart';
 import '../voice/voice_player.dart';
 import '../faces/face.dart';
@@ -57,6 +58,17 @@ class Store extends ChangeNotifier {
   Profile profile = Profile();
   List<Chat> _chats = [];
   final _blocked = <String>{};
+
+  /// What the blocked people were called, for the list in Profile.
+  final _blockedNames = <String, String>{};
+
+  /// Blocked in a hidden chat, so the list has them only while that is open.
+  final _blockedHidden = <String>{};
+  List<(String id, String name)> get blockedPeople => [
+    for (final id in _blocked)
+      if (hiddenOpen || !_blockedHidden.contains(id))
+        (id, _blockedNames[id] ?? newFriend),
+  ];
   bool hiddenOpen = false;
   String? openChatId;
 
@@ -120,6 +132,8 @@ class Store extends ChangeNotifier {
       profile.emojis = [];
       packOrder = List<String>.from(j['packOrder'] ?? []);
       favorites = Set<String>.from(j['favoritePacks'] ?? []);
+      unpinned = Set<String>.from(j['unpinned'] ?? []);
+      hiddenPacks = Set<String>.from(j['hiddenPacks'] ?? []);
       for (final MapEntry(:key, :value) in Map<String, dynamic>.from(
         j['classicEdits'] ?? {},
       ).entries) {
@@ -129,6 +143,10 @@ class Store extends ChangeNotifier {
         for (final p in j['mine'] ?? const []) AddedPack.fromJson(p),
       ];
       _blocked.addAll([...?(j['blocked'] as List?)?.cast<String>()]);
+      _blockedNames.addAll(
+        Map<String, String>.from(j['blockedNames'] ?? const {}),
+      );
+      _blockedHidden.addAll([...?(j['blockedHidden'] as List?)?.cast()]);
     }
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
@@ -331,6 +349,8 @@ class Store extends ChangeNotifier {
       return c;
     }
     _blocked.remove(invite.id);
+    _blockedNames.remove(invite.id);
+    _blockedHidden.remove(invite.id);
     if (invite.door case final door?) transport?.learnDoor(invite.id, door);
     final c = _newChat(invite.id, newFriend);
     // Tells them who opened their invite, so they get you as well.
@@ -370,11 +390,23 @@ class Store extends ChangeNotifier {
 
   void block(Chat c) {
     _blocked.add(c.id);
+    _blockedNames[c.id] = c.title;
+    if (c.hidden) _blockedHidden.add(c.id);
+    if (openChatId == c.id) closeChat();
+    alerts?.clear(c.id);
     _remove(c);
     _commit();
     // They had the key to this door, so it gets a new lock.
     final line = transport;
     line?.changeDoor().then((_) => line.tellDoor(_friends));
+  }
+
+  /// They are strangers again: whoever writes first has to be accepted.
+  void unblock(String id) {
+    _blocked.remove(id);
+    _blockedNames.remove(id);
+    _blockedHidden.remove(id);
+    _commit();
   }
 
   /// Takes the chat and its messages away. A friend stays a friend, and
@@ -669,8 +701,47 @@ class Store extends ChangeNotifier {
 
   List<String> packOrder = [];
   Set<String> favorites = {};
+
+  /// Packs that stay out of the chat tray. All others are pinned to it.
+  var unpinned = <String>{};
+
+  /// Packs the Stickers tab shows only after the pattern or a finger. In the
+  /// chat tray they behave like any other pack.
+  var hiddenPacks = <String>{};
+
+  /// Whether they are showing now, until you leave the tab or the app.
+  bool packsOpen = false;
+  void openPacks(bool open) {
+    if (packsOpen == open) return;
+    packsOpen = open;
+    notifyListeners();
+  }
+
+  void pinPack(String id, bool pinned) {
+    if (pinned ? unpinned.remove(id) : unpinned.add(id)) _commit();
+  }
+
+  void hidePack(String id, bool hidden) {
+    if (hidden ? hiddenPacks.add(id) : hiddenPacks.remove(id)) _commit();
+  }
+
+  /// Stickers of packs that are hidden and not in the tray either. They must
+  /// not turn up in Recents or as ideas while typing.
+  Set<String> get tuckedAway {
+    final ids = hiddenPacks.intersection(unpinned);
+    if (ids.isEmpty) return const {};
+    return {
+      for (final p in myStickers)
+        if (ids.contains(p.key)) ...p.stickers,
+      for (final p in builtInPacks)
+        if (ids.contains(p.stickers.first.id))
+          for (final s in p.stickers) s.id,
+    };
+  }
+
+  /// [ids] may be some of the packs. The others keep their order after them.
   void arrangePacks(List<String> ids, Set<String> stars) {
-    packOrder = List.of(ids);
+    packOrder = [...ids, ...packOrder.where((id) => !ids.contains(id))];
     favorites = Set.of(stars);
     _commit();
   }
@@ -679,10 +750,14 @@ class Store extends ChangeNotifier {
 
   final stickerImport = ValueNotifier<StickerProgress?>(null);
 
+  /// Voices that did not fit with their stickers in this import.
+  var _mute = 0;
+
   Future<String?> importStickers(StickerSource source) async {
     if (_over || stickerImport.value != null) return null;
     stickerImport.value = (label: 'Reading sticker files…', fraction: null);
     var saved = 0;
+    _mute = 0;
     try {
       final selected = await source();
       if (selected == null || _over) return null;
@@ -706,7 +781,12 @@ class Store extends ChangeNotifier {
       if (saved == 0) return 'Couldn’t read these stickers. Try another file.';
       final message =
           'Added $saved ${saved == 1 ? "sticker" : "stickers"} to your tray';
-      return saved == total ? message : '$message · ${total - saved} skipped';
+      return [
+        message,
+        if (saved < total) '${total - saved} skipped',
+        if (_mute > 0)
+          '$_mute ${_mute == 1 ? "voice" : "voices"} too big to keep',
+      ].join(' · ');
     } catch (_) {
       if (_over) return null;
       return saved == 0
@@ -731,6 +811,7 @@ class Store extends ChangeNotifier {
         final small = await shrinkSticker(p);
         if (_over) throw StateError('Signed out');
         if (small == null) continue;
+        if (hasVoice(p) && !hasVoice(small)) _mute++;
         final id = newId();
         made.add('${AddedRef(id, await into.save(id, small))}');
       }
@@ -792,7 +873,7 @@ class Store extends ChangeNotifier {
         final id = newId();
         final body = '${AddedRef(id, await into.save(id, picture))}';
         made.add(body);
-        prints[body] = '${sha256.convert(picture)}';
+        prints[body] = _printOf(picture);
       }
       for (final body in [...?installedPack(pack.id)?.stickers]) {
         prints[body] = await _fingerprint(body) ?? '';
@@ -875,10 +956,14 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// Of the picture alone, so it is still the same one with another voice.
+  static String _printOf(Uint8List file) =>
+      '${sha256.convert(splitVoice(file).$1)}';
+
   Future<String?> _fingerprint(String body) async {
     final ref = AddedRef.parse(body);
     final bytes = ref == null ? null : await files?.read(ref.file, ref.parts);
-    return bytes == null ? null : '${sha256.convert(bytes)}';
+    return bytes == null ? null : _printOf(bytes);
   }
 
   /// Takes out [some], or the whole pack. The files go only once that is saved.
@@ -894,6 +979,7 @@ class Store extends ChangeNotifier {
     if (_over || index < 0) return;
     final before = [...pack.stickers], recent = [...trayHistory.items];
     final order = [...packOrder], stars = {...favorites};
+    final out = {...unpinned}, secret = {...hiddenPacks};
     final known = {...pack.removed};
     pack.stickers.removeWhere(gone.contains);
     pack.removed.addAll(prints);
@@ -919,6 +1005,8 @@ class Store extends ChangeNotifier {
         ..addAll(recent);
       packOrder = order;
       favorites = stars;
+      unpinned = out;
+      hiddenPacks = secret;
       if (!_over) notifyListeners();
       rethrow;
     }
@@ -931,6 +1019,8 @@ class Store extends ChangeNotifier {
     trayHistory.forgetPack(key);
     favorites.remove(key);
     packOrder.remove(key);
+    unpinned.remove(key);
+    hiddenPacks.remove(key);
   }
 
   void renameStickers(AddedPack pack, String name) {
@@ -1676,11 +1766,12 @@ class Store extends ChangeNotifier {
     return base64Encode(h);
   }
 
-  void setPattern(List<int> dots) {
+  /// [open] goes on into hidden mode.
+  void setPattern(List<int> dots, {bool open = true}) {
     final r = Random.secure();
     final salt = base64Encode(List.generate(16, (_) => r.nextInt(256)));
     _prefs.setString('pattern', '$salt|${_hash(salt, dots)}');
-    hiddenOpen = true;
+    if (open) hiddenOpen = true;
     notifyListeners();
   }
 
@@ -1691,14 +1782,22 @@ class Store extends ChangeNotifier {
     return parts[1] == _hash(parts[0], dots);
   }
 
-  /// Opens hidden mode with a finger. Null when it did, otherwise what to say,
-  /// which is nothing when the user changed their mind.
+  /// Opens hidden mode with a finger. Null when it did, otherwise what to say.
   Future<String?> unlockByFinger() async {
+    final problem = await checkFinger();
+    if (problem == null) {
+      hiddenOpen = true;
+      notifyListeners();
+    }
+    return problem;
+  }
+
+  /// Null when it is a known finger, otherwise what to say, which is nothing
+  /// when the user changed their mind.
+  Future<String?> checkFinger() async {
     if (!profile.fingerprint || !hasPattern) return '';
     switch (await Phone.askFingerprint()) {
       case 'ok' when hasPattern && profile.fingerprint:
-        hiddenOpen = true;
-        notifyListeners();
         return null;
       case 'locked':
         return 'Too many tries, draw your pattern';
@@ -1721,13 +1820,25 @@ class Store extends ChangeNotifier {
   void lock() {
     consumeStickerPicker();
     if (!hiddenOpen) return;
-    hiddenOpen = false;
+    hiddenOpen = packsOpen = false;
     notifyListeners();
   }
 
   /// Forgetting the pattern costs you the hidden messages. The friends stay,
-  /// still hidden, for the next pattern.
+  /// still hidden, for the next pattern. Your own hidden packs go as well, or
+  /// anybody could reset their way in.
   void resetHidden() {
+    for (final p
+        in myStickers.where((p) => hiddenPacks.contains(p.key)).toList()) {
+      myStickers.remove(p);
+      trayHistory.forget(p.stickers);
+      _forgetTab(p.key);
+      for (final s in p.stickers) {
+        _forgetFile(Message(MsgKind.added, s, mine: true));
+      }
+    }
+    hiddenPacks.clear();
+    packsOpen = false;
     _chats.where((c) => c.hidden).toList().forEach(_drop);
     _prefs.remove('pattern');
     profile.fingerprint = false;
@@ -1738,9 +1849,13 @@ class Store extends ChangeNotifier {
   Map<String, Object?> get _rest => {
     'profile': profile.toJson(),
     'blocked': _blocked.toList(),
+    'blockedNames': _blockedNames,
+    'blockedHidden': _blockedHidden.toList(),
     'trayHistory': trayHistory.toJson(),
     'packOrder': packOrder,
     'favoritePacks': favorites.toList(),
+    'unpinned': unpinned.toList(),
+    'hiddenPacks': hiddenPacks.toList(),
     'classicEdits': classicEdits,
     'mine': [for (final p in myStickers) p.toJson()],
   };
@@ -1802,13 +1917,13 @@ class Store extends ChangeNotifier {
       Chat(
         'demo-meera',
         'Shalini',
-        'tamil_0',
+        'mochi_0',
         unread: 2,
         pinned: true,
         messages: [
           t('Reached home?', 34),
           t('Just now. The rain was mad', 31, mine: true),
-          s('ishq_1', 30, mine: true),
+          s('tiny_0', 30, mine: true),
           t('Filter coffee tomorrow?', 6),
           s('pals_0', 5),
         ],

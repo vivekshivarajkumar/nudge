@@ -16,6 +16,9 @@ class CatalogPack {
   final Uint8List cover;
   final List<String> tags;
 
+  @visibleForTesting
+  CatalogPack.of(Map<String, dynamic> j) : this._(j);
+
   CatalogPack._(Map<String, dynamic> j)
     : classic = j['classic'] == true,
       hidden = j['hidden'] == true,

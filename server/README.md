@@ -36,6 +36,7 @@ The steps are in the [main README](../README.md#run-your-own-server). Good to kn
 - **Cloudflare:** change `name` in `wrangler.jsonc` to change the address. The server takes its name from the address it is reached at.
 - **Node or Docker:** `DOMAIN` is the exact name people enter, without a port. Phones sign it when they sign in, so a wrong one refuses everybody.
 - **Without Docker:** `DOMAIN=chat.example.com TRUST_PROXY=1 npm start`, behind any proxy that adds HTTPS and `X-Forwarded-For`. The app refuses a server without HTTPS.
+- **One container:** `docker compose` starts two, this server and Caddy for HTTPS. If something in front already adds HTTPS, run only the server: `docker build -t nudge-server .` then `docker run -d --restart unless-stopped -e DOMAIN=chat.example.com -e TRUST_PROXY=1 -p 127.0.0.1:5280:5280 -v nudge-messages:/app/data nudge-server`, and point the proxy at port 5280.
 - **Check it:** `https://chat.example.com/health` answers 200.
 - **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to Nudge main for the app. Set `APP_SITE` to change that.
 - App updates always come from Nudge main.

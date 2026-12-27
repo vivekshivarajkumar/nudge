@@ -205,7 +205,7 @@ class _ChatScreenState extends State<ChatScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TraySticker(m.body, size: 180),
+                TraySticker(m.body, size: 180, play: true),
                 const SizedBox(height: 18),
                 SizedBox(
                   width: double.infinity,
@@ -918,6 +918,7 @@ class _Composer extends StatelessWidget {
         builder: (_, _) {
           final store = StoreScope.of(context);
           final suggestions = suggestStickers(text.text);
+          final tucked = store.tuckedAway;
           final ideas = suggestions.isEmpty
               ? suggestions
               : suggestions
@@ -927,6 +928,7 @@ class _Composer extends StatelessWidget {
                           ...store.stickersIn(p),
                       }.contains,
                     )
+                    .where((s) => !tucked.contains(s.id))
                     .toList();
           final moods = suggestEmojis(text.text);
           final plain = withoutEmojis(text.text);
@@ -1239,7 +1241,7 @@ class _Bubble extends StatelessWidget {
     final Widget body = switch (m.kind) {
       // Stickers stand on the wallpaper by themselves, big and bubble-free.
       MsgKind.sticker => StickerView(m.body, size: 150, play: true),
-      MsgKind.added => AddedSticker(m.body, size: 160),
+      MsgKind.added => AddedSticker(m.body, size: 160, play: true),
       MsgKind.named => switch (namedOf(m.body)) {
         (final id, final name) => StickerView(
           id,

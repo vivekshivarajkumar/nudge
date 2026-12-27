@@ -140,7 +140,7 @@ const sampleNames = {
 };
 
 const _sampleFaces = {
-  'demo-meera': 'tamil_0',
+  'demo-meera': 'mochi_0',
   'demo-arjun': 'mochi_8',
   'demo-divya': 'pals_1',
 };
@@ -388,6 +388,9 @@ class Profile {
   /// Last used first.
   List<String> emojis;
 
+  /// Setting cards above the invite that you answered or swiped away.
+  Set<String> swiped;
+
   Profile({
     this.name = '',
     this.bio = '',
@@ -401,7 +404,9 @@ class Profile {
     this.dark = false,
     int? look,
     this.emojis = const [],
-  }) : look = look ?? looks.indexOf(dusk);
+    Set<String>? swiped,
+  }) : look = look ?? looks.indexOf(dusk),
+       swiped = swiped ?? {};
 
   Map<String, dynamic> toJson() => {
     'n': name,
@@ -416,6 +421,7 @@ class Profile {
     'd': dark,
     'l': look,
     'e': emojis,
+    'sw': swiped.toList(),
   };
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
     name: j['n'],
@@ -430,6 +436,7 @@ class Profile {
     dark: j['d'] ?? false,
     look: j['l'],
     emojis: [...?(j['e'] as List?)?.cast<String>()],
+    swiped: {...?(j['sw'] as List?)?.cast<String>()},
   );
 }
 

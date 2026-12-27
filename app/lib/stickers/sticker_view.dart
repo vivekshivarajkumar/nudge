@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import 'sticker_data.dart';
+import 'sticker_voice.dart';
 
 /// One sticker. It holds still unless [play] is set.
 class StickerView extends StatefulWidget {
@@ -82,7 +83,7 @@ class _StickerViewState extends State<StickerView>
           ?.images[s.id];
       final size = widget.size;
       final name = widget.name;
-      return Semantics(
+      final picture = Semantics(
         image: true,
         label: '${name ?? s.caption} sticker',
         excludeSemantics: true,
@@ -153,6 +154,11 @@ class _StickerViewState extends State<StickerView>
             ],
           ),
         ),
+      );
+      if (bytes == null) return picture;
+      return SizedBox.square(
+        dimension: size,
+        child: voiced(s.id, bytes, picture, size: size, play: widget.play),
       );
     }
     return Semantics(

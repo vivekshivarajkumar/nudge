@@ -82,7 +82,15 @@ class _StickerShopState extends State<StickerShop> {
 
   Widget _row(Store store, CatalogPack pack) {
     final progress = _busy[pack.id];
-    final installed = store.installedPack(pack.id);
+    var installed = store.installedPack(pack.id);
+    // A hidden pack looks like one you never added, unless it is in view.
+    if (installed != null &&
+        store.hiddenPacks.contains(installed.key) &&
+        !store.packsOpen &&
+        !store.hiddenOpen &&
+        !(widget.fromChat && !store.unpinned.contains(installed.key))) {
+      installed = null;
+    }
     final current =
         installed?.hash == pack.hash &&
         installed?.stickers.length == pack.count;
@@ -410,8 +418,8 @@ void previewPack(
             ),
             Text(
               left == pack.stickers.length
-                  ? '$left stickers in your tray'
-                  : '$left of ${pack.stickers.length} stickers in your tray',
+                  ? '$left stickers'
+                  : '$left of ${pack.stickers.length} stickers left',
               style: TextStyle(color: sheet.skin.muted, fontSize: 15),
             ),
             const SizedBox(height: 16),

@@ -8,11 +8,14 @@ import 'package:nudge/core/files.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
+import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/added.dart';
+import 'package:nudge/stickers/catalog.dart';
 import 'package:nudge/stickers/pack_editor.dart';
 import 'package:nudge/stickers/pack_tab.dart';
 import 'package:nudge/stickers/packs_screen.dart';
 import 'package:nudge/stickers/sticker_data.dart';
+import 'package:nudge/stickers/sticker_shop.dart';
 import 'package:nudge/stickers/sticker_tray.dart';
 import 'package:nudge/stickers/sticker_view.dart';
 import 'package:nudge/stickers/tray_history.dart';
@@ -73,7 +76,7 @@ void main() {
     final all = [for (var i = 0; i < 5; i++) '${newId()}|1'];
     s.myStickers.add(AddedPack('Pets', [...all], localId: 'pets'));
     s.trayHistory.remember(RecentKind.sticker, all[1]);
-    await show(t, s, const PacksScreen());
+    await show(t, s, const Scaffold(body: PacksScreen()));
     await t.tap(find.text('Pets'));
     await settle(t);
     expect(tile, findsNWidgets(5));
@@ -220,4 +223,195 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  final inTray = find.byWidgetPredicate(
+    (w) => w is Semantics && w.properties.label == 'Pets',
+  );
+  Future<Store> withPets() async {
+    final s = await open();
+    s.myStickers.add(
+      AddedPack('Pets', ['${newId()}|1', '${newId()}|1'], localId: 'pets'),
+    );
+    return s..arrangePacks(['local:pets'], {});
+  }
+
+  testWidgets('only pinned packs are in the chat tray', (t) async {
+    final s = await withPets();
+    await show(t, s, tray());
+    expect(inTray, findsOneWidget);
+
+    await show(t, s, const Scaffold(body: PacksScreen()));
+    await t.tap(find.byTooltip('Unpin Pets'));
+    await settle(t);
+    expect(s.unpinned, {'local:pets'});
+    await show(t, s, tray());
+    expect(inTray, findsNothing);
+    // It stays that way, and the order of the others is kept.
+    final copy = await open(fresh: false);
+    expect(copy.unpinned, {'local:pets'});
+    copy.pinPack('local:pets', true);
+    await show(t, copy, tray());
+    expect(inTray, findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('dragging across the line pins and unpins', (t) async {
+    final s = await withPets();
+    final all = PackTab.ordered(s).map((p) => p.id).toList();
+    for (final id in all.skip(2)) {
+      s.unpinned.add(id);
+    }
+    await show(t, s, const Scaffold(body: PacksScreen()));
+    Future<void> drag(String name, String to, double by) async {
+      final handle = find.descendant(
+        of: find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
+        matching: find.byIcon(Icons.drag_handle_rounded),
+      );
+      final g = await t.startGesture(t.getCenter(handle));
+      await t.pump(const Duration(milliseconds: 100));
+      final end = Offset(
+        t.getCenter(handle).dx,
+        t.getCenter(find.text(to)).dy + by,
+      );
+      for (var i = 1; i <= 10; i++) {
+        await g.moveTo(Offset.lerp(t.getCenter(handle), end, i / 10)!);
+        await t.pump(const Duration(milliseconds: 60));
+      }
+      await t.pump(const Duration(milliseconds: 300));
+      await g.up();
+      await settle(t);
+    }
+
+    await drag('Pets', 'Not pinned', 60);
+    expect(s.unpinned, contains('local:pets'));
+    await drag('Pets', 'Pinned', 60);
+    expect(s.unpinned, isNot(contains('local:pets')));
+    expect(PackTab.ordered(s).first.id, 'local:pets');
+    expect(PackTab.ordered(s).map((p) => p.id).toSet(), all.toSet());
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a hidden pack needs the pattern, but not in the tray', (
+    t,
+  ) async {
+    const dots = [0, 3, 6, 7]; // straight down first
+    final s = await withPets();
+    s.trayHistory.remember(
+      RecentKind.sticker,
+      s.myStickers.single.stickers.first,
+    );
+    Future<void> draw(List<int> dots) async {
+      final pad = t.getRect(find.bySemanticsLabel('Pattern lock, nine dots'));
+      Offset at(int i) =>
+          pad.topLeft + Offset((i % 3 + .5) * 92, (i ~/ 3 + .5) * 92);
+      final g = await t.startGesture(at(dots.first));
+      for (final d in dots.skip(1)) {
+        await g.moveTo(at(d));
+        await t.pump();
+      }
+      await g.up();
+      await settle(t);
+    }
+
+    Future<void> tapHidden(String label) async {
+      await t.scrollUntilVisible(
+        find.text(label),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pump();
+      await t.ensureVisible(find.text(label));
+      await t.pump();
+      await t.tap(find.text(label));
+      await settle(t);
+    }
+
+    // The first time it asks for a pattern, and hides nothing without one.
+    await show(t, s, const Scaffold(body: PacksScreen()));
+    await t.tap(find.text('Pets'));
+    await settle(t);
+    await t.tap(find.text('Hide pack'));
+    await settle(t);
+    expect(s.hiddenPacks, isEmpty);
+    await draw(dots);
+    await draw(dots);
+    expect(s.hiddenPacks, {'local:pets'});
+    expect(s.hiddenOpen, isFalse, reason: 'hidden chats stay closed');
+    expect(find.text('Pets'), findsNothing);
+    await t.pump(const Duration(seconds: 5));
+
+    // Still pinned, so it is in the tray like any other.
+    await show(t, s, tray());
+    expect(inTray, findsOneWidget);
+
+    await show(t, s, const Scaffold(body: PacksScreen()));
+    await tapHidden('Hidden packs');
+    expect(find.text('Pets'), findsNothing);
+    await draw([6, 7, 8, 5]);
+    expect(find.text('Wrong pattern, try again'), findsOneWidget);
+    expect(s.packsOpen, isFalse);
+    await draw(dots);
+    expect(s.packsOpen, isTrue);
+    expect(s.hiddenOpen, isFalse);
+    await t.scrollUntilVisible(
+      find.text('Pets'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byTooltip('Stop hiding Pets'), findsOneWidget);
+
+    // Unpinned as well, it is nowhere in a chat, not even in Recents.
+    expect(s.tuckedAway, isEmpty);
+    s.pinPack('local:pets', false);
+    expect(s.tuckedAway, s.myStickers.single.stickers.toSet());
+    await tapHidden('Close hidden packs');
+    expect(find.text('Pets'), findsNothing);
+    expect(t.takeException(), isNull);
+
+    // Closed again after a restart. Resetting the pattern is no way in.
+    final copy = await open(fresh: false);
+    expect(copy.packsOpen, isFalse);
+    expect(copy.hiddenPacks, {'local:pets'});
+    copy.resetHidden();
+    expect(copy.myStickers, isEmpty);
+    expect(copy.hiddenPacks, isEmpty);
+  });
+
+  testWidgets('the shop does not tell that a hidden pack is yours', (t) async {
+    final s = await open();
+    final hash = 'a' * 64;
+    s.classics =
+        ClassicCache(
+            Directory.systemTemp,
+            StickerCatalog(Updates(account, Uri.parse('https://x.test/'), '')),
+            () {},
+          )
+          ..entries = [
+            CatalogPack.of({
+              'id': 'spicy',
+              'name': 'Spicy',
+              'hash': hash,
+              'size': 1000,
+              'count': 1,
+              'cover': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+              'tags': <String>[],
+            }),
+          ];
+    s.myStickers.add(
+      AddedPack('Spicy', ['${newId()}|1'], catalogId: 'spicy', hash: hash),
+    );
+    await show(t, s, const StickerShop());
+    s.updates = Updates(account, Uri.parse('https://x.test/'), '');
+    s.openPacks(true);
+    s.openPacks(false);
+    await t.pump();
+    expect(find.text('Added'), findsOneWidget);
+    s.hidePack('server:spicy', true);
+    await t.pump();
+    expect(find.text('Added'), findsNothing);
+    s.openPacks(true);
+    await t.pump();
+    expect(find.text('Added'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

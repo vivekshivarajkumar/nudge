@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.nio.ByteBuffer
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
 
@@ -18,6 +19,9 @@ object StickerImport {
     const val PICK = 42
     private const val MOST = 60
     private const val PICTURE = 10_000_000
+    private const val VOICE = 3_000_000
+    private const val VOICES = 20_000_000
+    private val sounds = setOf("mp3", "ogg", "opus", "m4a", "aac", "wav")
     private var waiting: MethodChannel.Result? = null
     private var shared: List<Uri> = emptyList()
 
@@ -86,25 +90,41 @@ object StickerImport {
         Handler(Looper.getMainLooper()).post { result.success(packs) }
     }
 
-    /** A pack from a sticker maker is a zip of pictures with a title. */
+    /**
+     * A pack from a sticker maker is a zip of pictures with a title. A sound
+     * with the name of a picture is its voice: hi.webp and hi.mp3.
+     */
     private fun unpack(zip: ByteArray, file: String): Map<String, Any> {
         var title = file.substringBeforeLast('.')
-        val pictures = mutableListOf<ByteArray>()
+        val pictures = mutableListOf<Pair<String, ByteArray>>()
+        val voices = mutableMapOf<String, ByteArray>()
+        var heard = 0
         ZipInputStream(zip.inputStream()).use { z ->
-            while (pictures.size < MOST) {
+            // Sounds may come after the last picture.
+            for (n in 0 until MOST * 5) {
                 val e = z.nextEntry ?: break
                 val leaf = e.name.substringAfterLast('/').lowercase()
+                val stem = leaf.substringBeforeLast('.')
                 when {
                     leaf == "title.txt" -> limited(z, 400)?.let { title = String(it).trim() }
                     // The tray picture is a small copy of one of the others.
                     leaf.startsWith("tray") -> {}
                     leaf.endsWith(".webp") || leaf.endsWith(".png") || leaf.endsWith(".gif") ->
-                        limited(z, 1_500_000)?.let { pictures += it }
+                        if (pictures.size < MOST) limited(z, 1_500_000)?.let { pictures += stem to it }
+                    leaf.substringAfterLast('.') in sounds && heard < VOICES ->
+                        limited(z, VOICE)?.let {
+                            voices[stem] = it
+                            heard += it.size
+                        }
                 }
             }
         }
-        return mapOf("name" to title, "files" to pictures)
+        return mapOf("name" to title, "files" to pictures.map { (stem, picture) -> voices[stem]?.let { join(picture, it) } ?: picture })
     }
+
+    /** The way lib/stickers/sticker_voice.dart reads it. */
+    private fun join(picture: ByteArray, voice: ByteArray): ByteArray =
+        picture + voice + ByteBuffer.allocate(4).putInt(voice.size).array() + "NUDGEVOX".toByteArray()
 
     /** Null when there is more than [most], whatever the file says about itself. */
     fun limited(from: InputStream, most: Int): ByteArray? {

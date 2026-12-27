@@ -206,11 +206,11 @@ class DemoReplies {
   var _turn = 0;
   static const _replies = [
     'pals_1',
-    'ishq_0',
+    'mochi_4',
     'tiny_2',
-    'ishq_4',
+    'pals_8',
     'mochi_1',
-    'ishq_1',
+    'tiny_0',
   ];
 
   void send(String chatId, Message message) {
