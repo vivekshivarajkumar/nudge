@@ -9,7 +9,7 @@ One post-quantum double ratchet for every pair of phones, and a separate ID and 
 
 ## What is done and what is missing
 
-As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.0 is offered to everybody as an update. **Equal sizes** are built and tested for the next one, 2.0.1, and are not out yet.
+As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.1 is offered to everybody as an update. It has **equal sizes** and two new switches.
 
 **Built, and its tests pass**
 
@@ -55,7 +55,7 @@ Battery has not been measured. Each phone now notes every half hour what Nudge u
 | --- | --- |
 | A run on a real Android phone | not done |
 | Battery | the report is built in, the numbers from real phones are missing |
-| Equal sizes | built and tested, waiting for the release of 2.0.1 |
+| Equal sizes between everybody | from 12 January 2027. Until then, friends who still have 2.0.0 get packets they can read, see [below](#known-limits) |
 | Trial with a few people before the release | skipped: 2.0.0 went to everybody on 28 December 2026 |
 
 **Found on the way and fixed**
