@@ -10,8 +10,13 @@ import '../stickers/sticker_data.dart';
 import '../text/word_art.dart';
 import '../faces/face.dart';
 import '../voice/voice.dart';
+import 'battery.dart' show Effort;
+import 'crypto.dart';
 import 'files.dart';
+import 'groups.dart';
 import 'identity.dart';
+import 'mailbox.dart' show Contact;
+import 'ageing.dart';
 import 'models.dart';
 
 /// Splits `style|text`. Null when it is not lettering this app can draw.
@@ -24,32 +29,57 @@ import 'models.dart';
   return text.characters.length > maxWordArt ? null : (style, text);
 }
 
+/// The link into a group and what the group is called.
+(Invite, String)? groupInviteOf(String body) {
+  final cut = body.indexOf('|');
+  final invite = cut < 0 ? null : Invite.parse(body.substring(0, cut));
+  if (invite == null || !invite.group) return null;
+  final name = Group.cleanTitle(body.substring(cut + 1));
+  return name.isEmpty ? null : (invite, name);
+}
+
 /// What travels inside the encryption.
 class Envelope {
-  final String from; // proven by the signature
+  final String from; // proven by the ratchet
   final String name; // what the sender calls themself
   final Message message;
 
   /// Their profile picture. Null from older apps.
   final String? face;
-  const Envelope(this.from, this.name, this.message, [this.face]);
 
-  static Uint8List encode(Message m, String myName, String myFace) =>
-      utf8.encode(
-        jsonEncode({
-          'v': 1,
-          'id': m.id,
-          'k': m.kind.name,
-          'b': m.body,
-          't': m.at.millisecondsSinceEpoch,
-          'n': myName,
-          'p': myFace,
-          if (m.reply != null) 'q': m.reply,
-        }),
-      );
+  /// What the group looks like to them, see [Group.stamp].
+  final String? stamp;
 
-  /// The ID of a hello from an app that does not say who is asking.
-  static const nameless = 'nameless-hello';
+  /// Which ID of this phone it was for.
+  final String to;
+  const Envelope(
+    this.from,
+    this.name,
+    this.message, [
+    this.face,
+    this.stamp,
+    this.to = '',
+  ]);
+
+  static Uint8List encode(
+    Message m,
+    String myName,
+    String myFace, {
+    String? stamp,
+  }) => utf8.encode(
+    jsonEncode({
+      'v': 1,
+      'id': m.id,
+      'k': m.kind.name,
+      'b': m.body,
+      't': m.at.millisecondsSinceEpoch,
+      'n': myName,
+      'p': myFace,
+      if (m.reply != null) 'q': m.reply,
+      'x': ?m.life,
+      'h': ?stamp,
+    }),
+  );
 
   /// How far a phone's clock may be off before its date is not believed.
   static const _slack = Duration(minutes: 10);
@@ -71,7 +101,12 @@ class Envelope {
   }
 
   /// Null when the content is not something this app understands.
-  static Envelope? decode(String from, Uint8List plain, {int? hour}) {
+  static Envelope? decode(
+    String from,
+    Uint8List plain, {
+    int? hour,
+    String to = '',
+  }) {
     try {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       final id = j['id'] as String, body = j['b'] as String;
@@ -80,11 +115,14 @@ class Envelope {
       final reply = j['q'] as String?;
       if (id.length > 64 || body.length > 16000) return null;
       if (reply != null && reply.length > 64) return null;
+      final life = j['x'] as int?;
+      if (life == 0 || life != null && !lifetimes.contains(life)) return null;
       if (kind == MsgKind.sticker && !isSticker(body)) return null;
       if (kind == MsgKind.words && wordsOf(body) == null) return null;
       if (kind == MsgKind.voice) {
         if (!Files.isId(id) || Voice.parse(body) == null) return null;
       }
+      if (kind == MsgKind.invited && groupInviteOf(body) == null) return null;
       if (kind == MsgKind.named && namedOf(body) == null) return null;
       if (kind == MsgKind.added && AddedRef.parse(body) == null) return null;
       final face = j['p'];
@@ -99,8 +137,11 @@ class Envelope {
           id: id,
           reply: reply,
           at: when(said, DateTime.now(), hour),
+          life: life,
         ),
         face is String && isFace(face) ? face : null,
+        j['h'] is String ? j['h'] : null,
+        to,
       );
     } catch (_) {
       return null; // malformed content from a stranger is simply dropped
@@ -116,6 +157,7 @@ class Note {
 
   /// delivered, seen: the newest message they have, or have seen. name: what they call themself.
   /// theme: revision|catalog index. themeApplied: the accepted change ID.
+  /// life: revision|hours that messages stay. lifeApplied: like themeApplied.
   /// retract and retracted carry the original message ID.
   /// react: `message id|emoji`, with no emoji to take it back.
   /// verified: they scanned your code in person.
@@ -151,6 +193,8 @@ enum NoteKind {
   react,
   theme,
   themeApplied,
+  life,
+  lifeApplied,
   retract,
   retracted,
   nick,
@@ -163,8 +207,9 @@ enum NoteKind {
   bool get live => this == typing || this == here || this == gone;
 }
 
-/// waiting: both apps have the second lock, and still it has not started.
-enum SecondLock { off, waiting, on }
+/// This phone in a group, as the others have to know it: its ID there, and the
+/// fingerprint of the public key they start with.
+typedef GroupSelf = ({String id, Uint8List print});
 
 /// The only seam between the app and a server.
 abstract class ChatTransport {
@@ -182,28 +227,84 @@ abstract class ChatTransport {
   late void Function(String peer) retryPeer;
   late bool Function(String peer) isBlocked;
   late void Function() onSetupChanged;
-  bool settingUp(String peer) => false;
 
-  /// Friends get the key to this phone's door. Strangers do not.
+  /// Whether both phones have the ratchet, and know it.
+  bool settled(String peer) => false;
+
+  /// Nobody but friends and members of a group gets an answer.
   late bool Function(String peer) isFriend;
 
-  /// Whether there is a chat with them, also one still to be accepted.
-  late bool Function(String peer) isKnown;
+  /// The link they gave does not work, or not any more.
+  late void Function(String to, String peer) onDead;
 
-  /// The key to this phone's door, for invite links. Null without a server.
-  String? get door => null;
+  /// The identity that [peer] knows this phone by. Everybody has another one.
+  Account? mine(String peer) => null;
 
-  /// One that came with an invite.
-  void learnDoor(String peer, String door) {}
+  /// Whether [peer] can write to this phone and back.
+  bool reaches(String peer) => true;
+  bool isMine(String id) => false;
 
-  /// After blocking somebody: the old key stops working.
-  Future<void> changeDoor() async {}
+  /// An invite of this phone that nobody has opened yet.
+  bool isUnused(String id) => false;
 
-  /// Gives [friends] this door's key if they have an old one.
-  void tellDoor(Iterable<String> friends) {}
+  /// A new mailbox, for a link that works for one friend. Null without a
+  /// connection. The one [toShow] as a code stays the same until it is used.
+  Future<Invite?> freshInvite({bool toShow = false}) async => null;
 
-  /// The second lock on messages with them, see quantum.dart.
-  SecondLock lock(String peer) => SecondLock.off;
+  /// Their link was opened here.
+  void meet(Invite invite) {}
+
+  /// After blocking somebody, or not any more: their key stops or works again.
+  void locksChanged(String peer) {}
+
+  /// After accepting somebody, so that they know.
+  void greet(String peer) {}
+
+  /// The chat is over, and its mailbox goes. They cannot write here again.
+  void endChat(String peer) {}
+
+  // Groups, see groups.dart. A group is known by the ID of its chat, which
+  // never leaves this phone.
+
+  /// Somebody opened a link to [chat]. The answer is a list that they are on,
+  /// or why not.
+  late Future<Map<String, dynamic>> Function(
+    String chat,
+    String from,
+    Map<String, dynamic> words,
+  )
+  onKnock;
+
+  /// Words between members that are no message. [to] is this phone's ID there.
+  late Future<void> Function(String to, String from, Map<String, dynamic> words)
+  onGroup;
+
+  /// Makes this phone somebody in a group. [key] is the secret of a new one.
+  /// Whoever comes in later gets it with the list.
+  Future<GroupSelf?> enterGroup(String chat, {Uint8List? key}) async => null;
+
+  /// Ends the mailboxes of all other groups. Nothing is left of those here.
+  void onlyGroups(Set<String> chats) {}
+
+  /// Null without a connection.
+  Future<Invite?> groupLink(String chat, {required bool once}) async => null;
+  Future<void> dropLinks(String chat, {String? only}) async {}
+
+  /// Who this phone hears from in the group.
+  Future<void> setMembers(
+    String chat,
+    Map<String, Contact> members, {
+    Uint8List? key,
+  }) async {}
+  Future<void> leaveGroup(String chat) async {}
+
+  /// To [peer], who knows this phone as [as]. [tag] comes back in [onStored].
+  void sendRaw(
+    String as,
+    String peer,
+    String tag,
+    Uint8List Function() plain,
+  ) {}
 
   final online = ValueNotifier(false);
   void start();
@@ -215,6 +316,11 @@ abstract class ChatTransport {
 
   /// The app came back to the front: connect now rather than after the delay.
   void wake();
+
+  /// Nobody is looking, so the connection is checked less often.
+  void rest() {}
+
+  Effort get effort => (open: 0, all: 0, breaks: 0, sent: 0, got: 0);
   void dispose();
 }
 

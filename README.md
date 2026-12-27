@@ -45,13 +45,16 @@ flowchart LR
     S -- "locked" --> B["Your friend's phone<br/>unlocks it"]
 ```
 
-1. **Your phone makes your ID.** It is a public key, not a phone number. The secret half stays on your phone.
-2. **You share a link.** Your friend opens it, you accept, and the two phones agree on keys only they have.
+1. **You share a link.** Your phone makes a new ID for it, a public key instead of a phone number. The secret half stays on your phone.
+2. **Your friend opens it.** Their phone makes an ID too, and the two phones agree on keys only they have.
 3. **Every message is locked with a new key.** Stickers, voice and pictures too.
-4. **The server passes it on.** It holds locked messages until your friend's phone is online, and is normally not told who sent them.
+4. **The server passes it on.** It holds locked messages until your friend's phone is online, and is not told who sent them.
 5. **Notifications come over Nudge's own connection.** No Firebase.
+6. **In a group,** your phone sends the message to each person separately, locked for them alone. The server keeps no list of groups.
 
-There is no backup. Logging out, uninstalling or losing the phone means starting again with a new ID.
+Messages disappear after 24 hours. For each chat you can choose 7 days or never instead.
+
+There is no backup. Logging out, uninstalling or losing the phone means starting again.
 
 ## Get started
 
@@ -61,10 +64,13 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 2. Open the downloaded file. Android asks you to allow installs from your browser, because Nudge is not in the Play Store.
 3. Tap **Install**, open Nudge, type your name and tap **Continue**. You are on **nudge-main** unless you tap **Edit** and enter another server.
 
-**Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Tap **+**, then **Scan a code**.
+**Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend, so make a new one for each. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
+
+**Make a group:** tap the people icon at the top of Chats. Admins can add and remove people, make other admins and share a group link. Up to 32 people.
 
 **Good to know**
 
+- Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, admins choose.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
 - Tap the Nudge wordmark for app themes, or the palette in a chat for a theme you both see.
 - Pin, hide, rename, reorder or merge sticker packs in the **Stickers** tab.
@@ -72,20 +78,44 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 ## How messages are protected
 
-- **Contents:** messages, voice and pictures are encrypted on the phone with the Olm double ratchet (vodozemac), then signed and sealed with libsodium. The server cannot read them.
-- **Quantum computers:** a second lock (X-Wing, ML-KEM-768 with X25519) protects contents against somebody who records them now. It starts once both phones have been online. Identity signatures and the outer seal, which holds the sender's ID, are not quantum-safe.
-- **Who writes to whom:** phones hand in messages without signing in, so the server is normally not told the sender. Without a working key, such as with an old invite, the app falls back to a signed-in connection that shows it. A hostile server can force this.
-- **What the server sees:** who receives mail, when, roughly how much, and each phone's network address. From that it can guess who is talking.
+- **Contents:** messages, voice and pictures are encrypted on the phone with the [Nudge PQ Ratchet](#nudge-pq-ratchet), then sealed for the mailbox with libsodium. The server cannot read them.
+- **Quantum computers:** the ratchet protects contents, and the sender's ID in the first packets, against somebody who records them now.
+- **Your ID:** every friend and group knows you by a different ID, with a mailbox of its own. Two friends who compare them cannot tell that they know the same person.
+- **Who writes to whom:** phones hand in messages without signing in, so the server is not told the sender. It is not told either which mailboxes belong to one phone.
+- **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address. From that it can guess which mailboxes belong together and who is talking.
+- **Your link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
 - **Verify identity:** scan each other's code in person and a blue tick appears beside your friend's name. Only your own scan can add it.
-- **Strangers:** they get no answer until you accept them, because an answer would show that you are online. Requests are limited, and strangers cannot fill the part of your mailbox kept for friends. **Block** deletes the chat, ignores the person and does not tell them.
+- **Strangers:** nobody can write to you without one of your links, and each works once. **Block** deletes the chat and its mailbox and does not tell them.
+- **Disappearing messages:** the time starts when a message arrives. Phones delete their own copies, so a friend can still take a screenshot or use a changed app.
 - **Hidden chats:** locked with your pattern (Argon2id) and a secret from the phone's secure storage. Which IDs are hidden stays readable, and photos and stickers are only out of sight. A longer pattern holds longer.
 - **On the phone:** chats and media are stored encrypted. Nothing protects what is on screen or in the memory of a hacked phone.
 - **Dates:** a friend can shift a message's time by up to about an hour, and further if they also control the server.
 - **Privacy settings:** read receipts, online and typing start off.
 
-The first message to a new friend waits until they accept and both phones have been online. Nudge's own parts, including the quantum lock, have not been reviewed by anybody outside, so avoid high-risk use.
+Nudge's own parts, including the ratchet and groups, have not been reviewed by anybody outside, so avoid high-risk use.
 
 Found a hole? See [SECURITY.md](SECURITY.md).
+
+## Nudge PQ Ratchet
+
+One post-quantum double ratchet, with one kind of key exchange: X-Wing, which is ML-KEM-768 and X25519 together. What you share stays one link.
+
+```mermaid
+sequenceDiagram
+    participant A as Your phone
+    participant B as Your friend's phone
+    B->>A: a link with the fingerprint of a public key
+    A->>B: message + a secret for that key + my new public key
+    B->>A: reply + a new secret + their new public key
+    A->>B: reply + a new secret + my new public key
+```
+
+- **Every message has its own key,** deleted after use. Stolen keys do not open old messages.
+- **Every turn brings new keys.** After one back-and-forth, stolen keys are worth nothing.
+- **Both locks have to break:** the one used everywhere today, and the one made against quantum computers.
+- **No name on the envelope.** Nothing is signed, and only the friend can read who a message is from.
+
+How it works, what it costs and how it compares: [docs/ratchet.md](docs/ratchet.md).
 
 ## Run your own server
 
@@ -113,7 +143,7 @@ Then open Nudge, tap **Edit** beside **Using nudge-main** and enter the address.
 
 ## Build the app
 
-Needs Flutter 3.50, the Android SDK, NDK 28.2.13676358 and a current stable Rust toolchain installed through rustup.
+Needs Flutter 3.50, the Android SDK and NDK 28.2.13676358.
 
 ```sh
 cd app
@@ -140,7 +170,7 @@ cd server && npm install && npm test
 ```
 
 ```sh
-cd app && flutter pub get && tool/build-olm-host.sh && flutter test
+cd app && flutter pub get && flutter test
 ```
 
 ## Licence

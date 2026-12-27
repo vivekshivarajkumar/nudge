@@ -1,8 +1,11 @@
+import 'ageing.dart';
+
 import 'dart:math';
 
 import '../faces/face.dart' show firstFace;
 import '../stickers/added.dart';
 import '../voice/voice.dart';
+import 'groups.dart';
 import 'identity.dart' show newFriend;
 import 'theme.dart';
 
@@ -17,9 +20,15 @@ enum MsgKind {
   voice,
   added,
   named,
+
+  /// Into a group: `link|name`.
+  invited,
+
+  /// What happened in a group.
+  event,
   theme;
 
-  bool get localOnly => this == nick || this == theme;
+  bool get localOnly => this == nick || this == theme || this == event;
 }
 
 final _random = Random.secure();
@@ -37,6 +46,14 @@ class Message {
 
   /// The id of the message this one answers.
   final String? reply;
+
+  /// Who wrote it, in a group.
+  String? from;
+
+  /// Emojis of the others in a group, by who put them there.
+  Map<String, String> get reactions => _reactions;
+  Map<String, String> _reactions;
+  set reactions(Map<String, String> v) => _change(true, _reactions = v);
 
   /// Emojis put on it, by you and by them.
   String? get myReaction => _myReaction;
@@ -66,6 +83,22 @@ class Message {
   bool _read;
   set read(bool v) => _change(_read != v, _read = v);
 
+  /// How many hours it stays once it has arrived. Null for ever.
+  int? life;
+
+  /// When it goes, by the clock in ageing.dart.
+  int? get ends => _ends;
+  int? _ends;
+  set ends(int? v) => _change(_ends != v, _ends = v);
+
+  /// It arrived, so its time runs from [now]. Never longer than before.
+  void lives(int now) {
+    if (life case final hours?) {
+      final end = now + hours * 3600000;
+      if (end < (_ends ?? end + 1)) ends = end;
+    }
+  }
+
   /// Nothing changed since the chat log took it.
   bool saved = false;
   void _change(bool differs, Object? _) {
@@ -79,12 +112,16 @@ class Message {
     DateTime? at,
     String? id,
     this.reply,
+    this.from,
+    this._reactions = const {},
     this._myReaction,
     this._theirReaction,
     this._reactNote,
     this._sent = false,
     this._delivered = false,
     this._read = false,
+    this.life,
+    this._ends,
   }) : at = at ?? DateTime.now(),
        id = id ?? newId();
 
@@ -111,12 +148,16 @@ class Message {
     't': at.millisecondsSinceEpoch,
     'id': id,
     if (reply != null) 'q': reply,
+    'fr': ?from,
+    if (reactions.isNotEmpty) 'es': reactions,
     'e': ?myReaction,
     'f': ?theirReaction,
     'en': ?reactNote,
     's': sent,
     if (delivered) 'd': true,
     if (read) 'r': true,
+    'lf': ?life,
+    'x': ?ends,
   };
   factory Message.fromJson(Map<String, dynamic> j) => Message(
     MsgKind.values.byName(j['k']),
@@ -125,12 +166,16 @@ class Message {
     at: DateTime.fromMillisecondsSinceEpoch(j['t']),
     id: j['id'],
     reply: j['q'],
+    from: j['fr'],
+    reactions: Map<String, String>.from(j['es'] ?? const {}),
     myReaction: j['e'],
     theirReaction: j['f'],
     reactNote: j['en'],
     sent: j['s'] ?? false,
     delivered: j['d'] ?? j['r'] ?? false,
     read: j['r'] ?? false,
+    life: j['lf'],
+    ends: j['x'],
   );
 }
 
@@ -232,6 +277,13 @@ class Chat {
 
   /// When this friend was last in the app, if they share it.
   DateTime? lastSeen;
+
+  /// How long messages stay here, as the two of you agreed.
+  final Lifetime lifetime;
+
+  /// The same in hours, in groups as well. Zero keeps them.
+  int get life => isDemo ? 0 : group?.life ?? lifetime.hours;
+
   Chat(
     this.id,
     this.name,
@@ -267,9 +319,19 @@ class Chat {
     this.lastAt,
     this.mergeNudges = false,
     this.lastSeen,
-  }) : messages = messages ?? [],
+    this.group,
+    Lifetime? lifetime,
+  }) : lifetime = lifetime ?? Lifetime(lifetimes.first),
+       messages = messages ?? [],
        pendingDeletes = pendingDeletes ?? {},
        seen = seen ?? [];
+
+  /// Who a message is from, for people to read.
+  String author(Message m) =>
+      m.mine ? 'You' : group?.members[m.from]?.name ?? title;
+
+  /// Whether you can write here.
+  bool get open => !request && (group?.isIn ?? true);
 
   Message? message(String id) =>
       messages.reversed.where((m) => m.id == id).firstOrNull;
@@ -281,7 +343,13 @@ class Chat {
 
   bool get listed => !gone || messages.isNotEmpty;
 
+  /// Null for a chat with one friend.
+  Group? group;
+
   bool get isDemo => id.startsWith('demo-');
+
+  /// One friend on another phone.
+  bool get direct => !isDemo && group == null;
   Message? get last => messages.isEmpty ? null : messages.last;
 
   /// Your newest message they have seen.
@@ -371,6 +439,8 @@ class Chat {
     'la': ?lastAt?.millisecondsSinceEpoch,
     if (mergeNudges) 'mn': true,
     'ls': ?lastSeen?.millisecondsSinceEpoch,
+    'gr': ?group?.toJson(),
+    'lf': lifetime.toJson(),
   };
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
     j['id'],
@@ -412,6 +482,8 @@ class Chat {
     lastSeen: j['ls'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(j['ls']),
+    group: j['gr'] == null ? null : Group.fromJson(j['gr']),
+    lifetime: Lifetime.fromJson(j['lf']),
     messages: [for (final m in j['ms']) Message.fromJson(m)],
   );
 }
@@ -495,6 +567,8 @@ List<List<Message>> messageRuns(List<Message> messages, {required bool merge}) {
         m.kind == MsgKind.nudge &&
         before.kind == MsgKind.nudge &&
         m.mine == before.mine &&
+        m.from == before.from &&
+        before.reactions.isEmpty &&
         before.myReaction == null &&
         before.theirReaction == null;
     joins ? runs.last.add(m) : runs.add([m]);

@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/chats/friend_page.dart';
+import 'package:nudge/chats/group_page.dart';
 import 'package:nudge/chats/typing_hearts.dart';
 import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
@@ -20,6 +22,7 @@ import 'package:nudge/looks/look_chooser.dart';
 import 'package:nudge/looks/look_kit.dart';
 import 'package:nudge/profile/profile_screen.dart';
 import 'package:nudge/splash/open_chats.dart';
+import 'package:nudge/splash/fresh_start_screen.dart';
 import 'package:nudge/splash/splash_screen.dart';
 import 'package:nudge/splash/welcome_screen.dart';
 import 'package:nudge/splash/your_profile_screen.dart';
@@ -166,6 +169,49 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
     ['FriendPage'],
     _push((s) => FriendPage(s.chatById('demo-meera')!)),
   ),
+  'group': (
+    ['GroupPage'],
+    (t, s) async {
+      final c = _group(s);
+      await _push((s) => GroupPage(c))(t, s);
+    },
+  ),
+  'group chat': (
+    [],
+    (t, s) async {
+      final c = _group(s);
+      await _push((s) => ChatScreen(c))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+    },
+  ),
+  'group invitation': (
+    [],
+    (t, s) async {
+      final asha = s.chatById('demo-meera')!, c = _group(s);
+      final link = inviteOf(
+        c.group!.keeper!.id,
+        host: 'chat.example.com',
+        group: true,
+      ).link;
+      asha.messages.add(
+        Message(MsgKind.invited, '$link|Trip to Goa', mine: false),
+      );
+      await _push((s) => ChatScreen(asha))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+    },
+  ),
+  'new group': (
+    [],
+    (t, s) async {
+      _group(s);
+      await t.tap(find.byTooltip('New group'));
+      await settle(t);
+    },
+  ),
   'blocked': (['BlockedPeople'], _push((s) => const BlockedPeople())),
   'dialog': (
     [],
@@ -200,7 +246,56 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
     },
   ),
   'chooser': ([], _push((s) => const LookChooser())),
+  'fresh': (['FreshStartScreen'], _push((s) => const FreshStartScreen())),
 };
+
+/// Five people, and one of everything they can write.
+Chat _group(Store s) {
+  final na = SodiumSumoInit.init() as SodiumSumo;
+  final ids = [
+    for (var i = 1; i < 6; i++)
+      Account.fromSeed(na, Uint8List(32)..fillRange(0, 32, i * 11)).id,
+  ];
+  final names = ['Lini', 'Asha', 'Ravishankar Balasubramanian', 'Meera', 'Dev'];
+  final faces = ['orb-sunset', 'orb-mint', 'orb-blue', null, null];
+  final c = Chat(
+    'demo-group',
+    'Trip to Goa',
+    'orb-blue',
+    group: Group(
+      me: ids[0],
+      name: 'Trip to Goa',
+      members: {
+        for (final (i, id) in ids.indexed)
+          id: Member(
+            id,
+            name: names[i],
+            face: faces[i],
+            at: i,
+            role: i < 2 ? Role.admin : Role.member,
+          ),
+      },
+    ),
+  );
+  Message say(int who, String text, {MsgKind kind = MsgKind.text}) =>
+      Message(kind, text, mine: who == 0, sent: true)
+        ..from = who == 0 ? null : ids[who];
+  final asked = say(1, 'Who is in for Goa? I found a lovely place by the sea')
+    ..reactions = {ids[2]: '❤️', ids[3]: '👍'}
+    ..myReaction = '❤️';
+  c.messages.addAll([
+    say(0, 'Dev joined', kind: MsgKind.event),
+    asked,
+    say(2, 'Me!'),
+    say(2, 'When do we leave?'),
+    Message(MsgKind.text, 'Friday', mine: true, reply: asked.id, sent: true),
+    say(3, '', kind: MsgKind.nudge),
+    say(4, 'mochi_4', kind: MsgKind.sticker),
+    say(0, 'You are an admin now', kind: MsgKind.event),
+  ]);
+  s.addSample(c);
+  return c;
+}
 
 /// Screens that look the same in every look, and why.
 const oneLook = {

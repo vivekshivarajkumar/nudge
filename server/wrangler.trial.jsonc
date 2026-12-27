@@ -1,0 +1,22 @@
+{
+  // The server for trying out a version before everybody gets it. It has
+  // nothing to do with nudge-main: other name, other mailboxes, no downloads.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nudge-trial",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Phone"] }],
+  "vars": {
+    "APP_CERT": "87:2F:D7:35:A5:5D:53:12:36:0E:F3:B4:CD:31:0A:5E:3C:9D:8B:F6:CE:36:DF:6D:E8:58:2C:A4:89:10:76:02",
+    "APP_ID": "com.fastapps.nudge.test",
+    // The invite page offers no download: people get the test app from you.
+    "APP_SITE": ""
+  },
+  "ratelimits": [
+    { "name": "CONNECTS", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } },
+    { "name": "MAIL", "namespace_id": "1004", "simple": { "limit": 1500, "period": 60 } }
+  ],
+  "observability": { "enabled": false }
+}

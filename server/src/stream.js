@@ -8,19 +8,19 @@ const SASL = 'urn:ietf:params:xml:ns:xmpp-sasl';
 const BIND = 'urn:ietf:params:xml:ns:xmpp-bind';
 const STREAMS = 'http://etherx.jabber.org/streams';
 const CLIENT = 'jabber:client';
-export const E2E = 'urn:nudge:e2e:1';
-const HINTS = 'urn:xmpp:hints';
+export const E2E = 'urn:nudge:e2e:2';
 export const MECHANISM = 'X-ED25519-CHALLENGE';
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const MID = /^[A-Za-z0-9_-]{8,64}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const WINDOW = 100;
+// People in one group, and the bytes of a public key.
+const MOST_KEYS = 32, OFFER = 1216;
 const el = (name, attrs) => new Element(name, attrs);
 const b64 = (text) => (BASE64.test(text) ? Buffer.from(text, 'base64') : Buffer.alloc(0));
 
 /**
- * One phone's XMPP-over-WebSocket connection (RFC 7395). `wire` can send(text)
+ * The connection of one mailbox, XMPP over WebSocket (RFC 7395). `wire` can send(text)
  * and close(). `domain` is the name this server goes by here. `saved` is an earlier snapshot(), for a connection that slept.
  */
 export class Stream {
@@ -113,8 +113,7 @@ export class Stream {
           this.state = 'auth';
         } else {
           features.c('bind', { xmlns: BIND });
-          // Tells the phone that POST /send works here.
-          features.c('unsigned', { xmlns: E2E });
+          features.c('mailbox', { xmlns: E2E });
           this.state = 'bind';
         }
         return this.#write(features);
@@ -159,7 +158,8 @@ export class Stream {
     this.end('not-authorized');
   }
 
-  async #stanza(node) {
+  /** Mail is never sent here: that would tell who writes to whom. See POST /send. */
+  #stanza(node) {
     if (node.is('received', E2E)) {
       const seq = Number(node.attrs.seq);
       if (!this.inFlight.delete(seq)) return;
@@ -167,36 +167,30 @@ export class Stream {
       this.queue.ack(this.id, seq);
       return this.wake();
     }
-    if (node.is('door', E2E)) {
-      const { friends = '', invites = '' } = node.attrs;
-      if (!HASH.test(friends) || !HASH.test(invites)) return this.end('bad-format');
-      return this.queue.setDoor(this.id, friends, invites);
+    if (node.is('doors', E2E)) {
+      const { open = '' } = node.attrs, offer = node.getChildText('offer') ?? '';
+      const keys = (node.getChildText('keys') ?? '').split(' ').filter(Boolean);
+      const good = (open === '' || HASH.test(open)) && keys.length <= MOST_KEYS && keys.every((k) => HASH.test(k));
+      if (!good || b64(offer).length !== (offer ? OFFER : 0)) return this.end('bad-format');
+      this.queue.setDoors(this.id, { open, keys, offer });
+      return this.#write(el('doors', { xmlns: E2E }));
     }
-    if (node.is('iq', CLIENT)) {
-      if (node.attrs.type !== 'get' && node.attrs.type !== 'set') return;
+    if (node.is('gone', E2E)) {
+      this.queue.drop(this.id);
+      this.#write(el('gone', { xmlns: E2E }));
+      return this.end('undefined-condition');
+    }
+    if (node.is('iq', CLIENT) && (node.attrs.type === 'get' || node.attrs.type === 'set')) {
       const reply = el('iq', { xmlns: CLIENT, type: 'error', id: String(node.attrs.id ?? '') });
       reply.c('error', { type: 'cancel' }).c('service-unavailable', {
         xmlns: 'urn:ietf:params:xml:ns:xmpp-stanzas',
       });
-      return this.#write(reply);
+      this.#write(reply);
     }
-    if (!node.is('message', CLIENT)) return;
-    const mid = node.attrs.id ?? '';
-    const [to, domain] = String(node.attrs.to ?? '').split('@');
-    const body = node.getChild('payload', E2E)?.text() ?? '';
-    if (!MID.test(mid)) return this.end('bad-format');
-    if (domain !== this.domain || !keyFromId(to) || !BASE64.test(body))
-      return this.#write(el('refused', { xmlns: E2E, id: mid, reason: 'bad-request' }));
-    // "Typing" is worth nothing later, so it is passed on and never stored.
-    if (node.getChild('no-store', HINTS)) return this.router.pass(this.id, to, mid, body);
-    // The sender is the signed-in ID. Any "from" the phone writes is ignored.
-    // The answer never depends on their mailbox: see Queue.
-    await this.router.send(this.id, to, mid, body);
-    this.#write(el('stored', { xmlns: E2E, id: mid }));
   }
 
   /** Something that is only worth having now. No seq, so nothing to confirm. */
-  pass(from, mid, body) {
+  pass(body) {
     if (this.state === 'ready' && !this.wire.busy?.()) this.#write(this.#message(body));
   }
 

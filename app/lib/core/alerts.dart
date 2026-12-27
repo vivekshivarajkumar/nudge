@@ -70,7 +70,11 @@ class Alerts {
             chat.title,
             chat.request && m.kind == MsgKind.hello
                 ? 'wants to chat'
-                : describe(m),
+                : switch (chat.group?.members[m.from]?.name) {
+                    final who? when nudge => '$who ${describe(m)}',
+                    final who? => '$who: ${describe(m)}',
+                    null => describe(m),
+                  },
           );
     // Android fixes how a channel rings when it is made, so every choice has
     // its own. Only the ones in use are kept.
@@ -120,6 +124,8 @@ class Alerts {
             nudge ? [0, 50, 90, 50] : [0, 60],
           ),
           silent: !sound && !vibrate,
+          // Goes with the message, also when the app is closed by then.
+          timeoutAfter: m.life == null ? null : m.life! * 3600000,
         ),
         iOS: DarwinNotificationDetails(presentSound: sound),
       ),
@@ -146,6 +152,7 @@ class Alerts {
       final v? => 'Voice message ${minutes(v.length)}',
       null => 'Voice message',
     },
-    MsgKind.text => m.body,
+    MsgKind.invited => 'invites you to ${groupInviteOf(m.body)?.$2}',
+    MsgKind.event || MsgKind.text => m.body,
   };
 }

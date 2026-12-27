@@ -118,6 +118,13 @@ class FakeLine extends ChatTransport {
   @override
   dynamic noSuchMethod(Invocation i) => null;
   @override
+  Future<Invite?> freshInvite({bool toShow = false}) async {
+    // One that does not answer keeps you waiting first.
+    if (!up) await Future.delayed(const Duration(seconds: 12));
+    return up ? inviteOf(friendId) : null;
+  }
+
+  @override
   void dispose() => closed = true;
 }
 
@@ -158,43 +165,44 @@ void main() {
     });
 
     test('invites say which server they are for', () {
-      final web = Invite(friendId, 'chat.example.com:8443').link;
-      expect(web, 'https://chat.example.com:8443/add#$friendId');
-      expect(Invite.parse(web)!.host, 'chat.example.com:8443');
+      final made = inviteOf(friendId, host: 'chat.example.com:8443');
+      expect(made.link, 'https://chat.example.com:8443/add#${made.code}');
+      expect(Invite.parse(made.link)!.host, 'chat.example.com:8443');
       for (final colon in [':', '%3A']) {
         final app = Invite.parse(
-          'nudge://add/$friendId?s=chat.example.com${colon}8443',
+          'nudge://add/${made.code}?s=chat.example.com${colon}8443',
         )!;
         expect((app.id, app.host), (friendId, 'chat.example.com:8443'));
       }
     });
 
-    test('invites carry the key to the door, and work without one', () {
-      const door = 'AbCdEfGhIjKlMnOpQrSt_-';
-      final web = Invite(friendId, 'chat.example.com', door).link;
-      expect(web, 'https://chat.example.com/add#$friendId?k=$door');
-      for (final (text, host) in [
-        (web, 'chat.example.com'),
-        ('Add me on Nudge: $web', 'chat.example.com'),
-        (
-          'nudge://add/$friendId?s=chat.example.com&k=$door',
-          'chat.example.com',
-        ),
-        ('nudge://add/$friendId?k=$door', null),
-      ]) {
-        final i = Invite.parse(text)!;
-        expect((i.id, i.door), (friendId, door), reason: text);
-        if (host != null) expect(i.host, host);
+    test('invites carry all it takes to start, also into a group', () {
+      for (final group in [false, true]) {
+        final made = inviteOf(friendId, host: 'a.example.com', group: group);
+        final end = group ? '?g=1' : '', more = group ? '&' : '?';
+        for (final text in [
+          made.link,
+          'Add me on Nudge: ${made.link}',
+          'nudge://add/${made.code}$end${more}s=a.example.com',
+        ]) {
+          final i = Invite.parse(text)!;
+          expect(
+            (i.id, i.door, i.group, i.host),
+            (made.id, made.door, group, 'a.example.com'),
+          );
+          expect(i.print, made.print);
+          expect(i.secret, made.secret);
+        }
       }
-      expect(Invite.parse(friendId)!.door, isNull);
-      expect(Invite.parse('nudge://add/$friendId?k=short')!.door, isNull);
-      expect(Invite.parse('nudge://add/$friendId?k=${door}x')!.door, isNull);
     });
 
     test('your own server is kept only once it answers', () async {
       final s = await makeStore(samples: false);
       final prefs = await SharedPreferences.getInstance();
       final to = ChatServer.parse('chat.example.com')!;
+      s.dial = (_) => FakeLine(false);
+      expect(await s.signIn(to), isFalse);
+      expect(prefs.getString('server'), isNull);
       s.dial = (_) => FakeLine(true);
       expect(await s.signIn(to), isTrue);
       expect(prefs.getString('server'), 'chat.example.com');
@@ -307,22 +315,28 @@ void main() {
   });
 
   group('invites', () {
-    test('a link survives a round trip, even inside a message', () {
-      final link = Invite(friendId).link;
-      final back = Invite.parse('Add me on Nudge: $link')!;
-      expect(back.id, friendId);
-      expect(link, endsWith(friendId), reason: 'no name in the link');
+    test('a link has no name in it', () {
+      final made = inviteOf(friendId);
+      expect(made.link, 'nudge://add/${made.code}');
+      expect(made.code, hasLength(128));
+      expect(Invite.parse(made.link)!.id, friendId);
     });
 
-    test('damaged or foreign links are refused', () {
-      final flipped = (friendId[0] == '0' ? '1' : '0') + friendId.substring(1);
-      expect(Invite.parse(flipped), isNull);
+    test('damaged, old or foreign links are refused', () {
+      final code = inviteOf(friendId).code;
+      expect(Invite.parse(code), isNull);
       expect(Invite.parse('nudge://add/abc?n=X'), isNull);
-      expect(Invite.parse('https://example.com/add/$friendId'), isNull);
-      final web = Invite.parse('Hi https://a.b.dev/add#$friendId?n=Lini+K');
-      expect(web!.id, friendId);
-      expect(Invite.parse('nudge://add/${friendId}0'), isNull);
+      expect(Invite.parse('https://example.com/add/$code'), isNull);
+      expect(Invite.parse('nudge://add/${code}0'), isNull);
+      expect(Invite.parse('nudge://add/${code.substring(1)}'), isNull);
       expect(Invite.parse(''), isNull);
+      for (final old in [
+        'https://a.example.com/add#$friendId',
+        'nudge://add/$friendId?s=a.example.com&k=${'A' * 22}',
+      ]) {
+        expect((Invite.parse(old), Invite.isOld(old)), (null, true));
+      }
+      expect(Invite.isOld('nudge://add/$code'), isFalse);
     });
 
     test('names are trimmed to a safe length', () {
@@ -345,7 +359,7 @@ void main() {
           SodiumSumoInit.init() as SodiumSumo,
           Uint8List(32),
         );
-        final c = s.addFriend(Invite(peer.id))!;
+        final c = s.addFriend(inviteOf(peer.id))!;
         expect(await s.verifyContact(c, account.contactCode(peer.id)), isFalse);
         expect(await s.verifyContact(c, peer.contactCode(friendId)), isFalse);
         expect(await s.verifyContact(c, 'invalid'), isFalse);
@@ -360,11 +374,11 @@ void main() {
       () async {
         final s = await makeStore();
         final before = s.visibleChats.length;
-        final c = s.addFriend(Invite(friendId))!;
-        expect(s.addFriend(Invite(friendId)), same(c));
+        final c = s.addFriend(inviteOf(friendId))!;
+        expect(s.addFriend(inviteOf(friendId)), same(c));
         expect(s.visibleChats.length, before + 1);
         s.setHidden(c, true);
-        expect(s.addFriend(Invite(friendId)), isNull);
+        expect(s.addFriend(inviteOf(friendId)), isNull);
       },
     );
 
@@ -399,7 +413,7 @@ void main() {
     ) async {
       final line = FakeLine(true),
           s = await makeStore(samples: false, line: line);
-      final friend = s.addFriend(Invite(friendId))!..name = 'Meera';
+      final friend = s.addFriend(inviteOf(friendId))!..name = 'Meera';
       final stranger = 'e' * 72;
       await line.onMessage(
         Envelope(
@@ -460,9 +474,9 @@ void main() {
         return out;
       }
 
-      final link = Invite(friendId).link;
+      final link = inviteOf(friendId).link;
       final broken = await says('https://nudge.fastapps.workers.dev/add#nope');
-      s.setHidden(s.addFriend(Invite(friendId))!, true);
+      s.setHidden(s.addFriend(inviteOf(friendId))!, true);
       final hidden = await says(link);
       expect(hidden, broken);
       expect(hidden.single, contains('not valid'));
@@ -474,7 +488,7 @@ void main() {
       'a pending theme survives restart and ignores old or invalid changes',
       () async {
         final s = await makeStore(samples: false);
-        final c = s.addFriend(Invite(friendId))!;
+        final c = s.addFriend(inviteOf(friendId))!;
         s.setTheme(c, 1);
         s.setTheme(c, 2);
         final line = FakeLine(false);
@@ -519,7 +533,7 @@ void main() {
 
     test('delete for both survives restart and respects authorship and late arrivals', () async {
       final s = await makeStore(samples: false);
-      final c = s.addFriend(Invite(friendId))!;
+      final c = s.addFriend(inviteOf(friendId))!;
       s.send(c, MsgKind.nudge, Message.hand);
       s.send(c, MsgKind.nudge, Message.hand);
       final run = messageRuns(c.messages, merge: true).last;
@@ -993,7 +1007,7 @@ void main() {
       SodiumSumoInit.init() as SodiumSumo,
       Uint8List(32),
     );
-    final c = s.addFriend(Invite(peer.id, 'Shalini'))!;
+    final c = s.addFriend(inviteOf(peer.id))!;
     final name = c.title;
     await t.pumpWidget(
       StoreScope(
@@ -1288,6 +1302,8 @@ void main() {
     final label = t.getCenter(find.text('nudge-main'));
     expect(label.dx, greaterThan(server.dx));
     expect(label.dy, closeTo(server.dy, 2));
+    // Only Android tells an app what it uses.
+    expect(find.text('Send battery report'), findsNothing);
     await t.pageBack();
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
@@ -1372,7 +1388,7 @@ void main() {
     'mixed Recents and pack ranking survive restart without hidden activity',
     () async {
       final s = await makeStore(samples: false);
-      final c = s.addFriend(Invite(friendId))!;
+      final c = s.addFriend(inviteOf(friendId))!;
       final local = AddedPack('Test', ['${newId()}|1'], localId: 'sample');
       s.myStickers.add(local);
       s.send(c, MsgKind.added, local.stickers.single);
@@ -1419,7 +1435,7 @@ void main() {
       t.view.devicePixelRatio = 2.625;
       addTearDown(t.view.reset);
       final s = await makeStore(samples: false);
-      final c = s.addFriend(Invite(friendId))!;
+      final c = s.addFriend(inviteOf(friendId))!;
       final m = Message(MsgKind.sticker, 'tamil_1', mine: false);
       c.messages.add(m);
       await t.pumpWidget(
@@ -1466,7 +1482,7 @@ void main() {
     addTearDown(t.view.reset);
     final s = await makeStore(samples: false);
     s.files = StickerTestFiles();
-    final c = s.addFriend(Invite(friendId))!;
+    final c = s.addFriend(inviteOf(friendId))!;
     final m = Message(MsgKind.added, '${newId()}|1', mine: false);
     c.messages.add(m);
     await t.pumpWidget(
@@ -1696,7 +1712,7 @@ void main() {
     // All of it is above the settings, in the same place as the photo.
     final settings = t.getTopLeft(find.text('Notifications')).dy;
     for (final f in [
-      find.textContaining('Safe to share'),
+      find.textContaining('another ID'),
       find.text('Invite friends'),
       find.byTooltip('Show my code'),
       find.byTooltip('Copy invite link'),
@@ -1880,7 +1896,7 @@ void main() {
 
   testWidgets('only sent messages offer Delete for both', (t) async {
     final s = await makeStore(samples: false);
-    final c = s.addFriend(Invite(friendId))!;
+    final c = s.addFriend(inviteOf(friendId))!;
     s.send(c, MsgKind.text, 'sent text');
     final sent = c.last!;
     c.messages.add(Message(MsgKind.text, 'received text', mine: false));
@@ -2109,7 +2125,7 @@ void main() {
     t,
   ) async {
     final store = await makeStore(samples: false);
-    final chat = store.addFriend(Invite(friendId))!;
+    final chat = store.addFriend(inviteOf(friendId))!;
     for (final skin in [Skin.light, Skin.night]) {
       await t.pumpWidget(
         StoreScope(
@@ -2168,7 +2184,7 @@ void main() {
     t.view.devicePixelRatio = 2.625;
     addTearDown(t.view.reset);
     final s = await makeStore(samples: false);
-    final c = s.addFriend(Invite(friendId))!..name = 'Eve';
+    final c = s.addFriend(inviteOf(friendId))!..name = 'Eve';
     s.send(c, MsgKind.text, 'hi');
     Future<void> show(Store s, Widget page) async {
       await t.pumpWidget(
@@ -2208,7 +2224,7 @@ void main() {
     expect(find.text('Nobody is blocked'), findsOneWidget);
 
     // Somebody from a hidden chat is listed only while hidden chats are open.
-    final secret = copy.addFriend(Invite(friendId))!..name = 'Eve';
+    final secret = copy.addFriend(inviteOf(friendId))!..name = 'Eve';
     await copy.setPattern([0, 1, 2, 5]);
     secret.hidden = true;
     copy.block(secret);
@@ -2543,7 +2559,40 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('a friend whose chat was deleted is under +', (t) async {
+  testWidgets('how long messages stay is on the page of a friend', (t) async {
+    t.view.physicalSize = const Size(360, 640);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = (await t.runAsync(() => makeStore(samples: false)))!;
+    final chat = s.addFriend(inviteOf(friendId))!;
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(s.skin), home: FriendPage(chat)),
+      ),
+    );
+    await t.pump(const Duration(milliseconds: 600));
+    await t.ensureVisible(find.text('Disappearing messages'));
+    expect(find.text('After 24 hours'), findsOneWidget);
+    await t.tap(find.text('Disappearing messages'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Screenshots and copies stay'), findsOneWidget);
+    await t.ensureVisible(find.text('Never'));
+    await t.tap(find.text('Never'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(chat.life, 0);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a friend whose chat was deleted is next to the invite', (
+    t,
+  ) async {
     final s = (await t.runAsync(makeStore))!;
     final c = s.visibleChats.first;
     s.deleteChat(c);
@@ -2559,7 +2608,9 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.byTooltip('Search'), findsNothing);
     expect(find.text(c.title), findsNothing);
-    await t.tap(find.byTooltip('Add a friend'));
+    // With other chats there it is the row at the end of the list.
+    await t.ensureVisible(find.text('Invite your people'));
+    await t.tap(find.text('Invite your people'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.ensureVisible(find.text(c.title));

@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../emoji/emoji_art.dart';
 import '../stickers/emoji_page.dart' show isOnlyEmoji;
+import 'ageing.dart';
 import 'alerts.dart';
 import 'chat_server.dart';
 import 'crypto.dart';
@@ -36,14 +37,18 @@ import '../voice/voice_player.dart';
 import '../faces/face.dart';
 import '../faces/photo.dart';
 import 'files.dart';
+import 'groups.dart';
 import 'haptics.dart';
 import 'identity.dart';
+import 'battery.dart';
 import 'chat_log.dart';
 import 'models.dart';
 import 'sound.dart';
 import 'theme.dart';
 import 'transport.dart';
 import 'vault.dart';
+
+part 'store_groups.dart';
 
 class Store extends ChangeNotifier {
   final SharedPreferences _prefs;
@@ -88,6 +93,77 @@ class Store extends ChangeNotifier {
   /// Set on a real phone; tests run without notifications.
   Alerts? alerts;
 
+  /// Deletes what has had its time. Before anything is shown, and then every
+  /// minute.
+  Future<void> startAgeing() async {
+    await expire();
+    _minutes?.cancel();
+    if (!_over) {
+      _minutes = Timer.periodic(const Duration(minutes: 1), (_) => expire());
+    }
+  }
+
+  Timer? _minutes;
+  late final _ageing = Ageing(_prefs);
+  int? _saved;
+
+  /// What the app costs, for whoever wants to share that.
+  BatteryLog? battery;
+
+  Future<void> expire() async {
+    final now = await _ageing.tick();
+    if (_over) return;
+    // It goes on from the last time it was saved, so once an hour will do.
+    if ((now - (_saved ?? 0)).abs() >= 3600000) {
+      _saved = now;
+      await _ageing.save();
+    }
+    if (transport case final t?) {
+      // Android may have started the app without anybody looking.
+      if (_away) t.rest();
+      battery?.front(!_away);
+      unawaited(battery?.tick(t.effort));
+    }
+    if (_emptying) return; // looks again when it is done
+    if (_dropOld(now)) await _commit();
+  }
+
+  /// Whether anything went. Hidden chats have to be open for it.
+  bool _dropOld(int now) {
+    var any = false;
+    for (final c in _chats) {
+      final old = c.messages.where((m) => (m.ends ?? now + 1) <= now).toSet();
+      if (old.isEmpty) continue;
+      any = true;
+      final theirs = c.messages.reversed.where(
+        (m) => !m.mine && !m.kind.localOnly,
+      );
+      if (old.contains(theirs.firstOrNull)) alerts?.clear(c.id);
+      c.unread -= theirs.take(c.unread).where(old.contains).length;
+      final last = c.messages.where((m) => !m.isLine).lastOrNull;
+      if (last != null) {
+        c
+          ..lastMine = last.mine
+          ..lastAt = last.at;
+      }
+      c.messages.removeWhere(old.contains);
+      c.group?.outbox.removeWhere(
+        (o) => o.words == null && old.any((m) => m.id == o.id),
+      );
+      for (final m in old) {
+        _pieces.remove(m.id);
+        _forgetFile(m);
+      }
+    }
+    if (any) {
+      // Not only out of the list, but out of the file.
+      log.tidyNext();
+      _secret?.tidyNext();
+      if (!_chats.any((c) => c.hidden && c.unread > 0)) alerts?.clearSecret();
+    }
+    return any;
+  }
+
   /// Goes up when the mascot should bounce.
   final bellRings = ValueNotifier(0);
 
@@ -101,8 +177,11 @@ class Store extends ChangeNotifier {
   final hearts = ValueNotifier<(String, DateTime)?>(null);
   void heart(Message m) => hearts.value = (m.id, DateTime.now());
 
-  /// This phone's public ID, safe to share.
-  String get myId => account.id;
+  /// Every friend and every group knows this phone by another ID.
+  bool isMine(String id) => transport?.isMine(id) ?? false;
+
+  /// The identity that a friend knows this phone by.
+  Account mine(Chat c) => transport?.mine(c.id) ?? account;
 
   /// Where everything is kept.
   final ChatLog log;
@@ -120,6 +199,7 @@ class Store extends ChangeNotifier {
     if (j == null) {
       if (samples) _chats = _samples();
     } else {
+      _old = j['system'] != _system;
       profile = Profile.fromJson(j['profile']);
       _chats = [
         for (final c in j['chats'])
@@ -155,7 +235,6 @@ class Store extends ChangeNotifier {
         Map<String, String>.from(j['blockedNames'] ?? const {}),
       );
       _blockedHidden.addAll([...?(j['blockedHidden'] as List?)?.cast()]);
-      _dismissed.addAll(Map<String, int>.from(j['dismissed'] ?? const {}));
     }
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
@@ -172,17 +251,28 @@ class Store extends ChangeNotifier {
       ..retryPeer = _sendWaiting
       ..isBlocked = _blocked.contains
       ..isFriend = _isFriend
-      ..isKnown = ((id) => _chats.any((c) => c.id == id))
+      ..onKnock = _knocks
+      ..onDead = _deadLink
+      ..onGroup = _grouped
       ..onSetupChanged = notifyListeners
       ..online.addListener(_onlineChanged)
+      ..onlyGroups({for (final c in _groups) c.id})
       ..start();
   }
 
-  bool _isFriend(String id) => _chats.any((c) => c.id == id && !c.request);
-  List<String> get _friends => [
-    for (final c in _chats)
-      if (!c.isDemo && !c.request) c.id,
-  ];
+  bool _isFriend(String id) =>
+      _chats.any((c) => c.id == id && !c.request) || _fellows.contains(id);
+
+  /// Lists of people who are no admin, as far as this phone knows.
+  final _early = <String, Map<String, Map<String, dynamic>>>{};
+
+  /// Since when a member sees another group than this phone.
+  final _differ = <String, DateTime>{};
+
+  /// How long two phones may see different groups. Mostly it is only news that
+  /// has not come to one of them yet.
+  @visibleForTesting
+  static var agreeWithin = const Duration(minutes: 1);
 
   void _hangUp() {
     transport?.online.removeListener(_onlineChanged);
@@ -195,7 +285,70 @@ class Store extends ChangeNotifier {
     server = to;
     transport = dial?.call(to);
     _listen();
+    // The phone died before the mailbox of a new friend was saved. Without
+    // this the chat would wait for them for ever.
+    for (final c in _chats.where((c) => c.direct && !c.request).toList()) {
+      if (transport?.reaches(c.id) != false) continue;
+      if (!c.messages.any((m) => m.body == GroupStore._dead))
+        _deadLink('', c.id);
+    }
     notifyListeners();
+  }
+
+  /// Goes up when chats from before can no longer be used.
+  static const _system = 2;
+  var _old = false;
+
+  /// This phone has chats of a system that nobody speaks any more. They wait
+  /// for [beginAgain], and nobody is contacted until then.
+  bool get mustBeginAgain => _old && onboarded;
+
+  /// Settings that stay. All else in there were keys of the old chats.
+  static const _staying = {'server', 'ageing', 'pattern', 'tries', Vault.saved};
+
+  /// Deletes the chats and friends from before. When the phone dies halfway,
+  /// [mustBeginAgain] is still true and it can be done once more.
+  Future<void> beginAgain() => _move(() async {
+    if (!_old) return;
+    final gone = {
+      ..._secretFiles,
+      for (final c in _chats) ...[
+        ?PhotoRef.parse(c.face)?.file,
+        for (final m in c.messages) ?m.file?.$1,
+      ],
+    };
+    await _vault?.clear();
+    await log.dropUnreadable();
+    for (final key in _prefs.getKeys().difference(_staying)) {
+      await _prefs.remove(key);
+    }
+    _chats.clear();
+    _blocked.clear();
+    _blockedNames.clear();
+    _blockedHidden.clear();
+    _secretFiles = {};
+    // Only now, and together with the empty list: this is what counts.
+    _old = false;
+    log.tidyNext();
+    try {
+      await _commit();
+    } catch (_) {
+      _old = true;
+      rethrow;
+    }
+    for (final file in gone) {
+      if (!_filesInUse.contains(file)) await files?.remove(file);
+    }
+    await alerts?.clearAll();
+  });
+
+  /// Connects to the server that was chosen, if there was one.
+  void goOnline() {
+    final saved = _prefs.getString('server');
+    final to = saved == null ? ChatServer.main : ChatServer.parse(saved);
+    if (!onboarded || mustBeginAgain || to == null) return;
+    connect(to);
+    syncPacks();
   }
 
   /// Remembers [to] and connects. One of your own has to answer first, so
@@ -204,20 +357,9 @@ class Store extends ChangeNotifier {
     connect(to);
     final line = transport;
     if (!to.isMain && line != null) {
-      final up = Completer<bool>();
-      void look() {
-        if (line.online.value && !up.isCompleted) up.complete(true);
-      }
-
-      line.online.addListener(look);
-      final late = Timer(const Duration(seconds: 12), () {
-        if (!up.isCompleted) up.complete(false);
-      });
-      look();
-      final ok = await up.future;
-      late.cancel();
+      // Makes the first invite there, which only works with the right server.
+      final ok = await line.freshInvite(toShow: true) != null;
       if (transport != line) return false;
-      line.online.removeListener(look);
       if (!ok) {
         _hangUp();
         server = null;
@@ -240,6 +382,7 @@ class Store extends ChangeNotifier {
   Future<void> logOut() async {
     classics?.closed = true;
     _over = true;
+    _minutes?.cancel();
     wentAway();
     _hangUp();
     await alerts?.clearAll();
@@ -249,6 +392,7 @@ class Store extends ChangeNotifier {
     await _secret?.close();
     await log.destroy();
     await files?.removeAll();
+    await battery?.destroy();
     await restart?.call();
   }
 
@@ -280,7 +424,11 @@ class Store extends ChangeNotifier {
 
   /// Also the ones whose chat was deleted. Hidden ones only in hidden mode.
   List<Chat> get friends {
-    int t(Chat c) => c.last?.at.millisecondsSinceEpoch ?? 0;
+    // What has disappeared still counts for the order.
+    int t(Chat c) => max(
+      c.last?.at.millisecondsSinceEpoch ?? 0,
+      c.gone ? 0 : c.lastAt?.millisecondsSinceEpoch ?? 0,
+    );
     return _chats.where((c) => hiddenOpen || !c.hidden).toList()..sort(
       (a, b) =>
           a.pinned != b.pinned ? (a.pinned ? -1 : 1) : t(b).compareTo(t(a)),
@@ -307,7 +455,7 @@ class Store extends ChangeNotifier {
     if (profile.face != face) {
       _forgetPhoto(face);
       // Friends who miss this learn it with your next message.
-      for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
+      for (final c in _chats.where((c) => c.direct && !c.request)) {
         _tellFace(c);
       }
     }
@@ -339,6 +487,7 @@ class Store extends ChangeNotifier {
   /// Null when [takes] says no.
   Chat? addFriend(Invite invite) {
     if (!takes(invite)) return null;
+    transport?.meet(invite);
     for (final c in _chats) {
       if (c.id != invite.id) continue;
       if (c.request) accept(c);
@@ -346,11 +495,10 @@ class Store extends ChangeNotifier {
       _commit();
       return c;
     }
-    _dismissed.remove(invite.id);
     _blocked.remove(invite.id);
     _blockedNames.remove(invite.id);
     _blockedHidden.remove(invite.id);
-    if (invite.door case final door?) transport?.learnDoor(invite.id, door);
+    transport?.locksChanged(invite.id);
     final c = _newChat(invite.id, newFriend);
     // Tells them who opened their invite, so they get you as well.
     final hello = Message(MsgKind.hello, '', mine: true);
@@ -359,6 +507,14 @@ class Store extends ChangeNotifier {
     _commit();
     return c;
   }
+
+  /// For a link that works for one friend. Null when there is no connection to
+  /// make one with.
+  Future<Invite?> newInvite({bool toShow = false}) async =>
+      (await transport?.freshInvite(toShow: toShow))?.on(server?.host);
+
+  /// Whether nobody has used [invite] yet.
+  bool waits(Invite invite) => transport?.isUnused(invite.id) ?? false;
 
   Chat _newChat(String id, String name, {bool request = false}) {
     final c = Chat(id, name, friendFace(id), request: request);
@@ -373,12 +529,14 @@ class Store extends ChangeNotifier {
     } else if (c.themeChange != null) {
       _confirmTheme(c);
     }
+    _sendLife(c);
     _tellName(c);
     _tellFace(c);
     // What they sent while they waited was not kept.
     _askFace(c, '');
     _tellDelivered(c);
     if (openChatId == c.id) _tellSeen(c);
+    transport?.greet(c.id);
     _commit();
   }
 
@@ -390,9 +548,8 @@ class Store extends ChangeNotifier {
     alerts?.clear(c.id);
     _remove(c);
     _commit();
-    // They had the key to this door, so it gets a new lock.
-    final line = transport;
-    line?.changeDoor().then((_) => line.tellDoor(_friends));
+    // Their key stops working. Nobody else has the same one.
+    transport?.locksChanged(c.id);
   }
 
   /// They are strangers again: whoever writes first has to be accepted.
@@ -400,32 +557,28 @@ class Store extends ChangeNotifier {
     _blocked.remove(id);
     _blockedNames.remove(id);
     _blockedHidden.remove(id);
+    transport?.locksChanged(id);
     _commit();
   }
 
   /// Takes the chat and its messages away. A friend stays a friend, and
   /// search still finds them.
   void deleteChat(Chat c) {
-    if (c.request && !c.hidden) {
-      _dismissed
-        ..removeWhere((id, _) => !_wasDismissed(id))
-        ..[c.id] = DateTime.now().millisecondsSinceEpoch;
-    }
     c.unhide = c.hidden;
     _drop(c);
+    // Left already: nothing brings it back.
+    if (c.group != null && !c.group!.isIn && c.group!.joining == null) {
+      _settleGroup(c);
+      if (c.group!.outbox.isEmpty) _remove(c);
+    }
     _commit();
   }
 
-  /// Requests thrown away. Their phone keeps asking, so it stays quiet for a
-  /// day before they can show up again.
-  final _dismissed = <String, int>{};
-  bool _wasDismissed(String id) {
-    final ago = DateTime.now().millisecondsSinceEpoch - (_dismissed[id] ?? 0);
-    return ago.abs() < Duration.millisecondsPerDay;
-  }
-
   void _drop(Chat c) {
-    if (c.request) return _remove(c);
+    if (c.request) {
+      transport?.endChat(c.id);
+      return _remove(c);
+    }
     final last = c.messages.where((m) => !m.isLine).lastOrNull;
     if (last != null) {
       c
@@ -457,7 +610,7 @@ class Store extends ChangeNotifier {
   }
 
   Future<bool> verifyContact(Chat c, String code) async {
-    if (!_chats.contains(c) || !account.matchesContact(c.id, code)) {
+    if (!_chats.contains(c) || !mine(c).matchesContact(c.id, code)) {
       return false;
     }
     final (before, at) = (c.verified, c.verifiedAt);
@@ -524,6 +677,12 @@ class Store extends ChangeNotifier {
       return;
     }
     final ids = selected.map((m) => m.id).toSet();
+    if (c.group != null) {
+      _dropInGroup(c, ids);
+      c.messages.removeWhere(selected.contains);
+      selected.forEach(_forgetFile);
+      return _commit();
+    }
     final previous = [...c.messages];
     c.pendingDeletes.addAll(ids);
     c.messages.removeWhere(selected.contains);
@@ -1126,7 +1285,7 @@ class Store extends ChangeNotifier {
     if (!_chats.contains(c) || theme < 0 || theme >= chatThemes.length) return;
     if (theme == c.theme) return;
     _applyTheme(c, theme, mine: true);
-    if (!c.isDemo) {
+    if (c.direct) {
       c.themeRevision++;
       c.themeChange = newId();
       c.themePending = true;
@@ -1145,6 +1304,66 @@ class Store extends ChangeNotifier {
     c.messages.add(
       Message(MsgKind.theme, chatThemes[theme].name, mine: mine, sent: true),
     );
+  }
+
+  /// For the messages from now on. In groups only admins can.
+  void setLife(Chat c, int hours) {
+    if (!_chats.contains(c) || !lifetimes.contains(hours)) return;
+    if (hours == c.life || c.isDemo) return;
+    if (c.group case final g?) {
+      if (!g.isAdmin) return;
+      g
+        ..life = hours
+        ..lifeRev += 1;
+      _line(c, _lifeLine('You', hours));
+      return _sendList(c);
+    }
+    c.lifetime
+      ..hours = hours
+      ..revision += 1
+      ..change = newId()
+      ..pending = true;
+    _line(c, _lifeLine('You', hours));
+    _sendLife(c);
+    _commit();
+  }
+
+  static String _lifeLine(String who, int hours) => hours == 0
+      ? '$who turned off disappearing messages'
+      : '$who set messages to disappear '
+            '${lifetimeName(hours).toLowerCase()}';
+
+  void _sendLife(Chat c) {
+    final l = c.lifetime;
+    if (!l.pending || c.request) return;
+    transport?.sendNote(
+      c.id,
+      Note(NoteKind.life, l.change!, '${l.revision}|${l.hours}'),
+    );
+  }
+
+  Future<void> _lifeChanged(Chat c, Note note) async {
+    final l = c.lifetime;
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(note.id)) return;
+    final [revision, hours] = switch (note.body.split('|')) {
+      [final a, final b] => [int.tryParse(a) ?? 0, int.tryParse(b) ?? -1],
+      _ => [0, -1],
+    };
+    if (revision < 1 || revision > 1 << 40 || !lifetimes.contains(hours)) {
+      return;
+    }
+    if (!l.isOlderThan(revision, note.id)) return _sendLife(c);
+    if (note.id != l.change) {
+      if (hours != l.hours) _line(c, _lifeLine(c.title, hours));
+      l
+        ..hours = hours
+        ..revision = revision
+        ..change = note.id
+        ..pending = false;
+      await _commit();
+    }
+    if (c.request) return;
+    transport?.sendNote(c.id, Note(NoteKind.lifeApplied, newId(), note.id));
   }
 
   // Wait for the friend's phone to apply the theme. The server may expire
@@ -1240,7 +1459,7 @@ class Store extends ChangeNotifier {
 
   void _ask(Chat c) {
     _asking?.cancel();
-    if (c.isDemo || c.request || transport == null) return;
+    if (!c.direct || c.request || transport == null) return;
     void ask() {
       if (_away || !profile.shareSeen) return;
       _answered[c.id] = DateTime.now(); // so they know if we leave
@@ -1297,6 +1516,8 @@ class Store extends ChangeNotifier {
   /// Left the app: friends who were just told you are here learn it at once.
   void wentAway() {
     _outside = true;
+    transport?.rest();
+    battery?.front(false);
     _exits++;
     if (log.untidy && !_over) {
       log.tidyNext();
@@ -1324,6 +1545,8 @@ class Store extends ChangeNotifier {
   /// Back in the app: whatever arrived in the chat on screen is now read.
   void cameBack() {
     _outside = false;
+    battery?.front(true);
+    if (_minutes != null) expire();
     transport?.wake();
     alerts?.clearSecret();
     final c = chatById(openChatId ?? '');
@@ -1343,7 +1566,7 @@ class Store extends ChangeNotifier {
     List<int> wave, {
     Message? reply,
   }) async {
-    final id = newId();
+    final id = _idFor(c);
     final parts = await files!.save(
       id,
       Uint8List.fromList(bytes),
@@ -1423,14 +1646,23 @@ class Store extends ChangeNotifier {
               id: m.id,
               reply: m.reply,
               at: m.at,
+              life: m.life,
+              ends: m.ends,
             ),
       e.face == null ? null : _faceOf(e.from, e.face!),
+      e.stamp,
+      e.to,
     );
   }
 
   Future<void> _keepPart(Part p) async {
-    final c = _chats.where((c) => c.id == p.from).firstOrNull;
+    final group = _groupAs(p.to);
+    final c = group ?? _chats.where((c) => c.id == p.from).firstOrNull;
     if (c == null || c.request) return;
+    if (group != null) {
+      if (group.group!.members[p.from]?.isIn != true) return;
+      if (p.isVoice && !wroteIt(p.from, p.file)) return;
+    }
     // A voice message is named after its message, which only the two of you know.
     final file = p.isVoice ? p.file : _fileOf(p.from, p.file);
     if (c.sealed) _secretFiles.add(file);
@@ -1442,11 +1674,26 @@ class Store extends ChangeNotifier {
     );
   }
 
-  void send(Chat c, MsgKind kind, String body, {Message? reply}) =>
-      _send(c, Message(kind, body, mine: true, reply: reply?.id));
+  void send(Chat c, MsgKind kind, String body, {Message? reply}) => _send(
+    c,
+    Message(kind, body, mine: true, reply: reply?.id, id: _idFor(c)),
+  );
+
+  /// Mail waits three days for a phone that is off.
+  static const _waits = 72 * 3600000;
+
+  String _idFor(Chat c) =>
+      c.group == null ? newId() : groupMessageId(c.group!.me);
 
   void _send(Chat c, Message m) {
     final kind = m.kind;
+    if (c.group != null && !c.group!.isIn) return;
+    if (c.life > 0) {
+      // Counted anew when it is known that it arrived.
+      m
+        ..life = c.life
+        ..ends = _ageing.now + _waits + c.life * 3600000;
+    }
     if (!c.hidden) trayHistory.sent(m, myStickers);
     _relist(c);
     c.messages.add(m);
@@ -1457,6 +1704,8 @@ class Store extends ChangeNotifier {
     Haptics.play(kind == MsgKind.nudge ? Haptic.nudge : Haptic.tick);
     if (c.isDemo) {
       _demo.send(c.id, m);
+    } else if (c.group != null) {
+      _sendGroup(c, m);
     } else {
       _sendMessage(c, m);
     }
@@ -1466,7 +1715,9 @@ class Store extends ChangeNotifier {
   /// Puts an emoji on a message, or takes it off when [emoji] is empty.
   void react(Chat c, Message m, String emoji) {
     m.myReaction = emoji.isEmpty ? null : emoji;
-    if (!c.isDemo) {
+    if (c.group != null) {
+      _reactGroup(c, m);
+    } else if (!c.isDemo) {
       m.reactNote = newId();
       _sendReaction(c, m);
     }
@@ -1497,7 +1748,7 @@ class Store extends ChangeNotifier {
     if (nick == c.nick) return;
     c.nick = nick;
     _nickLine(c, nick, mine: true);
-    if (!c.isDemo) {
+    if (c.direct) {
       c.nickNote = newId();
       _sendNick(c);
     }
@@ -1532,7 +1783,7 @@ class Store extends ChangeNotifier {
 
   /// Tells a friend how far you have read. Off means they never learn it.
   void _tellSeen(Chat c) {
-    if (!profile.shareSeen || c.request || c.isDemo) return;
+    if (!profile.shareSeen || c.request || !c.direct) return;
     final newest = c.messages.where((m) => !m.mine && !m.isLine).lastOrNull;
     if (newest == null || newest.id == c.told) return;
     c.told = newest.id;
@@ -1545,7 +1796,7 @@ class Store extends ChangeNotifier {
   /// Says a message reached this phone. Strangers are not told, and a pile of
   /// messages gets one answer.
   void _tellDelivered(Chat c, [String? newest]) {
-    if (c.request || c.isDemo || _emptying) return;
+    if (c.request || !c.direct || _emptying) return;
     c.got =
         newest ??
         c.messages.where((m) => !m.mine && !m.kind.localOnly).lastOrNull?.id;
@@ -1638,7 +1889,7 @@ class Store extends ChangeNotifier {
 
   /// Called on every key press; tells the friend at most every 4 seconds.
   void typing(Chat c) {
-    if (!profile.shareSeen || c.request || c.isDemo) return;
+    if (!profile.shareSeen || c.request || !c.direct) return;
     final now = DateTime.now(), before = _typedAt;
     if (before != null && now.difference(before).inSeconds.abs() < 4) return;
     _typedAt = now;
@@ -1665,14 +1916,21 @@ class Store extends ChangeNotifier {
     ),
   );
 
-  Future<void> _heed(Note n) async {
+  /// [at] is when it came, by the clock that messages age by.
+  Future<void> _heed(Note n, {int? at}) async {
     final c = _chats.where((c) => c.id == n.from).firstOrNull;
     if (c == null) return;
     if (c.sealed &&
         !n.kind.live &&
         n.kind != NoteKind.retracted &&
         !(n.kind == NoteKind.face && n.body == 'ask')) {
-      return _vault!.put({'p': c.id, 'k': n.kind.name, 'i': n.id, 'b': n.body});
+      return _vault!.put({
+        'p': c.id,
+        'k': n.kind.name,
+        'i': n.id,
+        'b': n.body,
+        'a': await _ageing.tick(),
+      });
     }
     if (n.kind == NoteKind.retract) return _retract(c, n.body);
     if (n.kind == NoteKind.retracted) {
@@ -1683,6 +1941,14 @@ class Store extends ChangeNotifier {
     if (n.kind == NoteKind.themeApplied) {
       if (c.themePending && c.themeChange == n.body) {
         c.themePending = false;
+        await _commit();
+      }
+      return;
+    }
+    if (n.kind == NoteKind.life) return _lifeChanged(c, n);
+    if (n.kind == NoteKind.lifeApplied) {
+      if (c.lifetime.pending && c.lifetime.change == n.body) {
+        c.lifetime.pending = false;
         await _commit();
       }
       return;
@@ -1728,8 +1994,10 @@ class Store extends ChangeNotifier {
     final upTo = c.messages.lastIndexWhere((m) => m.mine && m.id == n.body);
     if (upTo < 0) return;
     c.messages[upTo].sent = true;
+    final now = at ?? await _ageing.tick();
     // One the server never took cannot have arrived with the others.
     for (final m in c.messages.take(upTo + 1).where((m) => m.mine && m.sent)) {
+      if (!m.delivered) m.lives(now);
       m.delivered = true;
       if (n.kind == NoteKind.seen) m.read = true;
     }
@@ -1737,10 +2005,10 @@ class Store extends ChangeNotifier {
   }
 
   void _sendWaiting([String? peer]) {
-    if (peer == null) transport?.tellDoor(_friends);
+    _sendGroupWaiting(peer);
     _photos.removeWhere((_, entry) => peer == null || entry.to.id == peer);
     _faceNotes.removeWhere((_, entry) => peer == null || entry.$1.id == peer);
-    for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
+    for (final c in _chats.where((c) => c.direct && !c.request)) {
       if (peer != null && peer != c.id) continue;
       for (final id in c.pendingDeletes) {
         _requestDelete(c, id);
@@ -1759,6 +2027,7 @@ class Store extends ChangeNotifier {
         _sendMessage(c, m);
       }
       _sendTheme(c);
+      _sendLife(c);
       for (final m in c.messages.where((m) => m.reactNote != null)) {
         _sendReaction(c, m);
       }
@@ -1770,6 +2039,7 @@ class Store extends ChangeNotifier {
       _turn.then((_) => _stored(id));
       return;
     }
+    if (id.contains('@')) return _groupStored(id);
     if (Part.readId(id) case (final message, final i)) {
       return _pieceStored(message, i);
     }
@@ -1827,25 +2097,16 @@ class Store extends ChangeNotifier {
   int get _requests => _chats.where((c) => c.request).length;
 
   Future<void> _take(Envelope e) async {
-    if (_blocked.contains(e.from) || e.from == myId) return;
+    if (_blocked.contains(e.from) || isMine(e.from)) return;
+    final m = e.message;
+    // Not when it comes out of the vault: its time runs since it arrived.
+    if (m.life != null && m.ends == null) m.lives(await _ageing.tick());
+    if (_groupAs(e.to) case final c?) return _takeGroup(c, e);
     final known = _chats.where((c) => c.id == e.from).firstOrNull;
     if (known == null && _requests >= _mostRequests) return;
-    final hello = e.message.kind == MsgKind.hello;
-    if (known == null && hello && _wasDismissed(e.from)) return;
     final c = known ?? _newChat(e.from, e.name, request: true);
     if (c.sealed) return _slip(c, e);
     if (c.seen.contains(e.message.id)) return;
-    if (hello) {
-      // The same hello, now with a name: it was announced already.
-      final i = c.messages.indexWhere((m) => m.id == Envelope.nameless);
-      if (i >= 0) {
-        c.messages[i] = e.message;
-        c.seen.add(e.message.id);
-        _learnName(c, e.name);
-        _tellDelivered(c);
-        return _commit();
-      }
-    }
     c.seen.add(e.message.id);
     if (c.seen.length > 2000) c.seen.removeAt(0);
     // Strangers get a little room, not an endless amount.
@@ -2140,7 +2401,7 @@ class Store extends ChangeNotifier {
           c.message(id)?.sent = true;
         } else {
           final kind = NoteKind.values.byName(what['k']);
-          await _heed(Note(kind, what['i'], what['b'], c.id));
+          await _heed(Note(kind, what['i'], what['b'], c.id), at: what['a']);
         }
       } catch (_) {
         // Not something this version knows.
@@ -2150,6 +2411,7 @@ class Store extends ChangeNotifier {
     for (final c in _chats) {
       c.sealed = false;
     }
+    _dropOld(await _ageing.tick());
     if (strays) log.tidyNext();
     try {
       await _commit(notify: false);
@@ -2327,6 +2589,7 @@ class Store extends ChangeNotifier {
   });
 
   Map<String, Object?> get _rest => {
+    'system': _old ? null : _system,
     'profile': profile.toJson(),
     'blocked': _blocked.toList(),
     'blockedNames': {
@@ -2341,7 +2604,6 @@ class Store extends ChangeNotifier {
       'secretFiles': [...(_secret == null ? _secretFiles : _filesOfSecrets)],
     },
     'blockedHidden': _blockedHidden.toList(),
-    'dismissed': _dismissed,
     'trayHistory': trayHistory.toJson(),
     'packOrder': packOrder,
     'favoritePacks': favorites.toList(),

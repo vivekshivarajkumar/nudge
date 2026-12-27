@@ -1,6 +1,6 @@
 # Nudge chat server
 
-A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-to-one messages.
+A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted messages.
 
     npm install
     npm start     # listens on 127.0.0.1:5280
@@ -9,7 +9,10 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-t
 ## How it works
 - **Sign-in:** an ID is a public key. The server sends a random challenge and the phone signs it. There are no passwords or phone numbers to steal.
 - **Messages:** sealed on the phone. The server cannot read them. It stores each one until the receiving phone confirms it has saved it, then deletes it.
-- **Unsigned mail:** `POST /send` takes a message without a sign-in, from anybody with the receiver's door key. Headers: `x-nudge-to`, `x-nudge-door`, `x-nudge-mid`, and `x-nudge-live: 1` for things that are not stored. Answers: 204 stored, 400 malformed, 403 wrong key or a web page asking, 408 too slow, 413 too big, 429 too fast, 500 server trouble, 507 full (friends only). A phone registers the hashes of two keys, one for friends and one for invite links. Mail with them may fill three fifths and one fifth of its mailbox. The three fifths are only for friends' unsigned mail: invite mail and all signed-in senders together get the other two, and at most one fifth each. They are never told that it is full, because room again would show that the phone was online: the oldest message of whoever has the most there is dropped instead.
+- **Mailboxes:** a phone has a separate ID for every friend, group and invite link. Each one is a mailbox that signs in on its own connection. The server is not told which of them belong together.
+- **Handing in mail:** `POST /send` takes a message without a sign-in, from anybody who has a key to the mailbox. Headers: `x-nudge-to`, `x-nudge-door` (the key), `x-nudge-mid`, and `x-nudge-live: 1` for things that are not stored. There is no other way to send.
+- **Answers:** 204 stored, 400 malformed, 403 wrong key or a web page asking, 408 too slow, 413 too big, 429 too fast, 500 server trouble, 507 full.
+- **Public keys behind links:** `GET /offer`, with `x-nudge-to` and `x-nudge-door`, answers with the public key that a new friend needs. The link has its fingerprint, so the server cannot swap it.
 - **Limits:** message size, speed, connections per address, queue size, and one sender's share of a queue. All in `src/config.js`, set by environment variables.
 
 | File | Job |
@@ -17,7 +20,7 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-t
 | `src/server.js` | HTTP, WebSocket upgrade, pings |
 | `src/stream.js` | one phone's XMPP connection |
 | `src/identity.js` | IDs and signature checks |
-| `src/unsigned.js` | mail without a sender |
+| `src/unsigned.js` | handing in mail, and the keys behind links |
 | `src/router.js` | who is online |
 | `src/queue.js` | waiting messages (SQL) |
 | `src/node-db.js` | SQLite on Node |
@@ -28,7 +31,7 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-t
 The protocol code is shared. `npm test` checks the Node version; the same tests run against the Worker with `npx wrangler dev --port 8799 --var DOMAIN:chat.test --var RATE_PER_SEC:1000 --var RATE_BURST:2000`, then `WORKER_PORT=8799 npm test`.
 
 - **Node:** `src/server.js`, one SQLite file.
-- **Cloudflare:** `src/worker.js`, with `wrangler.jsonc` for your own server and `wrangler.main.jsonc` for nudge-main. Each phone has its own Durable Object holding its connection and its own SQLite queue. It is not D1.
+- **Cloudflare:** `src/worker.js`, with `wrangler.jsonc` for your own server and `wrangler.main.jsonc` for nudge-main. `wrangler.trial.jsonc` is for trying a version out with a separate test app. Each mailbox has its own Durable Object holding its connection and its own SQLite queue. It is not D1.
 
 ## Your own server
 The steps are in the [main README](../README.md#run-your-own-server). Good to know:
@@ -49,9 +52,10 @@ It has its own sign-in mechanism and no rosters, presence, groups or federation,
 
 ## Limits
 - The Node version runs as one process. Growing past one machine means replacing `Router` and `Queue` with shared versions.
-- The server sees who receives mail, when, roughly how much, and from which network address. It is told the sender only for signed-in mail, which is the fallback when a phone has no working door key.
+- The server sees who receives mail, when, roughly how much, and from which network address. It is never told the sender. Each phone keeps one connection per friend and group open, so somebody who watches the addresses can guess which mailboxes belong together.
 - Behind your own proxy, pass on `/send` as well as `/ws`. Do not log request headers: `x-nudge-door` is a key.
-- Update the server before the app, or phones keep using signed-in mail. Older apps still work.
-- The relay hashes mailbox identifiers, scopes sender tags to a mailbox and hashes retry IDs. Someone who knows the public IDs can still match them. The Cloudflare runtime uses the receiving phone's ID for routing. The queue does not store IP addresses.
-- Existing queue rows migrate when the queue opens. Account for older database copies and backups separately. Rolling back the server without migrating the tags back will strand queued rows.
+- Update the server before the app. This version and apps up to 1.5.0 cannot talk to each other.
+- Phones on one address may open 500 connections. Set `MAX_PER_IP` for more.
+- Mailbox IDs are stored hashed. Someone who knows an ID can still look for it. Beside each message is a short tag of the key it came with, so the server can tell one writer's messages in a mailbox from another's. Cloudflare uses the mailbox ID for routing. No IP addresses are stored.
+- Messages that wait for apps up to 1.5.0 cannot be collected any more after the update. They are deleted once they are too old. Mailboxes that no phone opens for six months are forgotten.
 - Acknowledgement deletes the row. Pending messages default to three days. Set `QUEUE_DAYS` to override. Timestamps round down to the hour, the phone is told that hour, and expiration runs on a schedule. The Worker sweeps daily, so delivery and deletion times can vary.

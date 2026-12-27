@@ -39,12 +39,14 @@ export const newNonce = () => randomBytes(32);
 export const authMessage = (domain, id, nonce) =>
   Buffer.concat([Buffer.from(`nudge-auth-v1\n${domain}\n${id}\n`), nonce]);
 
-export function checkSignature(id, domain, nonce, signature) {
+export const checkSignature = (id, domain, nonce, signature) => signedBy(id, authMessage(domain, id, nonce), signature);
+
+function signedBy(id, message, signature) {
   const key = keyFromId(id);
   if (!key || signature.length !== 64) return false;
   try {
     const pub = createPublicKey({ key: Buffer.concat([SPKI, key]), format: 'der', type: 'spki' });
-    return verify(null, authMessage(domain, id, nonce), pub, signature);
+    return verify(null, message, pub, signature);
   } catch {
     return false;
   }

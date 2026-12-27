@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { parse } from 'ltx';
 import WebSocket from 'ws';
 import { authMessage, idFromKey } from '../src/identity.js';
@@ -82,12 +82,38 @@ export class Phone {
     assert.equal((await this.next()).attrs.type, 'result');
     return this;
   }
-  message(to, body, mid = randomBytes(9).toString('hex'), extra = '') {
-    this.send(`<message xmlns="jabber:client" ${extra} to="${to}@${DOMAIN}" id="${mid}"><payload xmlns="${E2E}">${b64(body)}</payload></message>`);
-    return mid;
+  /** Which keys open this mailbox. */
+  async doors({ open, keys = [], offer }) {
+    this.send(
+      `<doors xmlns="${E2E}"${open ? ` open="${hash(open)}"` : ''}><keys>${keys.map(hash).join(' ')}</keys>` +
+      `${offer ? `<offer>${offer.toString('base64')}</offer>` : ''}</doors>`,
+    );
+    assert.equal((await this.next()).name, 'doors');
   }
   got(m) {
     this.send(`<received xmlns="${E2E}" seq="${m.getChild('payload').attrs.seq}"/>`);
   }
 }
 export const read = (m) => Buffer.from(m.getChild('payload').text(), 'base64').toString();
+
+export const newDoor = () => randomBytes(16).toString('base64url');
+export const hash = (door) => createHash('sha256').update(Buffer.from(door, 'base64url')).digest('hex');
+export const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+
+const site = (port) =>
+  process.env.WORKER_URL?.replace(/^ws/, 'http').replace(/\/ws$/, '') ?? `http://127.0.0.1:${port ?? Phone.port}`;
+/** Leaves mail without saying who it is from. Returns the status. */
+export const mail = (to, door, body, { mid = randomBytes(9).toString('hex'), port, ...more } = {}) =>
+  fetch(`${site(port)}/send`, {
+    method: 'POST', body, headers: { 'x-nudge-to': to.id, 'x-nudge-door': door, 'x-nudge-mid': mid, ...more },
+  }).then((r) => r.status);
+export const live = { 'x-nudge-live': '1' };
+export const offer = (to, door, more = {}) =>
+  fetch(`${site()}/offer`, { headers: { 'x-nudge-to': to.id, 'x-nudge-door': door, ...more } });
+
+/** A signed-in mailbox with one friend's key to it. */
+export async function mailbox(port) {
+  const me = person(), door = newDoor(), phone = await new Phone(port).login(me);
+  await phone.doors({ keys: [door] });
+  return { me, door, phone };
+}

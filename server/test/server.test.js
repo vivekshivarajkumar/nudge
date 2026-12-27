@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, sign } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import WebSocket from 'ws';
 import { authMessage, idFromKey, keyFromId } from '../src/identity.js';
 import { Bucket } from '../src/limits.js';
 import { startServer } from '../src/server.js';
 import { E2E } from '../src/stream.js';
-import { DOMAIN, person, Phone, read } from './phone.js';
+import { DOMAIN, mail, mailbox, person, Phone, read } from './phone.js';
 
 const base = {
   domain: DOMAIN, host: '127.0.0.1', port: 0, trustProxy: false, dbFile: ':memory:',
@@ -24,89 +25,6 @@ before(async () => {
 after(() => {
   Phone.hangUp();
   return server.stop();
-});
-
-test('two phones chat, and the server confirms storage', async () => {
-  const [a, b] = [person(), person()];
-  const [pa, pb] = [await new Phone().login(a), await new Phone().login(b)];
-  const mid = pa.message(b.id, 'cipher');
-  assert.equal((await pa.next()).name, 'stored');
-  const m = await pb.next();
-  assert.equal(read(m), 'cipher');
-  assert.equal(m.attrs.id, undefined);
-  assert.equal(m.attrs.from, undefined);
-  // The hour it came in, for checking the date inside.
-  const hour = Math.floor(Date.now() / 3600000);
-  assert.ok([hour, hour - 1].includes(Number(m.getChild('payload').attrs.hour)));
-});
-
-test('typing reaches a phone that is online, and is never stored', async () => {
-  const [a, b] = [person(), person()];
-  const [pa, pb] = [await new Phone().login(a), await new Phone().login(b)];
-  const typing = (from = '') =>
-    pa.send(`<message xmlns="jabber:client" ${from} to="${b.id}@${DOMAIN}" id="typing-now"><payload xmlns="${E2E}">dHlw</payload><no-store xmlns="urn:xmpp:hints"/></message>`);
-  typing(`from="${b.id}@${DOMAIN}"`);
-  const m = await pb.next();
-  assert.equal(read(m), 'typ');
-  assert.equal(m.attrs.from, undefined);
-  assert.equal(m.getChild('payload').attrs.seq, undefined);
-  pb.ws.terminate();
-  await pb.closed;
-  typing();
-  pa.message(b.id, 'after');
-  assert.equal((await pa.next()).name, 'stored'); // and no reply to typing
-  const again = await new Phone().login(b);
-  assert.equal(read(await again.next()), 'after');
-  await assert.rejects(again.next(200));
-});
-
-test('a forged sender is ignored', async () => {
-  const [a, b, victim] = [person(), person(), person()];
-  const [pa, pb] = [await new Phone().login(a), await new Phone().login(b)];
-  pa.message(b.id, 'x', undefined, `from="${victim.id}@${DOMAIN}"`);
-  assert.equal((await pb.next()).attrs.from, undefined);
-});
-
-test('offline messages wait, in order, until confirmed', async () => {
-  const [a, b] = [person(), person()];
-  const pa = await new Phone().login(a);
-  for (const t of ['1', '2', '3']) {
-    pa.message(b.id, t);
-    await pa.next();
-  }
-  const first = await new Phone().login(b);
-  const m1 = await first.next();
-  assert.equal(read(m1), '1');
-  first.got(m1);
-  await new Promise((r) => setTimeout(r, 50));
-  first.ws.terminate(); // connection drops before 2 and 3 are confirmed
-  await first.closed;
-  const again = await new Phone().login(b);
-  assert.equal(read(await again.next()), '2');
-  assert.equal(read(await again.next()), '3');
-});
-
-test('a retried message is stored once', async () => {
-  const [a, b] = [person(), person()];
-  const pa = await new Phone().login(a);
-  const mid = pa.message(b.id, 'once');
-  pa.message(b.id, 'once', mid);
-  assert.equal((await pa.next()).name, 'stored');
-  assert.equal((await pa.next()).name, 'stored');
-  const pb = await new Phone().login(b);
-  await pb.next();
-  await assert.rejects(pb.next(200));
-});
-
-test("nobody can confirm away someone else's messages", async () => {
-  const [a, b, thief] = [person(), person(), person()];
-  const pa = await new Phone().login(a);
-  pa.message(b.id, 'mine');
-  await pa.next();
-  const pt = await new Phone().login(thief);
-  for (let i = 1; i < 50; i++) pt.send(`<received xmlns="${E2E}" seq="${i}"/>`);
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal(read(await (await new Phone().login(b)).next()), 'mine');
 });
 
 test('sign-in needs the private key', async () => {
@@ -133,10 +51,10 @@ test('a captured sign-in cannot be replayed or used on another domain', async ()
   assert.equal((await p3.respond(other)).name, 'failure');
 });
 
-test('messages before sign-in are refused', async () => {
+test('nothing works before sign-in', async () => {
   const p = new Phone();
   await p.ready;
-  p.message(person().id, 'x');
+  p.send(`<doors xmlns="${E2E}"/>`);
   assert.equal((await p.next()).name, 'stream:error');
   await p.closed;
 });
@@ -168,11 +86,12 @@ test('entity bombs, broken XML, binary and oversize frames close the stream', as
   await new Phone().login(person()); // still healthy
 });
 
-test('payloads that are not base64 are refused', async () => {
-  const [a, b] = [person(), person()];
-  const p = await new Phone().login(a);
-  p.send(`<message xmlns="jabber:client" to="${b.id}@${DOMAIN}" id="abcdefgh1"><payload xmlns="${E2E}">&lt;x/&gt;</payload></message>`);
-  assert.equal((await p.next()).name, 'refused');
+test('mail cannot be sent signed in, so nobody is asked who they are', async () => {
+  const b = await mailbox(), a = await new Phone().login(person());
+  a.send(`<message xmlns="jabber:client" to="${b.me.id}@${DOMAIN}" id="abcdefgh1"><payload xmlns="${E2E}">eA==</payload></message>`);
+  await assert.rejects(a.next(200));
+  await assert.rejects(b.phone.next(100));
+  assert.equal(await mail(b.me, b.door, 'still fine'), 204);
 });
 
 test('floods, idle connections, browsers and connection hogs are cut off', nodeOnly, async () => {
@@ -184,7 +103,7 @@ test('floods, idle connections, browsers and connection hogs are cut off', nodeO
     await assert.rejects(new Phone(s.port, { headers: { origin: 'https://evil.test' } }).ready);
     const flood = new Phone(s.port);
     await flood.login(person());
-    for (let i = 0; i < 20; i++) flood.message(person().id, 'x');
+    for (let i = 0; i < 20; i++) flood.send(`<doors xmlns="${E2E}"/>`);
     await flood.closed;
     const [p1, p2] = [new Phone(s.port), new Phone(s.port)];
     await Promise.all([p1.ready, p2.ready]);
@@ -192,35 +111,6 @@ test('floods, idle connections, browsers and connection hogs are cut off', nodeO
   } finally {
     await s.stop();
   }
-});
-
-// Filling somebody's mailbox and trying again later must not tell when they
-// were online. 205 is more than one sender may keep there.
-test('a stranger is answered the same before and after a phone collects', { skip: process.env.WORKER_URL ? 'local servers only' : false }, async () => {
-  const [spy, friend, b] = [person(), person(), person()];
-  const p = await new Phone().login(spy);
-  const names = [];
-  const poke = async (n) => {
-    for (let i = 0; i < n; i++) {
-      p.message(b.id, `spam ${i}`);
-      names.push((await p.next()).name);
-    }
-  };
-  await poke(205);
-  const f = await new Phone().login(friend);
-  f.message(b.id, 'hi');
-  assert.equal((await f.next()).name, 'stored');
-  const pb = await new Phone().login(b);
-  const got = [];
-  for (let i = 0; i < 201; i++) {
-    const m = await pb.next();
-    got.push(read(m));
-    pb.got(m);
-  }
-  // The flood pushed out its own oldest messages and nobody else's.
-  assert.deepEqual([got[0], got[199], got[200]], ['spam 5', 'spam 204', 'hi']);
-  await poke(5);
-  assert.deepEqual(new Set(names), new Set(['stored']));
 });
 
 test('a second sign-in replaces the first', async () => {
@@ -232,15 +122,11 @@ test('a second sign-in replaces the first', async () => {
 });
 
 test('more than one window of waiting messages all arrive', async () => {
-  const [a, b] = [person(), person()];
-  const pa = await new Phone().login(a);
-  for (let i = 0; i < 150; i++) {
-    pa.message(b.id, String(i));
-    await pa.next();
-    // A deployed Worker has the real flood limit of 10 a second.
-    if (process.env.WORKER_URL) await new Promise((r) => setTimeout(r, 90));
-  }
-  const pb = await new Phone().login(b);
+  const { me, door, phone } = await mailbox();
+  phone.ws.terminate();
+  await phone.closed;
+  for (let i = 0; i < 150; i++) assert.equal(await mail(me, door, String(i)), 204);
+  const pb = await new Phone().login(me);
   for (let i = 0; i < 150; i++) {
     const m = await pb.next();
     assert.equal(read(m), String(i));
@@ -270,7 +156,7 @@ test('its invite page names the server and never the friend', nodeOnly, async ()
   const r = await fetch(`http://127.0.0.1:${server.port}/add`);
   const page = await r.text();
   assert.equal(r.status, 200);
-  assert.match(page, /'\?s='\+location\.host/);
+  assert.match(page, /'s='\+location\.host/);
   assert.match(page, /href="https:\/\/app\.example\/"/);
   const js = page.match(/<script>([\s\S]*)<\/script>/)[1];
   const sum = createHash('sha256').update(js).digest('base64');
@@ -281,7 +167,7 @@ test('at real limits, a phone can confirm a backlog of 150', nodeOnly, async () 
   const s = await startServer({ ...base, ratePerSec: 10, rateBurst: 60 });
   try {
     const b = person();
-    for (let i = 0; i < 150; i++) s.queue.add(b.id, person().id, `message-${i}`, 'eA==');
+    for (let i = 0; i < 150; i++) s.queue.add(b.id, 'a friend', `message-${i}`, 'eA==');
     const p = await new Phone(s.port).login(b);
     for (let i = 0; i < 150; i++) p.got(await p.next());
     await new Promise((r) => setTimeout(r, 100));
@@ -292,14 +178,15 @@ test('at real limits, a phone can confirm a backlog of 150', nodeOnly, async () 
   }
 });
 
-test('the invite page hands on the door key, on both kinds of server', async () => {
+test('the invite page hands on all of the link, on both kinds of server', async () => {
   const { invitePart } = await import('../src/invite-page.js');
-  const id = person().id, key = 'A'.repeat(22);
-  for (const [site, hash, want] of [
-    [undefined, `#${id}?k=${key}`, `?k=${key}`],
-    [undefined, `#${id}`, ''],
-    ['https://app.example/', `#${id}?k=${key}`, `?s=me.example&k=${key}`],
-    ['https://app.example/', `#${id}`, '?s=me.example'],
+  const code = 'Aa0_-'.repeat(26).slice(0, 128);
+  for (const [site, hash, want, title = /friend/] of [
+    [undefined, `#${code}`, ''],
+    ['https://app.example/', `#${code}`, '?s=me.example'],
+    // A link to a group says so, to the person and to the app.
+    [undefined, `#${code}?g=1`, '?g=1', /group/],
+    ['https://app.example/', `#${code}?g=1`, '?g=1&s=me.example', /group/],
   ]) {
     const js = (await invitePart(site)).body.match(/<script>([\s\S]*)<\/script>/)[1];
     const parts = {};
@@ -307,7 +194,31 @@ test('the invite page hands on the door key, on both kinds of server', async () 
     new Function('document', 'location', 'fetch', js)(
       document, { hash, host: 'me.example' }, () => new Promise(() => {}),
     );
-    assert.equal(parts.open.href, `nudge://add/${id}${want}`);
+    assert.equal(parts.open.href, `nudge://add/${code}${want}`);
+    assert.match(parts.title.textContent, title);
+  }
+});
+
+test('only phones that say nothing are pinged, and only dead ones cut off', nodeOnly, async () => {
+  const own = await startServer({ ...base, pingMs: 100 });
+  try {
+    const open = async (autoPong) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${own.port}/ws`, 'xmpp', { autoPong });
+      const seen = { ws, pings: 0, closed: false };
+      ws.on('ping', () => seen.pings++).on('close', () => (seen.closed = true));
+      await new Promise((r) => ws.once('open', r));
+      return seen;
+    };
+    const [talks, quiet, dead] = await Promise.all([open(true), open(true), open(false)]);
+    const talk = setInterval(() => talks.ws.ping(), 20);
+    await new Promise((r) => setTimeout(r, 900));
+    clearInterval(talk);
+    // The first round may come before the first word.
+    assert.ok(talks.pings <= 1, `${talks.pings} pings to one that talks`);
+    assert.ok(quiet.pings > 2);
+    assert.deepEqual([talks.closed, quiet.closed, dead.closed], [false, false, true]);
+  } finally {
+    await own.stop();
   }
 });
 
@@ -319,4 +230,6 @@ test('Android may open invite links in the real app only', async () => {
   assert.deepEqual(relation, ['delegate_permission/common.handle_all_urls']);
   assert.equal(target.package_name, 'com.fastapps.nudge');
   assert.deepEqual(target.sha256_cert_fingerprints, ['AA:BB']);
+  // The server for trying things out has a test app of its own.
+  assert.equal((await appLinks('AA:BB', 'com.fastapps.nudge.test').json())[0].target.package_name, 'com.fastapps.nudge.test');
 });

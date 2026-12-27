@@ -6,7 +6,6 @@ import '../core/haptics.dart';
 import '../core/models.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
-import '../core/transport.dart';
 import '../faces/face.dart';
 import '../widgets/verified_tick.dart';
 import 'scan_friend.dart' show IdBlocks;
@@ -226,7 +225,7 @@ class VerifyContactState extends State<VerifyContact> {
                           ),
                         )
                       : QrImageView(
-                          data: store.account.contactCode(c.id),
+                          data: store.mine(c).contactCode(c.id),
                           backgroundColor: Colors.white,
                           padding: const EdgeInsets.all(18),
                         ),
@@ -249,41 +248,6 @@ class VerifyContactState extends State<VerifyContact> {
             ),
             const SizedBox(height: 2),
             IdBlocks(c.id),
-            if (store.transport?.lock(c.id) case final lock?
-                when !c.isDemo) ...[
-              const SizedBox(height: 20),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: skin.card,
-                  borderRadius: context.skin.round(18),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Side(
-                      'Quantum-safe lock',
-                      lock == SecondLock.on,
-                      yes: 'On',
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 13),
-                      child: Text(switch (lock) {
-                        SecondLock.on =>
-                          'New messages have a second lock, against '
-                              'computers of the future.',
-                        SecondLock.waiting =>
-                          'Your apps are still setting this up. If it takes '
-                              'longer than a day while you both use Nudge, '
-                              'the server or network may be blocking it.',
-                        SecondLock.off =>
-                          'Turns on by itself once $name has this version '
-                              'and you have both been online.',
-                      }, style: skin.rowNote),
-                    ),
-                  ],
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -294,8 +258,7 @@ class VerifyContactState extends State<VerifyContact> {
 class _Side extends StatelessWidget {
   final String text;
   final bool done;
-  final String yes;
-  const _Side(this.text, this.done, {this.yes = 'Done'});
+  const _Side(this.text, this.done);
 
   @override
   Widget build(BuildContext context) {
@@ -312,7 +275,7 @@ class _Side extends StatelessWidget {
               style: skin.rowTitle,
             ),
           ),
-          Text(done ? yes : 'Not yet', style: skin.rowNote),
+          Text(done ? 'Done' : 'Not yet', style: skin.rowNote),
           const SizedBox(width: 8),
           Icon(
             done ? Icons.check_circle_rounded : Icons.circle_outlined,

@@ -13,6 +13,8 @@ import '../core/theme.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
 import 'chat_themes.dart';
+import 'lifetime.dart';
+import '../core/ageing.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 
@@ -318,6 +320,19 @@ class FriendPage extends StatelessWidget {
                                   onTap: () => _theme(context),
                                 ),
                                 divider(),
+                                if (chat.direct) ...[
+                                  ListTile(
+                                    leading: const Icon(
+                                      Icons.timer_outlined,
+                                      size: 23,
+                                    ),
+                                    title: const Text('Disappearing messages'),
+                                    subtitle: Text(lifetimeName(chat.life)),
+                                    trailing: arrow,
+                                    onTap: () => askLifetime(context, chat),
+                                  ),
+                                  divider(),
+                                ],
                                 ToggleRow(
                                   leading: CuteIcon(
                                     Cute.nudge,

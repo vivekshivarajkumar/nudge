@@ -1,13 +1,16 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../widgets/dusk_sky.dart';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../widgets/cute_icons.dart';
 
 import '../chats/add_friend.dart';
 import '../chats/pattern_lock.dart';
+import '../core/battery.dart';
 import '../core/haptics.dart';
 import '../core/sound.dart';
 import '../core/store.dart';
@@ -77,7 +80,7 @@ class ProfileScreen extends StatelessWidget {
                           onSaved: (v) => store.saveProfile((p) => p.name = v),
                         ),
                         Text(
-                          'ID ${shortId(store.myId)}\nSafe to share',
+                          'Every friend and group knows\nyou by another ID',
                           style: TextStyle(
                             color: skin.onBackdrop.withValues(alpha: .9),
                             fontSize: 14.5,
@@ -396,6 +399,13 @@ class _AdvancedSettings extends StatelessWidget {
                       if (context.mounted) toast(context, 'Already on');
                     },
                   ),
+                if (store.battery case final battery? when Phone.android)
+                  _Row(
+                    Cute.share,
+                    'Send battery report',
+                    note: 'What Nudge used this month. No names, no messages',
+                    onTap: () => _shareBattery(store, battery),
+                  ),
               ],
             ),
             if (store.hasPattern)
@@ -426,6 +436,18 @@ class _AdvancedSettings extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The person picks who gets it. Nothing is ever sent by itself.
+Future<void> _shareBattery(Store store, BatteryLog battery) async {
+  if (store.transport case final t?) await battery.tick(t.effort, now: true);
+  final text = await battery.report();
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [XFile.fromData(utf8.encode(text), mimeType: 'text/csv')],
+      fileNameOverrides: ['nudge-battery.csv'],
+    ),
+  );
 }
 
 class _Editable extends StatelessWidget {

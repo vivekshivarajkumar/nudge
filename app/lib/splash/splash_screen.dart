@@ -18,6 +18,7 @@ import '../home.dart';
 import '../main.dart';
 import '../stickers/sticker_view.dart';
 
+import 'fresh_start_screen.dart';
 import 'welcome_screen.dart';
 
 /// The colours of the first page, the same for everybody.
@@ -98,8 +99,11 @@ class _SplashScreenState extends State<SplashScreen>
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           transitionDuration: const Duration(milliseconds: 420),
-          pageBuilder: (_, _, _) =>
-              ready ? const Home() : WelcomeScreen(first: _first),
+          pageBuilder: (_, _, _) => !ready
+              ? WelcomeScreen(first: _first)
+              : _store.mustBeginAgain
+              ? const FreshStartScreen()
+              : const Home(),
           transitionsBuilder: (_, a, _, child) =>
               FadeTransition(opacity: a, child: child),
         ),

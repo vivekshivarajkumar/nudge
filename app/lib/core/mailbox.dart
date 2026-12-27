@@ -1,0 +1,286 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'crypto.dart';
+import 'ratchet.dart';
+
+/// Keys that open a mailbox: 16 bytes, as text in links and in headers.
+final keyShape = RegExp(r'^[A-Za-z0-9_-]{22}$');
+String keyText(List<int> key) => base64UrlEncode(key).substring(0, 22);
+Uint8List keyBytes(String key) => base64Url.decode('$key==');
+
+/// The key that lets the members of a group write to [id] for the first time.
+/// Nobody has to be told: it follows from the group's secret.
+String groupDoor(Uint8List secret, String id) => keyText(
+  Hmac(
+    sha256,
+    secret,
+  ).convert(utf8.encode('nudge-group-door-v2:$id')).bytes.sublist(0, 16),
+);
+
+/// What this phone needs to write to somebody.
+class Contact {
+  /// The key to their mailbox. They say it again in every packet.
+  String? door;
+
+  /// From a link or an admin, for starting a ratchet with them: which public
+  /// key has to be waiting in their mailbox, and a secret that goes with it.
+  Uint8List? print, secret;
+  Contact({this.door, this.print, this.secret});
+
+  Map<String, dynamic> toJson() => {
+    'd': ?door,
+    if (print case final p?) 'p': base64Encode(p),
+    if (secret case final s?) 's': base64Encode(s),
+  };
+  factory Contact.fromJson(Map<String, dynamic> j) => Contact(
+    door: j['d'],
+    print: j['p'] == null ? null : base64Decode(j['p']),
+    secret: j['s'] == null ? null : base64Decode(j['s']),
+  );
+}
+
+/// This phone towards one friend or one group: a key pair, an ID and a mailbox
+/// on the server that have nothing to do with the others. The server is never
+/// told that two of them belong together, and neither is anybody else.
+///
+/// Every invite link is a new one. The first person who uses it keeps it.
+class Mailbox {
+  final Account account;
+  final Uint8List _seed;
+
+  /// Who writes to it, by ID.
+  final Map<String, Contact> people;
+
+  /// The chat of the group it is for.
+  final String? group;
+
+  /// Only for coming into [group]: for one person ([once]) or for anybody.
+  final bool link, once;
+
+  /// What an invitation is about: a public key that waits in the mailbox, and
+  /// the secret in the link. Gone as soon as somebody used it. In a group it
+  /// stays, for whoever comes in later.
+  ({Uint8List public, Uint8List secret})? offer;
+  Uint8List? secret;
+
+  /// In a group: the secrets from before, for whoever has not heard yet.
+  final List<Uint8List> older;
+
+  /// Whether it is shown as a code on this phone.
+  bool shown;
+
+  /// Whether the key in the link still opens it.
+  bool open;
+
+  /// The chat is over, and the server has to hear that.
+  bool over;
+  final int made;
+
+  /// What the server knows about it already.
+  String? told;
+
+  Mailbox._(
+    this.account,
+    this._seed,
+    this.people,
+    this.made, {
+    this.group,
+    this.link = false,
+    this.once = false,
+    this.offer,
+    this.secret,
+    this.open = false,
+    this.over = false,
+    this.told,
+    this.shown = false,
+    List<Uint8List>? older,
+  }) : older = older ?? [];
+
+  String get id => account.id;
+
+  /// An invite link nobody has used.
+  bool get unused => group == null && people.isEmpty && !over;
+
+  String _key(String kind) => keyText(
+    Hmac(
+      sha256,
+      account.sessionKey,
+    ).convert(utf8.encode('nudge-$kind-v2:$id')).bytes.sublist(0, 16),
+  );
+
+  /// The key in the link.
+  String get openKey => group != null && !link && secret != null
+      ? groupDoor(secret!, id)
+      : _key('open');
+
+  /// The key for one person. Nobody else has it, so it never has to change.
+  String keyFor(String peer) => link ? openKey : _key('door:$peer');
+
+  static String _hash(String key) => '${sha256.convert(keyBytes(key))}';
+
+  /// What the server has to know: hashes of the keys, and the public key. For
+  /// a group the hashes are filled up, so that nobody can count the members.
+  /// Whoever is [shut] out has no key any more.
+  ({String open, List<String> keys, String offer}) doors(
+    bool Function(String peer) shut,
+  ) {
+    final keys = [
+      if (!link)
+        for (final peer in people.keys)
+          if (!shut(peer)) _hash(keyFor(peer)),
+    ];
+    if (group != null && !link) {
+      for (var i = keys.length; i < 32; i++) {
+        keys.add(_hash(_key('nobody:$i')));
+      }
+    }
+    return (
+      open: open ? _hash(openKey) : '',
+      keys: keys..sort(),
+      offer: open && offer != null ? base64Encode(offer!.public) : '',
+    );
+  }
+}
+
+/// All of them, kept encrypted on this phone.
+class Mailboxes {
+  final Account account;
+  final SharedPreferences prefs;
+  final _all = <String, Mailbox>{};
+  static const _prefix = 'mailbox.';
+
+  /// Links nobody used: the oldest stop working when there are many. Each one
+  /// is a connection.
+  static const mostUnused = 20;
+
+  Mailboxes(this.account, this.prefs) {
+    for (final key in prefs.getKeys().where((k) => k.startsWith(_prefix))) {
+      final Map<String, dynamic> j = jsonDecode(
+        account.openLocal(prefs.getString(key)!),
+      );
+      final seed = base64Decode(j['seed']);
+      Uint8List? get(String name) =>
+          j[name] == null ? null : base64Decode(j[name]);
+      final box = Mailbox._(
+        account.another(seed),
+        seed,
+        {
+          for (final MapEntry(:key, :value) in (j['people'] as Map).entries)
+            key as String: Contact.fromJson(value),
+        },
+        j['made'],
+        group: j['group'],
+        link: j['link'] ?? false,
+        once: j['once'] ?? false,
+        offer: j['kemp'] == null
+            ? null
+            : (public: get('kemp')!, secret: get('kems')!),
+        secret: get('secret'),
+        open: j['open'] ?? false,
+        over: j['over'] ?? false,
+        told: j['told'],
+        shown: j['shown'] ?? false,
+        older: [for (final s in j['older'] ?? const []) base64Decode(s)],
+      );
+      if (_slot(box.id) != key) throw StateError('Incorrect mailbox');
+      _all[box.id] = box;
+    }
+  }
+
+  String _slot(String id) =>
+      '$_prefix${Hmac(sha256, account.sessionKey).convert(ascii.encode(id))}';
+
+  Iterable<Mailbox> get all => _all.values;
+  Mailbox? operator [](String id) => _all[id];
+  bool isMine(String id) => _all.containsKey(id);
+
+  /// The one for a friend. In groups it is known by its own ID instead, as
+  /// the same people can be in two of them.
+  Mailbox? of(String peer) => _all.values
+      .where((b) => b.group == null && !b.over && b.people.containsKey(peer))
+      .firstOrNull;
+
+  Future<void> save(Mailbox b) async {
+    if (!_all.containsKey(b.id)) return; // it went meanwhile
+    final value = account.sealLocal(
+      jsonEncode({
+        'seed': base64Encode(b._seed),
+        'people': b.people.map((id, c) => MapEntry(id, c.toJson())),
+        'made': b.made,
+        'group': ?b.group,
+        if (b.link) 'link': true,
+        if (b.once) 'once': true,
+        if (b.offer case final o?) ...{
+          'kemp': base64Encode(o.public),
+          'kems': base64Encode(o.secret),
+        },
+        if (b.secret case final s?) 'secret': base64Encode(s),
+        if (b.open) 'open': true,
+        if (b.over) 'over': true,
+        'told': ?b.told,
+        if (b.shown) 'shown': true,
+        if (b.older.isNotEmpty)
+          'older': [for (final s in b.older) base64Encode(s)],
+      }),
+    );
+    if (!await prefs.setString(_slot(b.id), value)) {
+      throw StateError('Could not save a mailbox');
+    }
+  }
+
+  /// A new one: for an invite link, for [peer] whose link was opened, or for a
+  /// [group] or a [link] into it.
+  Future<Mailbox> make({
+    String? peer,
+    Contact? contact,
+    String? group,
+    Uint8List? secret,
+    bool link = false,
+    bool once = false,
+  }) async {
+    final seed = account.fresh(32), me = account.another(seed);
+    final open = peer == null;
+    final b = Mailbox._(
+      me,
+      seed,
+      {if (peer != null) peer: contact ?? Contact()},
+      DateTime.now().millisecondsSinceEpoch,
+      group: group,
+      link: link,
+      once: once,
+      offer: open ? Ratchet.invitation(me) : null,
+      secret: open ? secret ?? account.fresh(Ratchet.secretBytes) : null,
+      open: open,
+    );
+    _all[b.id] = b;
+    await save(b);
+    return b;
+  }
+
+  /// The oldest links nobody used, when there are too many.
+  List<Mailbox> get stale {
+    final unused = _all.values.where((b) => b.unused && !b.shown).toList()
+      ..sort((a, b) => a.made.compareTo(b.made));
+    return unused.sublist(0, max(0, unused.length - mostUnused));
+  }
+
+  /// This phone in a group.
+  Mailbox? inGroup(String chat) => _all.values
+      .where((b) => b.group == chat && !b.link && !b.over)
+      .firstOrNull;
+  List<Mailbox> links(String chat) => [
+    for (final b in _all.values)
+      if (b.group == chat && b.link && !b.over) b,
+  ];
+
+  /// The server has forgotten it, so this phone can as well.
+  Future<void> forget(Mailbox b) async {
+    _all.remove(b.id);
+    await prefs.remove(_slot(b.id));
+  }
+}

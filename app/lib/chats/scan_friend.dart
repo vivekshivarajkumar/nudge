@@ -6,7 +6,6 @@ import '../core/haptics.dart';
 import '../core/identity.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
-import 'add_friend.dart' show myInvite;
 
 /// A whole ID in blocks of four, so two of them can be compared.
 class IdBlocks extends StatelessWidget {
@@ -52,6 +51,24 @@ class ScanFriendState extends State<ScanFriend> {
   var _done = false;
   String? _wrong;
 
+  /// Works for one friend. Once they scanned it, another one shows.
+  Invite? _mine;
+  var _asking = false, _failed = false;
+
+  Future<void> _make(Store store) async {
+    if (_asking) return;
+    _asking = true;
+    final made = await store.newInvite(toShow: true);
+    _asking = false;
+    if (!mounted) return;
+    if (made?.id != _mine?.id || _failed != (made == null)) {
+      setState(() {
+        _mine = made;
+        _failed = made == null;
+      });
+    }
+  }
+
   @visibleForTesting
   void check(String code) {
     if (_done) return;
@@ -71,6 +88,7 @@ class ScanFriendState extends State<ScanFriend> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
+    if (!_scanning && (_mine == null || !store.waits(_mine!))) _make(store);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: skin.page,
@@ -112,10 +130,28 @@ class ScanFriendState extends State<ScanFriend> {
                             ),
                           ),
                         )
-                      : QrImageView(
-                          data: myInvite(store).link,
-                          backgroundColor: Colors.white,
-                          padding: const EdgeInsets.all(18),
+                      : ColoredBox(
+                          color: Colors.white,
+                          child: _mine == null
+                              ? Center(
+                                  child: _failed
+                                      ? const Padding(
+                                          padding: EdgeInsets.all(24),
+                                          child: Text(
+                                            'You need to be connected to show '
+                                            'your code.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: Colors.black87,
+                                            ),
+                                          ),
+                                        )
+                                      : const CircularProgressIndicator(),
+                                )
+                              : QrImageView(
+                                  data: _mine!.link,
+                                  padding: const EdgeInsets.all(18),
+                                ),
                         ),
                 ),
               ),
@@ -127,17 +163,22 @@ class ScanFriendState extends State<ScanFriend> {
                 _wrong != null
                     ? 'That is not a Nudge code'
                     : _scanning
-                    ? 'On their phone: +, then Scan a code, then Show my code'
-                    : 'Let a friend scan this to add you',
+                    ? 'On their phone: Profile, then the code next to Invite friends'
+                    : 'Let a friend scan this to add you. It works for one '
+                          'friend, then there is a new one.',
                 textAlign: TextAlign.center,
                 style: skin.rowTitle,
               ),
             ),
-            if (!_scanning) ...[
+            if (!_scanning && _mine != null) ...[
               const SizedBox(height: 22),
-              Text('Your ID', textAlign: TextAlign.center, style: skin.rowNote),
+              Text(
+                'The ID in it',
+                textAlign: TextAlign.center,
+                style: skin.rowNote,
+              ),
               const SizedBox(height: 4),
-              IdBlocks(store.myId),
+              IdBlocks(_mine!.id),
             ],
           ],
         ),

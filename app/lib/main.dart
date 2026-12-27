@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter_vodozemac/flutter_vodozemac.dart' as olm;
-
 import 'core/phone.dart';
 import 'core/files.dart';
 
@@ -10,8 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/alerts.dart';
+import 'core/battery.dart';
 import 'core/chat_log.dart';
-import 'core/chat_server.dart';
 import 'core/crypto.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
@@ -22,7 +20,6 @@ import 'splash/splash_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  await olm.init();
   await _begin();
 }
 
@@ -39,13 +36,10 @@ Future<void> _begin() async {
   store.tidyFiles();
   store.updates = Updates.fromBuild(account);
   store.alerts = Alerts()..start();
+  store.battery = BatteryLog(File('$folder/power/log'), account);
+  await store.startAgeing();
   // Nobody is contacted before you have chosen a server.
-  final saved = prefs.getString('server');
-  final server = saved == null ? ChatServer.main : ChatServer.parse(saved);
-  if (store.onboarded && server != null) {
-    store.connect(server);
-    store.syncPacks();
-  }
+  store.goOnline();
   runApp(ChatApp(store, key: UniqueKey()));
 }
 

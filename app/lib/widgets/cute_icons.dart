@@ -13,6 +13,7 @@ enum Cute {
   profile,
   search,
   add,
+  group,
   back,
   forward,
   close,
@@ -305,6 +306,31 @@ class _Pen {
       case Cute.add:
         line(_line(12, 5, 12, 19), 2.6);
         line(_line(5, 12, 19, 12), 2.6);
+      case Cute.group:
+        // Somebody behind, somebody in front, and room for one more.
+        body(_circle(15.2, 10.6, 2.9));
+        body(
+          Path()
+            ..moveTo(15.4, 15.8)
+            ..cubicTo(19, 15.8, 21.2, 17.1, 21.6, 18.9)
+            ..cubicTo(21.8, 20, 21.2, 20.6, 20.2, 20.6)
+            ..lineTo(14, 20.6)
+            ..close(),
+        );
+        body(_circle(8.4, 9.6, 3.9));
+        body(
+          Path()
+            ..moveTo(8.4, 15.4)
+            ..cubicTo(12, 15.4, 14.6, 16.8, 15.1, 18.8)
+            ..cubicTo(15.4, 20, 14.7, 20.7, 13.6, 20.7)
+            ..lineTo(3.2, 20.7)
+            ..cubicTo(2.1, 20.7, 1.4, 20, 1.7, 18.8)
+            ..cubicTo(2.2, 16.8, 4.8, 15.4, 8.4, 15.4)
+            ..close(),
+        );
+        face(8.4, 9.1, 3.4, eye: .7);
+        line(_line(20, 1.8, 20, 7.8), 2.2);
+        line(_line(17, 4.8, 23, 4.8), 2.2);
       case Cute.back:
         _chevron(-1);
       case Cute.forward:

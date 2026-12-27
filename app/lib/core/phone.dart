@@ -55,6 +55,22 @@ class Phone {
   static Future<int> get uptime async =>
       await _ask<int>('uptime') ?? DateTime.now().millisecondsSinceEpoch;
 
+  /// How often the phone was started, and the milliseconds since.
+  static Future<(int, int)> get clock async =>
+      switch (await _ask<List>('clock')) {
+        [final int boot, final int up] => (boot, up),
+        _ => (0, DateTime.now().millisecondsSinceEpoch),
+      };
+
+  /// What this app has used so far, by Android's own count, and how the phone
+  /// is right now.
+  static Future<Map<String, Object?>?> get power async =>
+      (await _ask<Map>('power'))?.cast<String, Object?>();
+
+  /// The kind of phone and the version of the app.
+  static Future<Map<String, Object?>?> get about async =>
+      (await _ask<Map>('about'))?.cast<String, Object?>();
+
   /// Copies without showing the words in Android's preview.
   static Future<void> copySecret(String text) => android
       ? _ask('copySecret', text)

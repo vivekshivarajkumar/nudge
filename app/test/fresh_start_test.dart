@@ -1,0 +1,267 @@
+// The first start of the version that cannot read the chats from before.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/chat_log.dart';
+import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/files.dart';
+import 'package:nudge/core/models.dart';
+import 'package:nudge/core/store.dart';
+import 'package:nudge/core/theme.dart';
+import 'package:nudge/core/transport.dart';
+import 'package:nudge/core/vault.dart';
+import 'package:nudge/looks/all_looks.dart';
+import 'package:nudge/splash/fresh_start_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sodium/sodium_sumo.dart';
+
+import 'store_kit.dart';
+
+final na = SodiumSumoInit.init() as SodiumSumo;
+const dots = [0, 1, 2, 5];
+
+class Line extends ChatTransport {
+  @override
+  void start() => online.value = true;
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  late Account me;
+  var dialed = 0;
+  Store? running;
+  final open = <ChatLog>[];
+  String person() => Account.fromSeed(na, na.randombytes.buf(32)).id;
+
+  setUp(() {
+    Vault.ops = 1;
+    Vault.mem = 8192;
+    dialed = 0;
+    dir = Directory.systemTemp.createTempSync('nudge-fresh');
+    me = Account.fromSeed(
+      na,
+      na.randombytes.buf(32),
+      hidden: na.randombytes.buf(32),
+      media: na.randombytes.buf(32),
+    );
+    SharedPreferences.setMockInitialValues({});
+  });
+  Future<void> close() async {
+    await running?.settled();
+    running = null;
+    for (final l in open) {
+      await l.close();
+    }
+    open.clear();
+  }
+
+  tearDown(() async {
+    await close();
+    dir.deleteSync(recursive: true);
+  });
+
+  Future<Store> start() async {
+    await close();
+    final log = await ChatLog.open(Directory('${dir.path}/chats'), me);
+    open.add(log);
+    return running = Store(await SharedPreferences.getInstance(), me, log: log)
+      ..files = Files(dir, me)
+      ..sounds.enabled = false
+      ..dial = (_) {
+        dialed++;
+        return Line();
+      };
+  }
+
+  /// What an older version leaves behind: chats, a hidden one, a voice
+  /// message, a photo, a blocked person and its keys.
+  Future<(String photo, String voice)> before() async {
+    final s = await start();
+    final photo = (await s.savePhoto(Uint8List(3000)))!;
+    s.saveProfile(
+      (p) => p
+        ..name = 'Meena'
+        ..face = photo
+        ..style = allLooks[2].id,
+    );
+    s.packOrder = ['kylo', 'mochi'];
+    final c = s.addFriend(inviteOf(person()))!;
+    s.send(c, MsgKind.text, 'kakka kuruvi');
+    await s.sendVoice(
+      c,
+      List.filled(4000, 1),
+      const Duration(seconds: 2),
+      List.filled(34, 3),
+    );
+    final voice = c.messages.last.file!.$1;
+    final secret = s.addFriend(inviteOf(person()))!;
+    s.send(secret, MsgKind.text, 'the secret garden');
+    await s.setPattern(dots);
+    s.setHidden(secret, true);
+    await s.lock();
+    s.block(s.addFriend(inviteOf(person()))!);
+    await s.settled();
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in [
+      'door.turn',
+      'olm.${person()}',
+      'mailbox.x',
+      'state_unreadable',
+    ]) {
+      await prefs.setString(key, 'old key');
+    }
+    await prefs.setStringList('strangers', ['a']);
+    await prefs.setString('server', 'chat.example.com');
+    await close();
+    // Older versions do not say which system it is.
+    final log = await ChatLog.open(Directory('${dir.path}/chats'), me);
+    final was = log.saved!;
+    expect(was['system'], 2);
+    await log.save({...was, 'system': null}..remove('chats'), [
+      for (final c in was['chats']) Chat.fromJson(c),
+    ]);
+    await log.close();
+    File('${dir.path}/chats/unreadable').writeAsStringSync('old');
+    return (photo.split('|')[1], voice);
+  }
+
+  Iterable<String> onDisk() => [
+    for (final f in dir.listSync(recursive: true).whereType<File>()) f.path,
+  ];
+
+  /// Everything that the phone's own key opens.
+  String readable() {
+    final all = StringBuffer();
+    for (final f in dir.listSync(recursive: true).whereType<File>()) {
+      final data = f.readAsBytesSync();
+      for (var at = 4; at + 4 < data.length;) {
+        final n = ByteData.sublistView(data).getUint32(at);
+        if (at + 4 + n > data.length) break;
+        try {
+          final record = Uint8List.sublistView(data, at + 4, at + 4 + n);
+          all.write(utf8.decode(me.openRecord(record)));
+        } catch (_) {}
+        at += 4 + n;
+      }
+    }
+    return '$all';
+  }
+
+  test('nothing happens before you say so', () async {
+    await before();
+    var s = await start();
+    expect(s.mustBeginAgain, isTrue);
+    s.goOnline();
+    expect(dialed, 0);
+    // Whatever the app saves meanwhile does not count as a yes.
+    s.saveProfile((p) => p.vibration = false);
+    s = await start();
+    expect(s.mustBeginAgain, isTrue);
+    expect(s.friends.single.messages, isNotEmpty);
+    expect(readable(), contains('kakka'));
+  });
+
+  test('the chats go, and what is yours stays', () async {
+    final (photo, voice) = await before();
+    expect(onDisk().where((p) => p.contains(voice)), isNotEmpty);
+    var s = await start();
+    final face = s.profile.face;
+    await s.beginAgain();
+    Future<void> check() async {
+      expect(s.mustBeginAgain, isFalse);
+      expect((s.profile.name, s.profile.face), ('Meena', face));
+      expect(s.profile.style, allLooks[2].id);
+      expect(s.packOrder, ['kylo', 'mochi']);
+      expect(s.friends, isEmpty);
+      expect(s.blockedPeople, isEmpty);
+      // The pattern still opens hidden mode, with nobody in it.
+      expect(await s.unlock([0, 3, 6, 7]), isFalse);
+      expect(await s.unlock(dots), isTrue);
+      expect(s.friends, isEmpty);
+      await s.lock();
+    }
+
+    await check();
+    await s.settled();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys().difference({'ageing', 'tries'}), {
+      'server',
+      'vault',
+    });
+    expect(onDisk().where((p) => p.contains(voice)), isEmpty);
+    expect(onDisk().where((p) => p.contains('unreadable')), isEmpty);
+    expect(onDisk().where((p) => p.contains(photo)), isNotEmpty);
+    expect(readable(), allOf(contains('Meena'), isNot(contains('kakka'))));
+    s = await start();
+    await check();
+    s.goOnline();
+    expect((dialed, s.server!.host), (1, 'chat.example.com'));
+  });
+
+  test('a phone that dies halfway is asked again', () async {
+    await before();
+    // The vault and the keys are gone, the list is not.
+    final prefs = await SharedPreferences.getInstance();
+    Directory('${dir.path}/chats/hidden').deleteSync(recursive: true);
+    await prefs.remove('door.turn');
+    final s = await start();
+    expect(s.mustBeginAgain, isTrue);
+    await s.beginAgain();
+    expect((s.mustBeginAgain, s.friends.length), (false, 0));
+  });
+
+  test('new phones and later starts are never asked', () async {
+    var s = await start();
+    expect(s.mustBeginAgain, isFalse);
+    s.saveProfile((p) => p.name = 'Asha');
+    s.send(s.addFriend(inviteOf(person()))!, MsgKind.text, 'hi');
+    s = await start();
+    expect(s.mustBeginAgain, isFalse);
+    expect(s.friends.single.last!.body, 'hi');
+    await s.beginAgain(); // does nothing then
+    expect(s.friends.single.last!.body, 'hi');
+  });
+
+  testWidgets('the screen fits a small phone in every theme', (t) async {
+    t.view.physicalSize = const Size(320, 560);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await startStore(me);
+    for (final kit in allLooks) {
+      s.saveProfile(
+        (p) => p
+          ..name = 'Asha'
+          ..style = kit.id,
+      );
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(s.skin),
+            home: const FreshStartScreen(),
+          ),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Nudge is starting fresh'), findsOneWidget);
+      expect(find.text('Delete old chats and start'), findsOneWidget);
+      for (final text in ['Nudge is starting fresh', 'The rest stays']) {
+        final ink = t.widget<Text>(find.text(text)).style!.color!;
+        final (a, b) = (ink.computeLuminance(), s.skin.page.computeLuminance());
+        final contrast = (max(a, b) + .05) / (min(a, b) + .05);
+        expect(contrast, greaterThan(4.5), reason: '$text in ${kit.name}');
+      }
+      expect(t.takeException(), isNull, reason: kit.name);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+}

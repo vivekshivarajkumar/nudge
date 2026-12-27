@@ -342,6 +342,12 @@ class ChatLog {
       _wasted > 1 << 16 && _wasted * 2 > _size;
   void tidyNext() => _anew = true;
 
+  /// What was put aside because it could not be read.
+  Future<void> dropUnreadable() async {
+    final f = File('${dir.path}/unreadable');
+    if (await f.exists()) await f.delete();
+  }
+
   /// Whether the file can be read back and has all of [chats].
   Future<bool> holds(List<Chat> chats) async {
     try {

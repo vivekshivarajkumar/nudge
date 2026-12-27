@@ -115,6 +115,9 @@ class PillField extends StatelessWidget {
   /// See-through, on something that has its own colour.
   final bool clear;
 
+  /// On a sheet, which has the colour of a card itself.
+  final bool onCard;
+
   /// For a web address.
   final bool address;
   final ValueChanged<String>? onChanged, onSubmitted;
@@ -126,6 +129,7 @@ class PillField extends StatelessWidget {
     this.autofocus = false,
     this.words = false,
     this.clear = false,
+    this.onCard = false,
     this.address = false,
     this.onChanged,
     this.onSubmitted,
@@ -150,7 +154,11 @@ class PillField extends StatelessWidget {
       hintStyle: TextStyle(color: context.skin.muted),
       counterText: '',
       filled: true,
-      fillColor: clear ? Colors.transparent : context.skin.card,
+      fillColor: clear
+          ? Colors.transparent
+          : onCard
+          ? context.skin.page
+          : context.skin.card,
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: context.skin.round(27),

@@ -1,0 +1,167 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'crypto.dart';
+import 'phone.dart';
+
+/// What the connections did since the app was started. No names and no IDs.
+typedef Effort = ({int open, int all, int breaks, int sent, int got});
+
+/// What Nudge costs, noted down every half hour for a month. It stays on this
+/// phone until somebody shares it from Advanced settings. It counts connections
+/// and packets, and has no names, IDs, words or time of day in it.
+class BatteryLog {
+  final File _file;
+  final Account _account;
+  BatteryLog(this._file, this._account);
+
+  static const every = Duration(minutes: 30), keep = Duration(days: 31);
+
+  /// What a row says. All but the first line are since the row before.
+  static const columns = [
+    'minutes', // since the row before
+    'restarted', // the phone was, in between
+    'level', 'charging', 'screen_on', 'dozing', 'exempt', 'network', // now
+    'app_open_s',
+    'connections', 'mailboxes', // now
+    'breaks', 'sent', 'received',
+    'bytes_down', 'bytes_up',
+    'cpu_ms',
+    // Only while not charging, and zero when the phone does not say.
+    'cpu_battery_ms', 'radio_ms',
+    'cpu_uah', 'wifi_uah', 'mobile_uah',
+  ];
+
+  List<List<Object?>> _rows = [];
+
+  /// Android's own numbers, which only go up until it starts them again.
+  Map<String, int> _before = {};
+  Effort? _did;
+  (int, int)? _last;
+  var _loaded = false, _busy = false, _over = false;
+
+  /// How long Nudge was on the screen.
+  final _open = Stopwatch();
+  void front(bool on) => on ? _open.start() : _open.stop();
+
+  Future<void> _load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final j = jsonDecode(_account.openLocal(await _file.readAsString()));
+      _rows = [for (final r in j['rows']) List<Object?>.from(r)];
+      _before = Map<String, int>.from(j['before']);
+      _last = (j['last'][0], j['last'][1]);
+    } catch (_) {
+      // The first time, or damaged. It is only a statistic.
+    }
+  }
+
+  static int _since(int now, int? before) =>
+      before == null || now < before ? now : now - before;
+
+  /// Every minute or so. Writes a row when it is time, or when [now] asks.
+  Future<void> tick(Effort did, {bool now = false}) async {
+    if (!Phone.android || _busy || _over) return;
+    _busy = true;
+    try {
+      await _load();
+      final (boot, up) = await Phone.clock;
+      final same = _last?.$1 == boot;
+      if (!now && same && up - _last!.$2 < every.inMilliseconds) {
+        return;
+      }
+      final p = await Phone.power;
+      if (p == null) return;
+      final first = _last == null;
+      int of(String name) => p[name] as int? ?? 0;
+      int more(String name) => _since(of(name), _before[name]);
+      final d = _did;
+      final row = [
+        ((same ? up - _last!.$2 : up) / 60000).round(),
+        same || first ? 0 : 1,
+        of('level'),
+        of('charging'),
+        of('screen'),
+        of('dozing'),
+        of('exempt'),
+        p['network'],
+        _open.elapsed.inSeconds,
+        did.open,
+        did.all,
+        _since(did.breaks, d?.breaks),
+        _since(did.sent, d?.sent),
+        _since(did.got, d?.got),
+        more('down'),
+        more('up'),
+        more('cpu'),
+        more('cpuBattery'),
+        more('radio'),
+        more('cpuPower') ~/ 3600,
+        more('wifiPower') ~/ 3600,
+        more('mobilePower') ~/ 3600,
+      ];
+      _open.reset();
+      // The first time there is nothing to compare with.
+      if (!first) _rows.add(row);
+      _before = {
+        for (final MapEntry(:key, :value) in p.entries)
+          if (value is int) key: value,
+      };
+      _did = did;
+      _last = (boot, up);
+      var minutes = 0, from = _rows.length;
+      while (from > 0 && minutes < keep.inMinutes) {
+        minutes += _rows[--from][0]! as int;
+      }
+      _rows.removeRange(0, from);
+      if (_over) return;
+      await _file.parent.create(recursive: true);
+      final next = File('${_file.path}.next');
+      await next.writeAsString(
+        _account.sealLocal(
+          jsonEncode({
+            'rows': _rows,
+            'before': _before,
+            'last': [boot, up],
+          }),
+        ),
+      );
+      await next.rename(_file.path);
+    } catch (_) {
+      // Never in the way of the app.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// How long it has been noting down.
+  Future<Duration> get length async {
+    await _load();
+    return Duration(minutes: _rows.fold(0, (n, r) => n + (r[0]! as int)));
+  }
+
+  /// The file that people send.
+  Future<String> report() async {
+    await _load();
+    final about = await Phone.about;
+    return [
+      '# Nudge battery report',
+      for (final MapEntry(:key, :value) in (about ?? const {}).entries)
+        '# $key: $value',
+      columns.join(','),
+      for (final r in _rows) r.join(','),
+      '',
+    ].join('\n');
+  }
+
+  Future<void> destroy() async {
+    _over = true;
+    _rows = [];
+    try {
+      if (await _file.exists()) await _file.delete();
+    } on FileSystemException {
+      // Without the account's key nobody can read it.
+    }
+  }
+}

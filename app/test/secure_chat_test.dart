@@ -3,14 +3,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:vodozemac/vodozemac.dart' as olm;
-
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/vault.dart';
 import 'package:nudge/core/crypto.dart';
-import 'package:nudge/core/olm.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/faces/photo.dart';
 import 'package:nudge/core/identity.dart';
@@ -106,100 +103,21 @@ Future<Store> phone(Account a, String name, {int? port}) async {
   return s;
 }
 
-Chat? chatWith(Store s, Account a) =>
-    s.visibleChats.where((c) => c.id == a.id).firstOrNull;
+Chat? chatWith(Store s, Store other) =>
+    s.visibleChats.where((c) => other.isMine(c.id)).firstOrNull;
 
 void main() {
   Vault.ops = 1;
   Vault.mem = 8192; // the real thing is slow on purpose
-  setUpAll(
-    () => olm.init(
-      libraryPath: '${Directory.current.path}/build/olm-host/debug/',
-    ),
-  );
-  test(
-    'Olm handles simultaneous setup, restart, reordering and replay',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final people = [person(), person()]..sort((x, y) => x.id.compareTo(y.id));
-      final a = people.first, b = people.last;
-      OlmChannel first() => OlmChannel(a, b.id, prefs);
-      OlmChannel second() => OlmChannel(b, a.id, prefs);
-      final x = first(), y = second();
-      final request = x.begin(), offer = y.begin();
-      await x.save();
-      await y.save();
-      expect(second().receive(request, live: false)!.reply, offer);
-      final initiator = first();
-      final pre = initiator.receive(offer, live: false)!.reply!;
-      await initiator.save();
-      final responder = second();
-      final ack = responder.receive(pre, live: false)!.reply!;
-      await responder.save();
-      final sending = first();
-      expect(sending.receive(ack, live: false)!.text, '');
-      final one = sending.encrypt('one'), two = sending.encrypt('two');
-      await sending.save();
-      final receiving = second();
-      expect(receiving.receive(two, live: false)!.text, 'two');
-      await receiving.save();
-      expect(second().receive(two, live: false), isNull);
-      expect(second().receive(one, live: false)!.text, 'one');
-      expect(second().receive(bytes('{"v":1}'), live: false), isNull);
-      expect(first().receive(offer, live: false), isNull);
-    },
-  );
-
-  group('encryption', () {
+  test('only the one it is for can open an envelope', () {
     final a = person(), b = person(), eve = person();
-
-    test('the friend can read it and knows who wrote it', () {
-      final got = b.decrypt(a.encryptFor(b.id, bytes('வணக்கம் 💕')))!;
-      expect(utf8.decode(got.plain), 'வணக்கம் 💕');
-      expect(got.from, a.id);
-    });
-
-    test('nobody else can read it, not even the sender', () {
-      final c = a.encryptFor(b.id, bytes('secret'));
-      expect(eve.decrypt(c), isNull);
-      expect(a.decrypt(c), isNull);
-    });
-
-    test('changing any single byte is noticed', () {
-      final c = a.encryptFor(b.id, bytes('secret'));
-      for (var i = 0; i < c.length; i++) {
-        expect(b.decrypt(Uint8List.fromList(c)..[i] ^= 1), isNull);
-      }
-      expect(b.decrypt(Uint8List(0)), isNull);
-      expect(b.decrypt(Uint8List(300)), isNull);
-    });
-
-    test('a friend cannot pass your message on as if sent to someone else', () {
-      // b opens a's message and seals the signed inside again for eve.
-      Uint8List curve(Account x) =>
-          na.crypto.sign.pkToCurve25519(keyFromId(x.id)!);
-      final seedB = Uint8List(32)..fillRange(0, 32, 9);
-      final b2 = Account.fromSeed(na, seedB);
-      final sk = na.crypto.sign.skToCurve25519(
-        na.crypto.sign.seedKeyPair(na.secureCopy(seedB)).secretKey,
-      );
-      final inside = na.crypto.box.sealOpen(
-        cipherText: a.encryptFor(b2.id, bytes('for b only')),
-        publicKey: curve(b2),
-        secretKey: sk,
-      );
-      final forged = na.crypto.box.seal(message: inside, publicKey: curve(eve));
-      expect(eve.decrypt(forged), isNull);
-    });
-
-    test('length gives nothing away for short messages', () {
-      final l = {
-        for (final t in ['a', 'hello there', 'x' * 150])
-          a.encryptFor(b.id, bytes(t)).length,
-      };
-      expect(l.length, 1);
-    });
+    final c = a.sealFor(b.id, bytes('வணக்கம் 💕'));
+    expect(utf8.decode(b.unseal(c)!), 'வணக்கம் 💕');
+    expect((eve.unseal(c), a.unseal(c)), (null, null));
+    for (var i = 0; i < c.length; i++) {
+      expect(b.unseal(Uint8List.fromList(c)..[i] ^= 1), isNull);
+    }
+    expect((b.unseal(Uint8List(0)), b.unseal(Uint8List(300))), (null, null));
   });
 
   test(
@@ -213,12 +131,12 @@ void main() {
       final pa = await phone(a, 'Asha'), pb = await phone(b, 'Ravi');
       try {
         await until(() => pa.online && pb.online, 'both online');
-        final ab = pa.addFriend(Invite(b.id))!;
-        await until(() => chatWith(pb, a) != null, 'invite');
-        final ba = chatWith(pb, a)!;
+        final ab = pa.addFriend((await pb.newInvite())!)!;
+        await until(() => chatWith(pb, pa) != null, 'invite');
+        final ba = chatWith(pb, pa)!;
         pb.accept(ba);
         await until(() => ab.name == 'Ravi', 'accepted');
-        final ac = pa.addFriend(Invite(other.id))!;
+        final ac = pa.addFriend(inviteOf(other.id))!;
         pa.saveProfile((p) => p.shareSeen = false);
         pb.saveProfile((p) => p.shareSeen = false);
         final unread = ba.unread;
@@ -268,9 +186,9 @@ void main() {
       final pa = await phone(a, 'Asha'), pb = await phone(b, 'Ravi');
       try {
         await until(() => pa.online && pb.online, 'online');
-        final ab = pa.addFriend(Invite(b.id))!;
-        await until(() => chatWith(pb, a) != null, 'invite');
-        final ba = chatWith(pb, a)!;
+        final ab = pa.addFriend((await pb.newInvite())!)!;
+        await until(() => chatWith(pb, pa) != null, 'invite');
+        final ba = chatWith(pb, pa)!;
         pb.accept(ba);
         await until(() => ab.name == 'Ravi', 'accepted');
         pb.saveProfile((p) => p.shareSeen = false);
@@ -322,9 +240,9 @@ void main() {
       await until(() => pa.online && pb.online, 'both online');
 
       // Ravi opens Asha's link. Asha sees a request, then accepts.
-      final onB = pb.addFriend(Invite.parse(Invite(a.id).link)!)!;
-      await until(() => chatWith(pa, b) != null, 'request arrives');
-      final onA = chatWith(pa, b)!;
+      final onB = pb.addFriend(Invite.parse((await pa.newInvite())!.link)!)!;
+      await until(() => chatWith(pa, pb) != null, 'request arrives');
+      final onA = chatWith(pa, pb)!;
       expect(onA.request, isTrue);
       expect(onA.name, 'Ravi');
       expect(onB.name, newFriend);
@@ -372,7 +290,10 @@ void main() {
       );
 
       // A scan tells the other phone, which still has to do its own.
-      expect(await pa.verifyContact(onA, b.contactCode(a.id)), isTrue);
+      expect(
+        await pa.verifyContact(onA, pb.mine(onB).contactCode(onB.id)),
+        isTrue,
+      );
       await until(() => onB.verifiedMe && onA.toldVerified, 'verified note');
       expect((onA.verified, onA.verifiedMe), (true, false));
       expect((onB.verified, onB.verifiedMe), (false, true));
@@ -561,14 +482,14 @@ void main() {
       await until(() => onA.last!.sent, 'sent after reconnecting');
 
       pb = await phone(b, 'Ravi');
-      await until(() => chatWith(pb, a)?.messages.length == 2, 'both waited');
+      await until(() => chatWith(pb, pa)?.messages.length == 2, 'both waited');
       expect(
-        [for (final m in chatWith(pb, a)!.messages) m.body],
+        [for (final m in chatWith(pb, pa)!.messages) m.body],
         ['while you were away', 'server was down'],
       );
 
       // However Ravi deletes, Asha keeps everything, and stays his friend.
-      final onB2 = chatWith(pb, a)!;
+      final onB2 = chatWith(pb, pa)!;
       pb.accept(onB2);
       final hers = onA.messages.length;
       final hersWere = onA.messages.map((m) => '${m.id}${m.body}').join();
@@ -581,18 +502,18 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 600));
       expect(onA.messages.length, hers);
       expect(onA.messages.map((m) => '${m.id}${m.body}').join(), hersWere);
-      expect(chatWith(pa, b), same(onA));
+      expect(chatWith(pa, pb), same(onA));
       pa.send(onA, MsgKind.text, 'still friends?');
       await until(() => onB2.last?.body == 'still friends?', 'comes back');
       expect(onB2.request, isFalse, reason: 'no need to accept again');
-      expect(chatWith(pb, a), same(onB2), reason: 'a normal chat now');
+      expect(chatWith(pb, pa), same(onB2), reason: 'a normal chat now');
 
       // Blocking works.
-      pb.block(chatWith(pb, a)!);
+      pb.block(chatWith(pb, pa)!);
       pa.send(onA, MsgKind.text, 'hello?');
-      await until(() => onA.last!.sent, 'sent');
-      await Future.delayed(const Duration(milliseconds: 300));
-      expect(chatWith(pb, a), isNull);
+      await Future.delayed(const Duration(milliseconds: 600));
+      expect(onA.last!.sent, isFalse, reason: 'their key opens nothing');
+      expect(chatWith(pb, pa), isNull);
       expect(server.log.toString(), isNot(contains('failed')));
     } finally {
       await server.stop();
@@ -601,54 +522,4 @@ void main() {
       dir.deleteSync(recursive: true);
     }
   }, timeout: const Timeout(Duration(seconds: 50)));
-
-  test(
-    'an answer lost on the way is noticed, and nothing arrives twice',
-    () async {
-      final dir = Directory.systemTemp.createTempSync('nudge');
-      final server = Server('${dir.path}/q.db');
-      await server.start();
-      // Sits in between and swallows the first answer.
-      var lost = 0;
-      final between = await HttpServer.bind('127.0.0.1', 0);
-      between.listen((r) async {
-        final up = await WebSocket.connect(
-          'ws://127.0.0.1:${Server.port}/ws',
-          protocols: ['xmpp'],
-          headers: {'x-nudge-id': r.headers.value('x-nudge-id')!},
-        );
-        final down = await WebSocketTransformer.upgrade(
-          r,
-          protocolSelector: (_) => 'xmpp',
-        );
-        down.listen(up.add, onDone: up.close);
-        up.listen((d) {
-          if ('$d'.startsWith('<stored') && lost++ == 0) return;
-          down.add(d);
-        }, onDone: down.close);
-      });
-      XmppTransport.patience = const Duration(seconds: 1);
-      final a = person(), b = person();
-      final pa = await phone(a, 'Asha', port: between.port);
-      final pb = await phone(b, 'Ravi');
-      try {
-        await until(() => pa.online && pb.online, 'both online');
-        final onA = pa.addFriend(Invite(b.id))!; // its hello is the lost one
-        await until(() => chatWith(pb, a) != null, 'arrives');
-        await until(() => lost > 1, 'confirmed after trying again');
-        pb.accept(chatWith(pb, a)!);
-        await until(() => onA.last!.sent, 'sent once accepted');
-        await Future.delayed(const Duration(milliseconds: 300));
-        expect(chatWith(pb, a)!.messages.length, 1);
-      } finally {
-        XmppTransport.patience = const Duration(seconds: 10);
-        pa.transport!.dispose();
-        pb.transport!.dispose();
-        await between.close(force: true);
-        await server.stop();
-        dir.deleteSync(recursive: true);
-      }
-    },
-    timeout: const Timeout(Duration(seconds: 40)),
-  );
 }

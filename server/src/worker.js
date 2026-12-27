@@ -6,20 +6,19 @@ import { appLinks, invitePart } from './invite-page.js';
 import { network } from './limits.js';
 import { Queue } from './queue.js';
 import { Stream } from './stream.js';
-import { FULL, maxLetter, readLetter, STORED, WRONG_DOOR } from './unsigned.js';
+import { FULL, maxLetter, readAsk, readLetter, STORED, WRONG_DOOR } from './unsigned.js';
 
 const DAY = 86_400_000;
 // Many, so that knocking cannot push the owner out while they sign in.
 const MAX_STRANGERS = 40;
 
 /**
- * One object per phone, named by its ID. It holds that phone's connection and
- * its waiting messages. It sleeps while nothing happens, so every connection's
+ * One object per mailbox, named by its ID. It holds the connection of the phone
+ * that owns it and the waiting messages. No object knows about another one. It sleeps while nothing happens, so every connection's
  * state is kept in the WebSocket's attachment.
  */
 export class Phone extends DurableObject {
   #streams = new Map();
-  #others = new Map();
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -68,6 +67,7 @@ export class Phone extends DurableObject {
     const stream = this.#stream(ws);
     await stream.receive(typeof data === 'string' ? data : null);
     this.#save(ws, stream);
+    if (stream.id) await this.#tidyIn(28 * DAY);
   }
 
   #save(ws, stream) {
@@ -85,7 +85,7 @@ export class Phone extends DurableObject {
 
   // What Stream needs from a router -----------------------------------------
 
-  /** One phone per ID: a new sign-in replaces the old connection. */
+  /** One phone per mailbox: a new sign-in replaces the old connection. */
   join(id, stream) {
     for (const ws of this.ctx.getWebSockets()) {
       const old = this.#stream(ws);
@@ -98,61 +98,40 @@ export class Phone extends DurableObject {
 
   leave() {}
 
-  send(from, to, mid, body) {
-    // One stub per friend keeps the messages to them in order.
-    return this.#friend(to).deliver(from, to, mid, body);
-  }
-
-  pass(from, to, mid, body) {
-    return this.#friend(to).passOn(from, to, mid, body);
-  }
-
-  #friend(id) {
-    let friend = this.#others.get(id);
-    if (!friend) this.#others.set(id, (friend = this.env.PHONES.getByName(id)));
-    return friend;
-  }
-
-  /** Called by the sender's object. Nothing is stored. */
-  passOn(from, to, mid, body) {
-    for (const ws of this.ctx.getWebSockets()) {
-      const stream = this.#stream(ws);
-      if (stream.id === to) stream.pass(from, mid, body);
-    }
-  }
-
   /** Mail that does not say who wrote it. Returns an HTTP status. */
   async slip({ to, door, mid, live }, body) {
-    const by = this.queue.opens(to, door);
-    if (!by) return WRONG_DOOR;
-    if (live) this.passOn(null, to, mid, body);
-    else if (!(await this.#arrived(to, this.queue.add(to, by, mid, body)))) return FULL;
-    return STORED;
-  }
-
-  /** Called by the sender's object. Stores first, then delivers. */
-  deliver(from, to, mid, body) {
-    return this.#arrived(to, this.queue.add(to, from, mid, body));
-  }
-
-  async #arrived(to, row) {
-    if (!row) return false;
-    if (row.repeat) return true;
+    const via = this.queue.opens(to, door);
+    if (!via) return WRONG_DOOR;
+    // Stored first, then delivered, so a dropped connection loses nothing.
+    const row = live ? null : this.queue.add(to, via, mid, body);
+    if (!live && !row) return FULL;
+    if (row?.repeat) return STORED;
     for (const ws of this.ctx.getWebSockets()) {
       const stream = this.#stream(ws);
       if (stream.id !== to) continue;
-      stream.wake();
-      this.#save(ws, stream);
+      if (live) stream.pass(body);
+      else {
+        stream.wake();
+        this.#save(ws, stream);
+      }
     }
-    if ((await this.ctx.storage.getAlarm()) === null)
-      await this.ctx.storage.setAlarm(Date.now() + DAY);
-    return true;
+    if (!live) await this.#tidyIn(DAY);
+    return STORED;
   }
 
-  /** Once a day while anything waits: drop what is too old. */
+  offer(to, door) {
+    return this.queue.offer(to, door);
+  }
+
+  /** Once a day while anything waits, else once a month. */
+  async #tidyIn(ms) {
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || set > Date.now() + ms) await this.ctx.storage.setAlarm(Date.now() + ms);
+  }
+
   async alarm() {
     this.queue.sweep();
-    if (!this.queue.empty) await this.ctx.storage.setAlarm(Date.now() + DAY);
+    if (!this.queue.empty) await this.ctx.storage.setAlarm(Date.now() + (this.queue.waiting ? DAY : 28 * DAY));
   }
 }
 
@@ -173,13 +152,30 @@ async function update(path, env) {
   });
 }
 
-/** POST /send goes straight to the receiver's object, never the sender's. */
-async function unsigned(request, env) {
+/** A status to refuse with, or null. */
+async function busy(request, env) {
   if (request.headers.has('origin')) return 403;
   const ip = network(request.headers.get('cf-connecting-ip') ?? 'unknown');
-  // Missing in the settings of a server set up before this existed.
-  const free = env.MAIL ? (await env.MAIL.limit({ key: ip })).success : true;
-  if (!free) return 429;
+  return (await env.MAIL.limit({ key: ip })).success ? null : 429;
+}
+
+/** GET /offer: the public key behind an invite link. */
+async function keyBehind(request, env) {
+  const no = await busy(request, env);
+  if (no) return say(no);
+  const ask = readAsk((name) => request.headers.get(name));
+  if (!ask) return say(400);
+  const offer = await env.PHONES.getByName(ask.to).offer(ask.to, ask.door);
+  if (!offer) return say(WRONG_DOOR);
+  return new Response(Buffer.from(offer, 'base64'), {
+    headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
+  });
+}
+
+/** POST /send goes straight to the mailbox. */
+async function unsigned(request, env) {
+  const no = await busy(request, env);
+  if (no) return no;
   const letter = readLetter((name) => request.headers.get(name));
   const size = Number(request.headers.get('content-length'));
   if (!letter || !(size > 0)) return 400;
@@ -195,7 +191,7 @@ export default {
     const { pathname, protocol, hostname } = new URL(request.url);
     if (protocol === 'http:' && hostname.endsWith('.workers.dev')) return say(403);
     if (pathname === '/health') return say(200);
-    if (pathname === '/.well-known/assetlinks.json') return env.APP_CERT ? appLinks(env.APP_CERT) : say(404);
+    if (pathname === '/.well-known/assetlinks.json') return env.APP_CERT ? appLinks(env.APP_CERT, env.APP_ID) : say(404);
     if (request.method === 'GET' && pathname.startsWith('/stickers/')) return stickers(pathname, env.RELEASES);
     if (request.method === 'GET' && (pathname === '/' || pathname === '/add')) {
       // Only Nudge's own server has the app. Others point to it.
@@ -203,6 +199,7 @@ export default {
       return new Response(body, { headers });
     }
     if (request.method === 'GET' && pathname.startsWith('/update/')) return update(pathname, env);
+    if (request.method === 'GET' && pathname === '/offer') return keyBehind(request, env);
     if (request.method === 'POST' && pathname === '/send') return say(await unsigned(request, env));
     if (pathname !== '/ws') return say(404);
     const offered = (request.headers.get('sec-websocket-protocol') ?? '').split(/\s*,\s*/);

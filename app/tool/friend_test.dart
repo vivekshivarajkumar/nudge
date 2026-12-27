@@ -2,27 +2,21 @@
 //   PORT=5290 OUT=/some/new/folder flutter test tool/friend_test.dart
 // Or give SERVER=wss://HOST/ws DOMAIN=HOST for the live server.
 // Writes its invite link to OUT/link. Every file OUT/say-* you create makes it
-// act: say-nudge, say-text with the words inside, do-type, do-react, or do-open (seen).
+// act: say-nudge, say-text or say-group with the words inside, do-type, do-react, or do-open (seen).
 import 'dart:io';
-
-import 'package:vodozemac/vodozemac.dart' as olm;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
-import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
+import 'package:nudge/core/store.dart';
+import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/xmpp.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import '../test/store_kit.dart';
 
 void main() {
-  setUpAll(
-    () => olm.init(
-      libraryPath: '${Directory.current.path}/build/olm-host/debug/',
-    ),
-  );
   test('friend', () async {
     final env = Platform.environment, out = env['OUT']!;
     final na = await SodiumSumoInit.init();
@@ -42,17 +36,30 @@ void main() {
         ..name = 'Shals'
         ..sounds = false,
     );
-    File('$out/link').writeAsStringSync(Invite(account.id).link);
+    File('$out/link').writeAsStringSync((await s.newInvite())!.link);
     for (var i = 0; i < 2400; i++) {
       await Future.delayed(const Duration(milliseconds: 250));
-      final real = s.visibleChats.where((c) => !c.isDemo).firstOrNull;
+      final real = s.visibleChats.where((c) => c.direct).firstOrNull;
       if (File('$out/stop').existsSync()) break;
       if (real == null) continue;
       if (real.request) s.accept(real);
+      // Goes into every group it is asked into.
+      if (real.last case final m? when m.kind == MsgKind.invited && !m.mine) {
+        final (invite, name) = groupInviteOf(m.body)!;
+        await s.joinGroup(invite, name);
+      }
+      final group = s.friends.where((c) => c.group != null).firstOrNull;
+      if (File('$out/say-group') case final f when f.existsSync()) {
+        if (group != null) s.send(group, MsgKind.text, f.readAsStringSync());
+        f.deleteSync();
+      }
       File('$out/log').writeAsStringSync(
         [
-          for (final m in real.messages)
-            '${m.mine} ${m.kind.name} ${m.sent} ${m.read}',
+          for (final c in [real, ?group]) ...[
+            '== ${c.title}, messages stay ${c.life} hours',
+            for (final m in c.messages)
+              '${m.mine} ${m.kind.name} ${m.sent} ${m.read} ${m.body}',
+          ],
         ].join('\n'),
       );
       String? said(String name) {

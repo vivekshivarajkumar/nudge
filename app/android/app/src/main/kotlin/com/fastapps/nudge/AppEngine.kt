@@ -86,6 +86,14 @@ object AppEngine {
                             result,
                         )
                     "uptime" -> result.success(SystemClock.elapsedRealtime())
+                    "clock" -> result.success(
+                        listOf(
+                            Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0),
+                            SystemClock.elapsedRealtime(),
+                        )
+                    )
+                    "power" -> result.success(PowerUse.now(app))
+                    "about" -> result.success(PowerUse.about(app))
                     "filesDir" -> result.success(File(app.filesDir, "sealed").path)
                     "recordStart" -> result.success(VoiceRecorder.start(app))
                     "recordLevel" -> result.success(VoiceRecorder.level())

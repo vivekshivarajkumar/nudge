@@ -19,7 +19,8 @@ import 'phone.dart';
 /// Messages still arrive while it is locked. They go through a slot: anybody
 /// can put something in with the public key, and only the open vault gets it out.
 class Vault {
-  static const _name = 'vault';
+  static const _name = saved;
+  static const saved = 'vault';
 
   /// Argon2id. Tests make it cheap.
   static var ops = 3, mem = 64 << 20;
@@ -211,6 +212,14 @@ class Vault {
   Future<void> emptySlot() async {
     if (await _waiting.exists()) await _waiting.delete();
     _good = null;
+  }
+
+  /// Everything in here goes, and the pattern stays.
+  Future<void> clear() async {
+    shut();
+    await _puts;
+    _good = null;
+    if (await dir.exists()) await dir.delete(recursive: true);
   }
 
   /// The pattern is forgotten, and with it everything in here.

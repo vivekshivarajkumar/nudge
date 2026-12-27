@@ -6,7 +6,7 @@ import { openDb } from './node-db.js';
 import { Queue } from './queue.js';
 import { Router } from './router.js';
 import { Stream } from './stream.js';
-import { maxLetter, readLetter, WRONG_DOOR } from './unsigned.js';
+import { maxLetter, readAsk, readLetter, WRONG_DOOR } from './unsigned.js';
 
 // Waiting to go out to one phone. A full window of 100 messages fits.
 const MOST_WAITING = 12_000_000, MOST_LIVE = 256_000;
@@ -43,11 +43,27 @@ export async function startServer(config) {
     return size ? router.slip(letter, Buffer.concat(parts).toString('base64')) : 400;
   };
 
+  /** GET /offer. As above, the caller is nobody. */
+  const offered = (req, res) => {
+    const say = (status) => void res.writeHead(status).end();
+    if (req.headers.origin) return say(403);
+    const ip = address(req);
+    if (!mail.has(ip)) mail.set(ip, new Bucket(config.mailPerSec, config.mailBurst));
+    if (!mail.get(ip).take()) return say(429);
+    const ask = readAsk((name) => req.headers[name]);
+    if (!ask) return say(400);
+    const offer = queue.offer(ask.to, ask.door);
+    if (!offer) return say(WRONG_DOOR);
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(Buffer.from(offer, 'base64'));
+  };
+
   const page = await invitePart(config.appSite);
 
   const http = createServer({ headersTimeout: 10_000, requestTimeout: 90_000 }, (req, res) => {
     if (req.method === 'GET' && (req.url === '/' || req.url === '/add'))
       return res.writeHead(200, page.headers).end(page.body);
+    if (req.method === 'GET' && req.url === '/offer') return offered(req, res);
     if (req.method === 'POST' && req.url === '/send') {
       const answer = (status) => {
         // The rest of a refused letter is not read.
@@ -77,7 +93,9 @@ export async function startServer(config) {
     socket.once('close', () => perIp.remove(ip));
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.alive = true;
-      ws.on('pong', () => (ws.alive = true));
+      // Anything a phone says will do. With a connection for every friend, a
+      // ping to each would keep its radio on all day.
+      for (const sign of ['ping', 'pong', 'message']) ws.on(sign, () => (ws.alive = ws.heard = true));
       const wire = {
         send(text) {
           if (ws.readyState !== 1) return;
@@ -101,7 +119,8 @@ export async function startServer(config) {
   const ping = setInterval(() => {
     for (const [ip, bucket] of mail) if (bucket.full) mail.delete(ip);
     for (const ws of wss.clients) {
-      if (!ws.alive) ws.terminate();
+      if (ws.heard) ws.heard = false;
+      else if (!ws.alive) ws.terminate();
       else {
         ws.alive = false;
         ws.ping();

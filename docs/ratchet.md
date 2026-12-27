@@ -1,0 +1,183 @@
+# Nudge PQ Ratchet
+
+One post-quantum double ratchet for every pair of phones, and a separate ID and mailbox for every friend and group.
+
+- [What is done and what is missing](#what-is-done-and-what-is-missing)
+- [How it works](#how-the-ratchet-works)
+- [Known limits](#known-limits)
+- [Compared with the others](#ten-scenarios)
+
+## What is done and what is missing
+
+As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.0 is offered to everybody as an update. **Equal sizes** are built and tested for the next one, 2.0.1, and are not out yet.
+
+**Built, and its tests pass**
+
+| Part | What the tests try | Tests |
+| --- | --- | --- |
+| [Ratchet](../app/lib/core/ratchet.dart) | new keys every turn; 10,000 random packets lost, late and repeated; changed and foreign packets; stolen keys; both writing at once | [12](../app/test/ratchet_test.dart) |
+| [A mailbox for each friend](../app/lib/core/mailbox.dart) | the server is never told which ones are one phone; a swapped key gets nobody; a link works once; restarts; 60 mailboxes on one phone | [11](../app/test/mailbox_test.dart) |
+| [Groups](../app/lib/core/groups.dart) | admins, links, removing, leaving, coming back, being away, two who start at the same moment | [11 over the network](../app/test/group_chat_test.dart), more for [the rules](../app/test/groups_test.dart) and [the screens](../app/test/group_screens_test.dart) |
+| Attacks | broken keys, floods, full mailboxes, curious strangers | [in here](../app/test/loopholes_test.dart) |
+| Trouble on the way | lost answers, server errors, blocking while offline | [in here](../app/test/hidden_sender_test.dart) |
+| Disappearing messages | [24 hours, 7 days or never](../app/lib/core/ageing.dart) for each chat, only admins in groups, a changed clock, restarts | [in here](../app/test/ageing_test.dart) |
+| ["Nudge is starting fresh"](../app/lib/splash/fresh_start_screen.dart) | nothing is deleted before you tap; name, picture, theme and packs stay; a phone that dies halfway | [5](../app/test/fresh_start_test.dart) |
+| [Server](../server/src) | who gets in, what it stores, limits, sleeping phones | 33 on Node, 25 on local Cloudflare |
+| Equal sizes (2.0.1) | texts, reactions, receipts, theme, name and time changes, group messages and lists: all exactly 4,096 bytes; voice of any length in equal pieces; the change from 2.0.0, with the original code of 2.0.0 on one side | [in here](../app/test/hidden_sender_test.dart) and [here](../app/test/ratchet_test.dart) |
+| [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
+
+The whole app suite is 634 tests, and all of them pass. They run on a computer, with a real server and real connections.
+
+**Tried on an Android emulator**
+
+- Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
+- Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
+- Making a group, joining it, writing both ways.
+- 2.0.1 with 2.0.0, over the live server: the published 2.0.0 with an updated friend (texts, a voice, a reaction, a group), then updating it while mail was waiting, and an updated phone adding a friend who still has 2.0.0. Nothing was lost, and chats, friends and the group stayed.
+- Mail while the app was in the background, and while it was stopped. Nothing stayed on the server afterwards.
+- The new icon and screens in all six themes and their opposites.
+
+**What 30 friends cost**
+
+| | Measured |
+| --- | --- |
+| Connecting all 30 again, after the network changed | 0.12 s on this computer, 69 KB |
+| Doing nothing, on the screen | 6 packets a minute, as in 1.5.0, and every 4 minutes one round to all 30 |
+| Doing nothing, in the background | a third of that: the connection is checked once a minute. After a silent break of the network it can take up to two minutes to notice |
+| A day of doing nothing, with the headers of the network | about 3 MB, worked out from the above. 1.5.0 needs about 1 MB |
+
+Battery has not been measured. Each phone now notes every half hour what Nudge used, by Android's own count: processor, mobile radio, data, connections, and how full the battery is. It keeps a month. Nothing is sent by itself. **Profile, Advanced settings, Send battery report** makes a file to share. It has the kind of phone in it and counts of connections and packets, and no names, IDs, messages or dates.
+
+**Missing**
+
+| Part | State |
+| --- | --- |
+| A run on a real Android phone | not done |
+| Battery | the report is built in, the numbers from real phones are missing |
+| Equal sizes | built and tested, waiting for the release of 2.0.1 |
+| Trial with a few people before the release | skipped: 2.0.0 went to everybody on 28 December 2026 |
+
+**Found on the way and fixed**
+
+- Closing the connection while a new chat was being saved could lose the keys of that chat.
+- In about half of all pairs, somebody new in a group could not write to a member who was away until that member came back.
+- When the last admin left, a member could miss the group's new secret for a while.
+- The first packets named their sender in a seal that a quantum computer could open one day.
+- A server that people run themselves asked every connection for a sign of life twice a minute. With 30 friends that was 120 packets a minute. Now it asks only phones that say nothing.
+- A friend whose mailbox was lost while being saved would have been waited for without end. The chat now says that the link no longer works.
+
+## How the ratchet works
+
+It is Signal's [double ratchet with header encryption](https://signal.org/docs/specifications/doubleratchet/), with X-Wing where Diffie-Hellman would be. X-Wing is ML-KEM-768 and X25519 in one, so both have to be broken. libsodium has it already.
+
+1. **The link.** It has the ID of a new mailbox, a key to put mail in, a one-time secret, and the fingerprint of a public key that waits in the mailbox.
+2. **The start.** Your friend's phone fetches that public key and checks the fingerprint, so the server cannot swap it. Then it makes a secret that only this public key can open. The first keys come from that, the secret in the link and both IDs.
+3. **Every message** has its own key, made from the one before by a step that cannot be undone, and deleted after use.
+4. **Every turn.** The first message in the other direction carries a new secret and a new public key. Everything after it depends on them.
+
+```
+Anu   ── message, message ──────────►  Ben      keys 1
+Anu   ◄── new secret + new public key  Ben      keys 2
+Anu   ── new secret + new public key ► Ben      keys 3
+```
+
+Each message of a turn repeats the turn's public key and secret, so any of them may be lost or late. When both write at once, each side stays on its own turn and nothing clashes.
+
+Nothing is signed. Your friend knows a message is from you because only the two of you have the key. For the same reason they could have made it up, so it proves nothing to others.
+
+### What is in a packet
+
+| Part | Bytes | Who can read it |
+| --- | --- | --- |
+| Version and kind | 2 | the friend, inside the outer seal |
+| Header: counters, public key, secret | 2384 | the friend |
+| In the first packets, the sender's ID | 48 | whoever made the link |
+| Message, filled up, and a tag | the rest | the friend |
+| The outer seal | 48 | |
+
+Together that is exactly 4,096 bytes for nearly everything. What does not fit takes 8,192 or 16,384 instead. Every piece of a voice message, photo or sticker takes 45,056, also the last one. So the server sees how many pieces there are, and not how long a text is or whether it is a text at all.
+
+**Friends who still have 2.0.0** cannot read these lengths. They would lose the message without a word. So 2.0.1 writes to them in a form they can read, 4,050 bytes and 4,098 for the first packets, until the first word from their updated phone shows that they can. From 12 January 2027 everybody gets 4,096, and whoever still has 2.0.0 then misses messages from updated friends.
+
+## A mailbox for each friend
+
+Every invite link makes a new ID with a mailbox of its own. The phone that opens the link makes one too, and so does everybody in every group.
+
+- **Friends** who compare your ID find two different ones.
+- **The server** is never told that two mailboxes belong to one phone. Each has its own connection and its own keys.
+- **Mail is handed in without signing in.** The server gets the mailbox and the key to it, never a sender.
+- **A link works once.** After the first answer the mailbox takes mail from that friend only.
+- **Block or delete** a friend and that mailbox is gone. Nobody else notices.
+
+## Groups
+
+A group message is the same message sent to each member through the ratchet the two phones have. There are no group keys for messages, and the server keeps no list of groups or members. SimpleX does it this way too.
+
+- **Admins** add and remove people, rename the group and make other admins. When the last admin leaves, the member who has been there longest becomes one.
+- **Adding** a friend sends them a link for one person. They choose to join.
+- **The group link** lets anybody in who has it. It changes when somebody leaves or is removed, and an admin can turn it off.
+- **A shared secret** lets two members who never met start their ratchet. It protects no message, and changes when somebody leaves or is removed.
+- **Protection:** that of a private chat, for every pair. Two groups cannot compare members.
+- **Who wrote it:** every message ID is bound to its writer. A member cannot write, edit or delete as somebody else.
+- **Cost:** a text to 9 others is about 36 KB, and a picture goes out 9 times. The limit is 32 people.
+
+## Known limits
+
+These come with the design. They are not on the list of missing parts.
+
+- **Network addresses.** The server sees them, and when each mailbox is used. From that it can guess which mailboxes are one phone and who is talking. It is only never told.
+- **Size.** A short text is 4 KB, of which 2.4 KB are keys and the rest is filling. A voice message of a second is 45 KB, as much as one that fills a whole piece.
+- **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing and "online" are marked as not worth keeping, so the server knows which those are.
+- **More connections.** One for each friend and group, which costs some battery and data.
+- **The link is a key.** Whoever gets it first can use it, so send it over something you trust, or show it as a code.
+- **A robbed phone.** The thief can write in its owner's name until the conversation has gone back and forth.
+- **Three days.** The server keeps mail that long.
+- **Disappearing messages** go from both phones, but a friend can take a screenshot or use a changed app. Hidden chats that are locked are cleaned when you open them next.
+- **Groups:**
+  - Joining waits until the phone of the person who made the link is on.
+  - The key that others start with stays the same for as long as you are in the group. Somebody who steals it later, with your phone's other keys, can open what a new member wrote before your phone first answered.
+  - A member with a changed app can send different texts to different people, and nobody is warned.
+  - If two admins change the same thing at once, the later change counts. When that is a tie, removing somebody wins.
+  - No typing, online or seen marks. Photos as profile pictures show as a drawn face.
+- **Our own code.** The building blocks are standard, and the way they are put together follows published work.
+
+## Ten scenarios
+
+One point if the app holds, half if it holds partly. "Nudge 2.0" is Nudge with this ratchet. Others are judged by what they had published by December 2026, and partly by common knowledge about them.
+
+| What happens | SimpleX | Signal | WhatsApp | Session | Nudge 1.5.0 | Nudge 2.0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| The server is hacked: are messages safe? | 1 | 1 | 1 | 1 | 1 | 1 |
+| Keys are stolen: are old messages safe? | 1 | 1 | 1 | 0 | 1 | 1 |
+| Keys are stolen once: does the chat heal? | 1 | 1 | 1 | 0 | 1 | 1 |
+| Recorded now, quantum computer later | 1 | 1 | ½ | 0 | 1 | 1 |
+| The same, and keys were stolen too | 1 | 1 | 0, not stated | 0 | ½ | 1 |
+| Nobody can prove that you wrote it | 1 | 1 | 1 | 0 | 0 | 1 |
+| The server is not told who writes | 1 | ½ | 0 | 1 | ½ | 1 |
+| Recorded mail never shows the writer, even to a quantum computer | 1 | 0 | 0 | 0 | 0 | 1 |
+| No phone number | 1 | 0 | 0 | 1 | 1 | 1 |
+| No permanent ID | 1 | 0 | 0 | 0 | 0 | 1 |
+| **Of 10** | **10** | **6½** | **4½** | **3** | **6** | **10** |
+
+10 out of 10 is about these ten scenarios and nothing else. It does not say that Nudge is safer than an app with fewer points, or as proven as SimpleX and Signal, which many people have used and examined for years.
+
+Not scored: IP addresses and outside reviews.
+
+The stolen-key rows were tried for Nudge. A thief took one phone's keys in the middle of 120 messages. Of the 60 before, the quantum lock in 1.5.0 gave up 60 and the ratchet none. Of the 60 after, 40 and none.
+
+## Elegance
+
+How much a design does with how few parts. Two points for each question. We chose the questions and gave the points, so this is an opinion, unlike the scenarios above. It says nothing about which app is safer. "Nudge 2.0" is Nudge with this ratchet and with groups.
+
+| | SimpleX | Signal | WhatsApp | Session | Nudge 1.5.0 | Nudge 2.0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| One kind of key exchange, not two side by side | 1 | 0 | 1, not stated | 2 | 0 | 2 |
+| One rule for new keys: every turn | 2 | 1 | 1 | 0 | 1 | 2 |
+| Groups work like private chats | 2 | 0 | 0 | 0 | 0, has none | 2 |
+| Messages stay small | 0 | 2 | 2 | 2 | 2 | 1 |
+| One short thing to share | 1 | 2 | 2 | 2 | 2 | 1 |
+| **Of 10** | **6** | **5** | **6** | **6** | **5** | **8** |
+
+Session gets its points for being simple, and pays for it in the scenarios. Nudge loses one for the 4 KB of each message, and one because its link has grown to 128 characters.
+
+SimpleX's keys take about as much, but it fills every message up to about 16 KB. That hides how long a text is. Nudge fills every ordinary message up to 4 KB, for the same reason. 2.0.0 still rounds to steps of 160 bytes, so there the server sees roughly how long a text is. Signal sends its quantum-safe keys in small pieces over many messages, so its messages stay smallest.

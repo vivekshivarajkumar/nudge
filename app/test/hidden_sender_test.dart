@@ -1,181 +1,27 @@
-// Who writes to whom stays off the signed-in connection. Real server, port 5298.
+// Trouble between two phones and the server. Real server, port 5298.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nudge/core/chat_server.dart';
-import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/files.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
-import 'package:nudge/core/store.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/xmpp.dart';
-import 'package:sodium/sodium_sumo.dart';
-import 'package:vodozemac/vodozemac.dart' as olm;
 
-import 'store_kit.dart';
+import 'people.dart';
 
-final na = SodiumSumoInit.init() as SodiumSumo;
 const port = 5298;
-
-Future<void> until(bool Function() ok, String what) async {
-  final end = DateTime.now().add(const Duration(seconds: 12));
-  while (!ok()) {
-    if (DateTime.now().isAfter(end)) fail('never happened: $what');
-    await Future.delayed(const Duration(milliseconds: 15));
-  }
-}
-
-/// Sits between one phone and the server and sees what the server sees.
-class Wire {
-  late HttpServer _http;
-  final _open = <WebSocket>{};
-
-  /// Mail on the signed-in connection, and mail that names no sender.
-  final signed = <String>[], unsigned = <HttpHeaders>[];
-
-  /// Plays an older server, or a proxy that does not know the address.
-  final bool old;
-  int? answer;
-
-  /// A hostile server says it has these, and throws them away.
-  bool Function(int size)? swallow;
-  Duration? delay;
-  var down = false;
-  Wire({this.old = false});
-
-  Future<void> start() async {
-    _http = await HttpServer.bind('127.0.0.1', 0);
-    _http.listen((r) async {
-      if (down) {
-        r.response.statusCode = 503;
-        return r.response.close();
-      }
-      if (!WebSocketTransformer.isUpgradeRequest(r)) return _post(r);
-      final up = await WebSocket.connect(
-        'ws://127.0.0.1:$port/ws',
-        protocols: ['xmpp'],
-        headers: {'x-nudge-id': r.headers.value('x-nudge-id')!},
-      );
-      final phone = await WebSocketTransformer.upgrade(
-        r,
-        protocolSelector: (_) => 'xmpp',
-      );
-      _open.add(phone);
-      phone.listen((d) {
-        if ('$d'.startsWith('<message')) signed.add('$d');
-        pass(up, d);
-      }, onDone: up.close);
-      up.listen((d) {
-        pass(phone, old ? '$d'.replaceAll(RegExp('<unsigned[^>]*/>'), '') : d);
-      }, onDone: phone.close);
-    });
-  }
-
-  /// What was on its way when a line was cut is lost, as on a real one.
-  static void pass(WebSocket to, dynamic d) {
-    if (to.readyState != WebSocket.open) return;
-    try {
-      to.add(d);
-    } on StateError {
-      // Closed already, though it does not say so yet.
-    }
-  }
-
-  Future<void> _post(HttpRequest r) async {
-    unsigned.add(r.headers);
-    final body = [for (final part in await r.toList()) ...part];
-    if (delay case final d?) await Future.delayed(d);
-    var status = swallow?.call(body.length) == true ? 204 : answer;
-    if (status == null) {
-      final http = HttpClient();
-      final on = await http.postUrl(Uri.parse('http://127.0.0.1:$port/send'));
-      for (final name in ['to', 'door', 'mid', 'live']) {
-        final v = r.headers.value('x-nudge-$name');
-        if (v != null) on.headers.set('x-nudge-$name', v);
-      }
-      on
-        ..contentLength = body.length
-        ..add(body);
-      status = (await on.close()).statusCode;
-      http.close();
-    }
-    r.response.statusCode = status;
-    await r.response.close();
-  }
-
-  Future<void> cut() async {
-    down = true;
-    for (final s in _open.toList()) {
-      await s.close();
-    }
-    _open.clear();
-  }
-
-  Future<void> stop() => _http.close(force: true);
-}
-
-class Person {
-  late final Account account;
-  final Wire wire;
-  late final Store store;
-  Person({bool old = false, Person? above}) : wire = Wire(old: old) {
-    Account next;
-    do {
-      next = Account.fromSeed(na, na.randombytes.buf(32));
-    } while (above != null && next.id.compareTo(above.id) < 0);
-    account = next;
-  }
-  String get id => account.id;
-  XmppTransport get line => store.transport as XmppTransport;
-  Chat? chat(Person other) =>
-      store.visibleChats.where((c) => c.id == other.id).firstOrNull;
-
-  Future<void> start(String name) async {
-    await wire.start();
-    store = await startStore(
-      account,
-      line: (prefs) => XmppTransport(
-        account,
-        Uri.parse('ws://127.0.0.1:${wire._http.port}/ws'),
-        'localhost',
-        prefs,
-      ),
-    );
-    store.saveProfile(
-      (p) => p
-        ..name = name
-        ..shareSeen = true
-        ..sounds = false,
-    );
-    await until(() => store.online, '$name online');
-  }
-
-  /// A new transport remembers only what was saved.
-  Future<void> restart() async {
-    store.connect(ChatServer.main!);
-    await until(() => store.online, 'online again');
-  }
-
-  /// The link as it really travels.
-  Invite get invite =>
-      Invite.parse(Invite(id, 'chat.example.com', line.door).link)!;
-}
 
 void main() {
   late Process server;
   late Directory dir;
   final people = <Person>[];
 
-  setUpAll(
-    () => olm.init(
-      libraryPath: '${Directory.current.path}/build/olm-host/debug/',
-    ),
-  );
   setUp(() async {
+    Person.port = port;
     XmppTransport.grace = const Duration(milliseconds: 600);
-    XmppTransport.spread = const Duration(milliseconds: 100);
     dir = Directory.systemTemp.createTempSync('nudge-door');
     server = await Process.start(
       'node',
@@ -201,16 +47,16 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<Person> person(String name, {bool old = false, Person? above}) async {
-    final p = Person(old: old, above: above);
+  Future<Person> person(String name) async {
+    final p = Person();
     people.add(p);
     await p.start(name);
     return p;
   }
 
   /// [b] opens the invite of [a], who says yes.
-  Future<void> befriend(Person a, Person b, {Invite? invite}) async {
-    b.store.addFriend(invite ?? a.invite);
+  Future<void> befriend(Person a, Person b) async {
+    b.store.addFriend(await a.link());
     await until(() => a.chat(b) != null, 'request');
     a.store.accept(a.chat(b)!);
     await until(() => b.chat(a)!.name != newFriend, 'accepted');
@@ -225,130 +71,110 @@ void main() {
     );
   }
 
-  test('from the first word, the server is never told who writes', () async {
-    // Whoever has the lower ID starts the encryption, so try a few pairs.
-    for (var i = 0; i < 3; i++) {
-      final a = await person('Asha'), b = await person('Ravi');
-      await befriend(a, b);
-      await talk(a, b, 'hello');
-      await talk(b, a, 'hi');
-      a.store.react(a.chat(b)!, a.chat(b)!.last!, '❤️');
-      await until(() => b.chat(a)!.last!.theirReaction == '❤️', 'reaction');
-      for (final (me, other) in [(a, b), (b, a)]) {
-        expect(me.wire.signed, isEmpty);
-        expect(me.wire.unsigned, isNotEmpty);
-        for (final h in me.wire.unsigned) {
-          expect('$h', isNot(contains(me.id)));
-          expect(h.value('x-nudge-to'), other.id);
-          expect(h.value('user-agent'), isNull);
-        }
-        expect(me.line.lock(other.id), SecondLock.on);
-      }
-    }
-  });
-
-  test('accepted after a restart, the server is still not told', () async {
-    final a = await person('Asha'), b = await person('Ravi');
-    b.store.addFriend(a.invite);
-    await until(() => a.chat(b) != null, 'request');
-    await a.restart();
-    a.store.accept(a.chat(b)!);
-    await until(() => b.chat(a)!.name != newFriend, 'accepted');
-    await talk(a, b, 'hello');
-    expect(a.wire.signed, isEmpty);
-    expect(b.wire.signed, isEmpty);
-  });
-
-  test('an invite without a key works, and turns unsigned by itself', () async {
-    final a = await person('Asha'), b = await person('Ravi');
-    await befriend(a, b, invite: Invite(a.id));
-    await until(
-      () =>
-          a.line.doors.theirs(b.id) == b.line.doors.mine &&
-          b.line.doors.theirs(a.id) == a.line.doors.mine,
-      'both keys',
-    );
-    await Future.delayed(const Duration(milliseconds: 500));
-    final before = a.wire.signed.length + b.wire.signed.length;
-    await talk(a, b, 'hello');
-    await talk(b, a, 'hi');
-    expect(a.wire.signed.length + b.wire.signed.length, before);
-  });
-
-  test('strangers do not get the key', () async {
-    final a = await person('Asha'), b = await person('Ravi');
-    b.store.addFriend(Invite(a.id));
-    await until(() => a.chat(b) != null, 'request');
-    await Future.delayed(const Duration(milliseconds: 300));
-    expect(b.line.doors.theirs(a.id), isNull);
-    a.store.accept(a.chat(b)!);
-    await until(
-      () => b.line.doors.theirs(a.id) == a.line.doors.mine,
-      'the key',
-    );
-  });
-
-  test('blocking changes the key, and friends who were away get it', () async {
-    final a = await person('Asha');
-    final bad = await person('Eve'), b = await person('Ravi');
-    await befriend(a, bad);
-    await befriend(a, b);
-    await talk(b, a, 'before');
-    await until(() => bad.chat(a)!.gotNote == null, 'quiet');
-    final was = a.line.door, link = a.invite;
-    await b.wire.cut();
-    await until(() => !b.store.online, 'away');
-    final signed = b.wire.signed.length;
-    a.store.block(a.chat(bad)!);
-    await until(() => a.line.door != was, 'a new key');
-    // Written while away, so it goes out with the old key at first.
-    b.store.send(b.chat(a)!, MsgKind.text, 'after');
-    b.wire.down = false;
-    await until(() => a.chat(b)!.last!.body == 'after', 'still arrives');
-    expect(b.line.doors.theirs(a.id), a.line.doors.mine);
-    expect(b.wire.signed.length, signed, reason: 'never had to sign');
-    // The blocked one is not told anything, and cannot tell.
-    bad.store.send(bad.chat(a)!, MsgKind.text, 'hello?');
-    await until(() => bad.chat(a)!.last!.sent, 'sent as before');
-    expect(bad.line.doors.theirs(a.id), isNull);
-    expect(a.chat(bad), isNull);
-    // An invite from before still works.
-    final c = await person('Meena');
-    await befriend(a, c, invite: link);
-    await until(() => c.line.doors.theirs(a.id) == a.line.doors.mine, 'key');
-  });
-
-  test('blocking while offline changes the key as well', () async {
+  test('blocking while offline closes the door as well', () async {
     final a = await person('Asha');
     final bad = await person('Eve'), b = await person('Ravi');
     await befriend(a, bad);
     await befriend(a, b);
     await talk(a, b, 'before');
+    final theirs = bad.chat(a)!;
     await a.wire.cut();
     await until(() => !a.store.online, 'away');
     a.store.block(a.chat(bad)!);
     a.wire.down = false;
+    await talk(b, a, 'after');
     await until(
-      () => b.line.doors.theirs(a.id) == a.line.doors.mine,
+      () => a.boxes.every((x) => a.line.isSettled(x.id)),
       'told later',
     );
-    await talk(b, a, 'after');
+    bad.store.send(theirs, MsgKind.text, 'hello?');
+    await Future.delayed(const Duration(milliseconds: 700));
+    expect(theirs.last!.sent, isFalse);
   });
 
-  test('servers and proxies without it still deliver', () async {
-    final a = await person('Asha', old: true), b = await person('Ravi');
+  test('messages arrive while nobody looks, and are counted', () async {
+    final a = await person('Asha'), b = await person('Ravi');
     await befriend(a, b);
-    await talk(a, b, 'an older server');
-    expect(a.wire.unsigned, isEmpty);
-    b.wire.answer = 404;
-    await talk(b, a, 'a proxy that does not pass it on');
+    b.store.wentAway();
+    final before = b.line.effort;
+    await talk(a, b, 'psst');
+    expect(b.line.effort.got, greaterThan(before.got));
+    expect(b.line.effort.all, b.boxes.length);
+    await until(() => b.line.effort.open == b.boxes.length, 'all open');
+    b.store.cameBack();
+    await talk(b, a, 'yes?');
+    expect(b.line.effort.sent, greaterThan(before.sent));
+  });
+
+  test('the server cannot tell from the length what something is', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    // Only the first packets to somebody who might still have 2.0.0 differ.
+    Wire.sizes.clear();
+    await befriend(a, b);
+    expect(Wire.sizes.toSet(), {4098, 4096});
+    Wire.sizes.clear();
+    await talk(a, b, 'k');
+    await talk(b, a, 'a much longer text, ' * 50);
+    final onA = a.chat(b)!, onB = b.chat(a)!;
+    a.store
+      ..open(onA) // seen
+      ..typing(onA)
+      ..react(onA, onA.last!, '❤️')
+      ..setNick(onA, 'Rav')
+      ..setLife(onA, 168)
+      ..setTheme(onA, 3)
+      ..send(onA, MsgKind.nudge, '');
+    await until(
+      () => onB.lifetime.hours == 168 && !onA.lifetime.pending,
+      'life',
+    );
+    await until(() => onA.last!.sent, 'nudge');
+    await Future.delayed(const Duration(milliseconds: 300));
+    expect(Wire.sizes.length, greaterThan(12));
+    expect(Wire.sizes.toSet(), {4096});
+
+    // Only what is really long takes more, and then a fixed step.
+    Wire.sizes.clear();
+    await talk(a, b, 'w' * 4000);
+    expect(Wire.sizes.where((n) => n != 4096), [8192]);
+    await Future.delayed(const Duration(milliseconds: 300));
+
+    // A short voice looks like a long one, but for the number of pieces.
+    Wire.sizes.clear();
+    a.store.files = Files(Directory('${dir.path}/a'), a.account);
+    b.store.files = Files(Directory('${dir.path}/b'), b.account);
+    for (final n in [900, 31000]) {
+      final sound = [for (var i = 0; i < n; i++) i % 251];
+      await a.store.sendVoice(onA, sound, const Duration(seconds: 3), [1, 9]);
+      final id = onA.last!.id;
+      await until(() => onB.last!.id == id, 'voice of $n');
+      expect(await b.store.files!.read(id, Files.partsOf(n)), sound);
+    }
+    expect(Wire.sizes.where((n) => n > 4096), [45056, 45056, 45056]);
+    expect(Wire.sizes.toSet(), {4096, 45056});
+  });
+
+  test('an answer lost on the way: nothing arrives twice', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    b.wire.lose = 2;
+    await befriend(a, b);
+    expect(a.chat(b)!.messages, hasLength(1));
+    a.wire.lose = 3;
+    for (var i = 0; i < 4; i++) {
+      await talk(a, b, 'n$i');
+    }
+    await Future.delayed(const Duration(milliseconds: 300));
+    expect(a.wire.lose, 0);
+    expect(
+      b.chat(a)!.messages.map((m) => m.body).where((t) => t.startsWith('n')),
+      ['n0', 'n1', 'n2', 'n3'],
+    );
   });
 
   test('trouble on the way is tried again, in order and once', () async {
     final a = await person('Asha'), b = await person('Ravi');
     await befriend(a, b);
     await talk(a, b, 'start');
-    final signed = a.wire.signed.length;
     a.wire.answer = 503;
     for (var i = 0; i < 5; i++) {
       a.store.send(a.chat(b)!, MsgKind.text, 'n$i');
@@ -364,39 +190,6 @@ void main() {
       b.chat(a)!.messages.map((m) => m.body).where((t) => t.startsWith('n')),
       ['n0', 'n1', 'n2', 'n3', 'n4'],
     );
-    expect(a.wire.signed.length, signed, reason: 'trouble never signs');
-  });
-
-  test('a server that hides the lock cannot go unnoticed', () async {
-    // The lower ID waits for the key. It can be on either side.
-    for (final lowInvites in [true, false]) {
-      final low = await person('Asha'), high = await person('Ravi', above: low);
-      final (a, b) = lowInvites ? (low, high) : (high, low);
-      // Public keys are the only packets of this size.
-      a.wire.swallow = b.wire.swallow = (n) => n > 1300 && n < 1500;
-      b.store.addFriend(a.invite);
-      await until(() => a.chat(b) != null, 'request');
-      a.store.accept(a.chat(b)!);
-      await until(
-        () => low.line.lock(high.id) == SecondLock.waiting,
-        'low knows',
-      );
-      if (low == b) await until(() => b.chat(a)!.name != newFriend, 'yes');
-      low.store.send(low.chat(high)!, MsgKind.text, 'secret');
-      await Future.delayed(const Duration(milliseconds: 700));
-      expect(low.chat(high)!.last!.sent, isFalse, reason: 'held back');
-      expect(high.chat(low)!.last!.body, isNot('secret'));
-      // The server gives up: everything arrives, with the lock on.
-      a.wire.swallow = b.wire.swallow = null;
-      for (final p in [high, low]) {
-        await p.wire.cut();
-        p.wire.down = false;
-      }
-      await until(() => high.chat(low)!.last!.body == 'secret', 'secret');
-      await talk(high, low, 'back');
-      await until(() => low.line.lock(high.id) == SecondLock.on, 'low on');
-      await until(() => high.line.lock(low.id) == SecondLock.on, 'high on');
-    }
   });
 
   test('a signal waits for a message on its way, and still comes', () async {
@@ -417,7 +210,8 @@ void main() {
     a.wire.delay = const Duration(milliseconds: 25);
     for (var i = 0; i < 70; i++) {
       a.store.send(a.chat(b)!, MsgKind.text, 'n$i');
-      if (i % 10 == 9) a.line.sendNote(b.id, Note(NoteKind.typing, newId()));
+      if (i % 10 == 9)
+        a.line.sendNote(a.chat(b)!.id, Note(NoteKind.typing, newId()));
     }
     await until(() => a.chat(b)!.last!.sent, 'all sent');
     await until(() => b.chat(a)!.last!.body == 'n69', 'the last one');

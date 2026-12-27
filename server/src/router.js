@@ -1,12 +1,12 @@
 import { FULL, STORED, WRONG_DOOR } from './unsigned.js';
 
-/** Knows which phones are online on this Node server. Cloudflare: see worker.js. */
+/** Knows which mailboxes are open on this Node server. Cloudflare: see worker.js. */
 export class Router {
   #online = new Map();
   constructor(queue) {
     this.queue = queue;
   }
-  /** One phone per ID: a new sign-in replaces the old connection. */
+  /** One phone per mailbox: a new sign-in replaces the old connection. */
   join(id, stream) {
     const old = this.#online.get(id);
     this.#online.set(id, stream);
@@ -15,25 +15,18 @@ export class Router {
   leave(id, stream) {
     if (this.#online.get(id) === stream) this.#online.delete(id);
   }
-  /** Stores first, then delivers, so a dropped connection loses nothing. */
-  send(from, to, mid, body) {
-    if (!this.queue.add(to, from, mid, body).repeat) this.#online.get(to)?.wake();
-  }
   /** Mail that does not say who wrote it. Returns an HTTP status. */
   slip({ to, door, mid, live }, body) {
-    const by = this.queue.opens(to, door);
-    if (!by) return WRONG_DOOR;
-    if (live) this.pass(null, to, mid, body);
+    const via = this.queue.opens(to, door);
+    if (!via) return WRONG_DOOR;
+    if (live) this.#online.get(to)?.pass(body);
     else {
-      const row = this.queue.add(to, by, mid, body);
+      // Stored first, then delivered, so a dropped connection loses nothing.
+      const row = this.queue.add(to, via, mid, body);
       if (!row) return FULL;
       if (!row.repeat) this.#online.get(to)?.wake();
     }
     return STORED;
-  }
-  /** For a phone that is online now. Otherwise it is dropped. */
-  pass(from, to, mid, body) {
-    this.#online.get(to)?.pass(from, mid, body);
   }
   get online() {
     return this.#online.size;

@@ -322,13 +322,17 @@ class _BouncyState extends State<_Bouncy> {
 /// What stays on the corner of a message.
 class ReactionChip extends StatelessWidget {
   final String? mine, theirs;
-  const ReactionChip(this.mine, this.theirs, {super.key});
+
+  /// Of the people in a group.
+  final Iterable<String> all;
+  const ReactionChip(this.mine, this.theirs, {super.key, this.all = const []});
 
   @override
   Widget build(BuildContext context) {
-    final both = {?theirs, ?mine};
+    final both = {?theirs, ...all, ?mine}.take(5);
+    final n = all.length + (mine == null ? 0 : 1);
     return TweenAnimationBuilder(
-      key: ValueKey(both.join()), // jumps again when it changes
+      key: ValueKey('${both.join()}$n'), // jumps again when it changes
       tween: Tween(begin: 0.0, end: 1.0),
       duration: const Duration(milliseconds: 620),
       curve: const ElasticOutCurve(.5),
@@ -341,6 +345,11 @@ class ReactionChip extends StatelessWidget {
           children: [
             for (final e in both)
               EmojiView(e, size: 27, kylo: context.skin.kit is BubbleKit),
+            if (all.isNotEmpty && n > 1)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, right: 3),
+                child: Text('$n', style: context.skin.rowNote),
+              ),
           ],
         ),
       ),

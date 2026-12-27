@@ -144,7 +144,17 @@ class Part {
   final String message, file;
   final int index;
   final Uint8List bytes;
-  const Part(this.message, this.file, this.index, this.bytes, [this.from = '']);
+
+  /// Which ID of this phone it was for.
+  final String to;
+  const Part(
+    this.message,
+    this.file,
+    this.index,
+    this.bytes, [
+    this.from = '',
+    this.to = '',
+  ]);
 
   /// The most pieces a file may have.
   static const most = 20;
@@ -167,10 +177,11 @@ class Part {
       'f': file,
       'i': index,
       'b': base64Encode(bytes),
-    }),
+      // Spaces, so that the last piece takes as much room as the others.
+    }).padRight(partSize),
   );
 
-  static Part? decode(String from, Uint8List plain) {
+  static Part? decode(String from, Uint8List plain, [String to = '']) {
     try {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       if (j['v'] != 1 || j['k'] != 'part') return null;
@@ -180,7 +191,7 @@ class Part {
       final message = readId(j['id'] as String)?.$1 ?? '';
       return bytes.length > partSize
           ? null
-          : Part(message, file, i, bytes, from);
+          : Part(message, file, i, bytes, from, to);
     } catch (_) {
       return null;
     }

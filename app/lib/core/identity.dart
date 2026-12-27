@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'chat_server.dart';
 import 'crypto.dart';
+import 'mailbox.dart';
 
 /// What a friend is called until their first encrypted word tells their name.
 const newFriend = 'New friend';
@@ -50,43 +53,85 @@ bool looksLike(String a, String b) {
   return x.take(short).join(' ') == y.take(short).join(' ');
 }
 
-/// A friend invite: only an ID, never a name, because anyone could change a
-/// name in a link. People share https://SERVER/add#ID, because chat apps only
-/// make web links tappable. That page opens nudge://add/ID.
+/// An invite, to a friend or into a group. Never a name, because anyone could
+/// change a name in a link. People share https://SERVER/add#CODE, because chat
+/// apps only make web links tappable. That page opens nudge://add/CODE.
+///
+/// The code is the ID of a mailbox made for this link alone, a key that opens
+/// it, the fingerprint of the public key that waits in it, and a secret that
+/// the server never sees. So whoever opens the link knows that they talk to the
+/// phone that made it, and that phone knows that they had the link.
 class Invite {
   final String id;
+  final String door;
+  final Uint8List print, secret;
 
   /// The server they are on. Null when the link does not say.
   final String? host;
 
-  /// Opens their door, see doors.dart. Null in older links.
-  final String? door;
-  const Invite(this.id, [this.host, this.door]);
+  /// It leads into a group, not to a friend.
+  final bool group;
+  const Invite(
+    this.id,
+    this.door,
+    this.print,
+    this.secret, {
+    this.host,
+    this.group = false,
+  });
+  Invite on(String? host) =>
+      Invite(id, door, print, secret, host: host, group: group);
 
   static final _main = const String.fromEnvironment('DOMAIN').isEmpty
       ? null
       : ChatServer.main?.host;
 
-  String get link => door == null ? _plain : '$_plain?k=$door';
-  String get _plain => switch (host ?? _main) {
-    null || 'localhost' => 'nudge://add/$id',
-    final h => 'https://$h/add#$id',
-  };
+  /// What it takes to write to whoever made it.
+  Contact get contact => Contact(door: door, print: print, secret: secret);
+
+  String get code => base64UrlEncode([
+    ...keyFromId(id)!,
+    ...keyBytes(door),
+    ...print,
+    ...secret,
+  ]);
+  String get link {
+    final end = '$code${group ? '?g=1' : ''}';
+    return switch (host ?? _main) {
+      null || 'localhost' => 'nudge://add/$end',
+      final h => 'https://$h/add#$end',
+    };
+  }
 
   static bool isValidId(String id) => keyFromId(id) != null;
 
   static final _link = RegExp(
-    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)([0-9a-f]{72})(?![0-9a-f])(?:\?s=([a-z0-9.:-]+))?(?:[?&]k=([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-]))?',
+    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=1)?(?:[?&]s=([a-z0-9.:-]+))?',
   );
 
-  /// Accepts a full link, text containing one, or a bare ID. Links from the
-  /// first version end in a name, which is ignored.
+  /// Accepts a full link, or text containing one.
   static Invite? parse(String text) {
-    final t = text.trim();
-    if (isValidId(t)) return Invite(t);
-    final m = _link.firstMatch(t.replaceAll('%3A', ':'));
-    if (m == null || !isValidId(m[2]!)) return null;
+    final m = _link.firstMatch(text.replaceAll('%3A', ':'));
+    if (m == null) return null;
+    final Uint8List all;
+    try {
+      all = base64Url.decode(m[2]!);
+    } on FormatException {
+      return null;
+    }
     // The page on Nudge's own server does not name itself.
-    return Invite(m[2]!, m[1] ?? m[3] ?? _main, m[4]);
+    return Invite(
+      encodeId(all.sublist(0, 32)),
+      keyText(all.sublist(32, 48)),
+      all.sublist(48, 80),
+      all.sublist(80),
+      host: m[1] ?? m[4] ?? _main,
+      group: m[3] != null,
+    );
   }
+
+  /// A link from before every chat had its own mailbox. It leads nowhere now.
+  static bool isOld(String text) =>
+      RegExp(r'(?:nudge://add/|/add#)[0-9a-f]{72}(?![0-9A-Za-z_-])')
+          .hasMatch(text);
 }

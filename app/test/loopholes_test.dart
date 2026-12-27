@@ -8,18 +8,16 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/chat_server.dart';
 import 'package:nudge/core/crypto.dart';
-import 'package:nudge/core/doors.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
-import 'package:nudge/core/olm.dart';
-import 'package:nudge/core/quantum.dart';
+import 'package:nudge/core/letterbox.dart';
+import 'package:nudge/core/ratchet.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/xmpp.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
-import 'package:vodozemac/vodozemac.dart' as olm;
 
 import 'store_kit.dart';
 
@@ -31,21 +29,45 @@ Uint8List hex(String s) => Uint8List.fromList([
     int.parse(s.substring(i, i + 2), radix: 16),
 ]);
 
-/// The phone these letters were made for.
-Account victim() => Account.fromSeed(na, Uint8List(32)..fillRange(0, 32, 7));
+/// An account that says it has another ID than it has.
+class Liar implements Account {
+  final Account real;
+  @override
+  final String id;
+  Liar(this.real, this.id);
+  @override
+  ({Uint8List public, Uint8List secret}) kemPair() => real.kemPair();
+  @override
+  ({Uint8List answer, Uint8List shared}) kemAnswer(Uint8List public) =>
+      real.kemAnswer(public);
+  @override
+  Uint8List between(String peer) => real.between(peer);
+  @override
+  Uint8List lock(Uint8List plain, Uint8List key) => real.lock(plain, key);
+  @override
+  Uint8List lockOnce(Uint8List plain, Uint8List key, Uint8List about) =>
+      real.lockOnce(plain, key, about);
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
 
-/// Signed by a key with a small-order part. The signature is good, but nothing
-/// can be encrypted for such a key.
-Uint8List oddLetter(Account to) => na.crypto.box.seal(
-  message: Uint8List.fromList([
-    ...Uint8List(160)..setAll(0, [0x82, 2, 0x80]),
-    ...hex('131604d01865fbedf9f662d25311c68a197cf286f2683724873a147fed6ada35'),
-    ...hex(
-      '5866666666666666666666666666666666666666666666666666666666666666'
-      'c91e7b71a842a25ae4e3425d8196de88d2d017971b489a28f3e8e5b6b831990a',
-    ),
-  ]),
-  publicKey: na.crypto.sign.pkToCurve25519(keyFromId(to.id)!),
+/// A first letter by somebody who has the link, and says they are [id].
+Uint8List letterFrom(List<int> id, Invite link, Uint8List offer) {
+  final me = person(), liar = Liar(me, encodeId(id));
+  final r = Ratchet.answer(
+    liar,
+    link.id,
+    offer,
+    print: link.print,
+    secret: link.secret,
+  )!;
+  return me.sealFor(link.id, r.close(Uint8List(16)));
+}
+
+/// A key with a small-order part. It can sign, but nothing can be encrypted
+/// for it.
+final oddKey = hex(
+  '131604d01865fbedf9f662d25311c68a197cf286f2683724873a147fed6ada35',
 );
 
 /// Has a good checksum and is no key at all.
@@ -72,6 +94,9 @@ Future<void> until(bool Function() ok, String what) async {
 class Line extends ChatTransport {
   @override
   void start() => online.value = true;
+  final ended = <String>[];
+  @override
+  void endChat(String peer) => ended.add(peer);
   @override
   dynamic noSuchMethod(Invocation i) => null;
 }
@@ -80,11 +105,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
   late Directory dir;
-  setUpAll(
-    () => olm.init(
-      libraryPath: '${Directory.current.path}/build/olm-host/debug/',
-    ),
-  );
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     dir = Directory.systemTemp.createTempSync('nudge-loopholes');
@@ -138,27 +158,64 @@ void main() {
       return s;
     }
 
-    test('a letter from a broken key cannot take a phone offline', () async {
+    Future<int> post(Letterbox box, Invite to, String name, Uint8List what) =>
+        box.post(
+          to.id,
+          to.door,
+          name,
+          what,
+          patience: const Duration(seconds: 5),
+        );
+
+    test('a friend whose mailbox was never saved is not waited for', () async {
       await serve();
-      final me = victim(), s = await phone(me);
-      var drops = 0;
-      s.transport!.online.addListener(() {
-        if (!s.online) drops++;
-      });
-      await Future.delayed(const Duration(milliseconds: 200));
+      final a = await phone(person()), b = await phone(person());
+      final kept = a.addFriend((await b.newInvite())!)!;
+      final lost = a.addFriend((await b.newInvite())!)!;
+      // As after dying at the wrong moment.
+      final line = a.transport! as XmppTransport;
+      await line.boxes.forget(line.boxes.of(lost.id)!);
+      bool told(Chat c) => c.messages.any((m) => m.body.contains('Ask for a'));
+      for (var i = 0; i < 2; i++) {
+        a.connect(a.server ?? ChatServer.parse('chat.example.com')!);
+        expect([told(kept), told(lost)], [false, true]);
+      }
+      expect(lost.messages.where((m) => m.kind == MsgKind.event).length, 1);
+    });
+
+    test('letters from broken keys cannot take a phone offline', () async {
+      await serve();
+      final s = await phone(person()), link = (await s.newInvite())!;
+      var lost = 0;
+      s.transport!.online.addListener(() => s.online ? null : lost++);
       final box = Letterbox(Uri.parse('ws://127.0.0.1:$port/ws'));
-      final code = await box.post(
-        me.id,
-        s.transport!.door!,
-        'odd-letter-1',
-        oddLetter(me),
+      final offer = (await box.offer(
+        link.id,
+        link.door,
         patience: const Duration(seconds: 5),
-      );
-      expect(code, 204);
-      await Future.delayed(const Duration(seconds: 3));
+      )).key!;
+      for (final (i, letter) in [
+        letterFrom(oddKey, link, offer),
+        letterFrom(keyFromId(brokenId())!, link, offer),
+        letterFrom(keyFromId(link.id)!, link, offer), // from itself
+        letterFrom(keyFromId(person().id)!, link, offer), // somebody else
+        na.crypto.box.seal(
+          message: Uint8List.fromList([Ratchet.version, 2]),
+          publicKey: na.crypto.sign.pkToCurve25519(keyFromId(link.id)!),
+        ),
+        Uint8List(3000),
+      ].indexed) {
+        expect(await post(box, link, 'odd-letter-$i', letter), 204);
+      }
+      await Future.delayed(const Duration(seconds: 2));
       box.close();
-      expect(drops, 0);
+      expect(lost, 0);
       expect(s.online, isTrue);
+      expect(s.friends, isEmpty);
+      // And the link still works for a real friend.
+      final them = await phone(person());
+      them.addFriend(link);
+      await until(() => s.friends.isNotEmpty, 'request');
     });
 
     /// How many letters wait on the server, for anybody.
@@ -167,138 +224,101 @@ void main() {
         '--disable-warning=ExperimentalWarning',
         '-e',
         'const { DatabaseSync } = require("node:sqlite");'
-            'console.log(new DatabaseSync(process.argv[1])'
-            '.prepare("SELECT COUNT(*) n FROM queue").get().n)',
+            'try { console.log(new DatabaseSync(process.argv[1])'
+            '.prepare("SELECT COUNT(*) n FROM mail").get().n) }'
+            'catch { console.log(0) }',
         '${dir.path}/q.db',
       ]);
       return int.parse('${r.stdout}'.trim());
     }
 
-    // The lower ID starts the encryption, so both ways round.
-    for (final lower in [true, false]) {
-      test('a stranger with a ${lower ? 'lower' : 'higher'} ID hears nothing '
-          'until accepted', () async {
-        await serve();
-        final me = person();
-        var them = person();
-        while ((them.id.compareTo(me.id) < 0) != lower) {
-          them = person();
-        }
-        final stranger = await phone(them);
-        final onTheirs = stranger.addFriend(Invite(me.id))!;
-        await until(() => waiting() > 0, 'knock');
-        await Future.delayed(const Duration(milliseconds: 500));
-        // They leave, so an answer would stay on the server and be seen here.
-        final line = stranger.dial;
-        stranger
-          ..dial = ((_) => Line())
-          ..connect(ChatServer.main!);
-        final s = await phone(me);
-
-        // Whatever else a prying app could ask for.
-        final box = Letterbox(Uri.parse('ws://127.0.0.1:$port/ws'));
-        SharedPreferences.setMockInitialValues({});
-        final pry = OlmChannel(
-          them,
-          me.id,
-          await SharedPreferences.getInstance(),
-        );
-        for (final (i, frame) in [
-          const Hello(asks: true, asksKey: true).encode(),
-          Uint8List.fromList([0x82, 2]),
-          pry.begin(),
-        ].indexed) {
-          final code = await box.post(
-            me.id,
-            s.transport!.door!,
-            'pry-letter-$i',
-            them.encryptFor(me.id, frame),
-            patience: const Duration(seconds: 5),
-          );
-          expect(code, 204);
-        }
-        box.close();
-        await Future.delayed(const Duration(seconds: 2));
-        expect(waiting(), 0, reason: 'an answer says that this phone is on');
-
-        final request = s.friends.single;
-        expect(request.request, isTrue);
-        expect(request.name, 'Shals');
-
-        // Accepted, all of it works, and nobody is announced twice.
-        s.accept(request);
-        stranger
-          ..dial = line
-          ..connect(ChatServer.main!);
-        await until(() => onTheirs.messages.single.delivered, 'hello');
-        s.send(request, MsgKind.text, 'hi');
-        await until(() => onTheirs.last?.body == 'hi', 'answer');
-        stranger.send(onTheirs, MsgKind.text, 'hey');
-        await until(() => request.last?.body == 'hey', 'message');
-        expect(request.messages, hasLength(3));
-        await until(
-          () =>
-              s.transport!.lock(them.id) == SecondLock.on &&
-              stranger.transport!.lock(me.id) == SecondLock.on,
-          'second lock',
-        );
-      });
-    }
-
-    test('a friend with a full mailbox cannot take a phone offline', () async {
-      await serve(room: 5);
-      final s = await phone(person());
-      var drops = 0;
-      s.transport!.online.addListener(() {
-        if (!s.online) drops++;
-      });
-      s.addFriend(Invite(person().id)); // never comes to empty it
-      await Future.delayed(const Duration(seconds: 3));
-      expect(drops, 0);
-    });
-
-    test('a flood is told nothing, and keeps no friend request out', () async {
-      await serve(room: 50);
-      final me = person(), s = await phone(me), line = s.dial;
-      await Future.delayed(const Duration(milliseconds: 200));
-      final door = s.transport!.door!;
+    test('a stranger hears nothing until accepted', () async {
+      await serve();
+      final s = await phone(person()), link = (await s.newInvite())!;
+      final line = s.dial;
       s
         ..dial = ((_) => Line())
         ..connect(ChatServer.main!);
-      final them = await phone(person());
-      them.addFriend(Invite(me.id));
+      final stranger = await phone(person());
+      final onTheirs = stranger.addFriend(link)!;
       await until(() => waiting() > 0, 'knock');
       await Future.delayed(const Duration(milliseconds: 500));
-
-      final box = Letterbox(Uri.parse('ws://127.0.0.1:$port/ws'));
-      final junk = Uint8List(200);
-      final answers = <int?>{};
-      Future<void> flood(String name) async {
-        for (var i = 0; i < 60; i++) {
-          answers.add(
-            await box.post(
-              me.id,
-              door,
-              '$name-junk-$i',
-              junk,
-              patience: const Duration(seconds: 5),
-            ),
-          );
-        }
-      }
-
-      await flood('before');
-      expect(waiting(), lessThanOrEqualTo(20));
+      // They leave, so an answer would stay on the server and be seen here.
+      final back = stranger.dial;
+      stranger
+        ..dial = ((_) => Line())
+        ..connect(ChatServer.main!);
       s
         ..dial = line
         ..connect(ChatServer.main!);
       await until(() => s.friends.isNotEmpty, 'request');
+      await Future.delayed(const Duration(seconds: 1));
+      expect(waiting(), 0, reason: 'an answer says that this phone is on');
+      final request = s.friends.single;
+      expect((request.request, request.name), (true, 'Shals'));
+
+      // Accepted, all of it works, and nobody is announced twice.
+      s.accept(request);
+      stranger
+        ..dial = back
+        ..connect(ChatServer.main!);
+      await until(() => onTheirs.messages.single.delivered, 'hello');
+      s.send(request, MsgKind.text, 'hi');
+      await until(() => onTheirs.last?.body == 'hi', 'answer');
+      stranger.send(onTheirs, MsgKind.text, 'hey');
+      await until(() => request.last?.body == 'hey', 'message');
+      expect(request.messages, hasLength(3));
+    });
+
+    test('a friend with a full mailbox cannot take a phone offline', () async {
+      await serve(room: 5);
+      final gone = await phone(person()), link = (await gone.newInvite())!;
+      gone
+        ..dial = ((_) => Line())
+        ..connect(ChatServer.main!); // never comes to empty it
+      final s = await phone(person());
+      var lost = 0;
+      s.transport!.online.addListener(() => s.online ? null : lost++);
+      final c = s.addFriend(link)!;
+      for (var i = 0; i < 20; i++) {
+        s.send(c, MsgKind.text, '$i');
+      }
+      await Future.delayed(const Duration(seconds: 3));
+      expect(lost, 0);
+    });
+
+    test('a flood gets no room, and keeps no friend out', () async {
+      await serve(room: 50);
+      final me = person(), s = await phone(me), line = s.dial;
+      final link = (await s.newInvite())!;
+      s
+        ..dial = ((_) => Line())
+        ..connect(ChatServer.main!);
+      final box = Letterbox(Uri.parse('ws://127.0.0.1:$port/ws'));
+      Future<Set<int>> flood(String name, Invite to) async => {
+        for (var i = 0; i < 60; i++)
+          await post(box, to, '$name-junk-$i', Uint8List(200)),
+      };
+      // Without the link there is no way in. With it, there is little room.
+      final guess = Invite(link.id, 'B' * 22, link.print, link.secret);
+      expect(await flood('guess', guess), {403});
+      expect(waiting(), 0);
+      expect(await flood('link', link), {204});
+      expect(waiting(), lessThanOrEqualTo(10));
+      s
+        ..dial = line
+        ..connect(ChatServer.main!);
+      final them = await phone(person());
+      final onTheirs = them.addFriend(link)!;
+      await until(() => s.friends.isNotEmpty, 'request');
+      s.accept(s.friends.single);
+      await until(() => onTheirs.messages.first.delivered, 'accepted');
+      them.send(onTheirs, MsgKind.text, 'hey');
+      await until(() => s.friends.single.last?.body == 'hey', 'message');
       await until(() => waiting() == 0, 'collected');
-      await flood('after');
+      // Used once, the link opens nothing any more.
+      expect(await flood('after', link), {403});
       box.close();
-      expect(answers, {204});
-      expect(s.friends.single.request, isTrue);
-      expect(s.friends.single.name, 'Shals');
     });
 
     test('an invite with a broken ID cannot take a phone offline', () async {
@@ -308,8 +328,7 @@ void main() {
       s.transport!.online.addListener(() {
         if (!s.online) drops++;
       });
-      final invite = Invite.parse('nudge://add/${brokenId()}');
-      if (invite != null) s.addFriend(invite);
+      s.addFriend(inviteOf(brokenId()));
       await Future.delayed(const Duration(seconds: 3));
       expect(drops, 0);
       expect(s.friends, isEmpty);
@@ -327,26 +346,17 @@ void main() {
       s = await startStore(person(), line: (_) => line);
     });
 
-    test('an older app is announced once, and gets its name later', () async {
-      final a = person().id;
-      await hello(a, newFriend, Envelope.nameless);
-      final c = s.friends.single;
-      expect((c.request, c.name), (true, newFriend));
-      s.accept(c);
-      await hello(a, 'Asha', newId());
-      expect((c.name, c.messages.length), ('Asha', 1));
-      expect(s.bellRings.value, 1);
-    });
-
-    test('one thrown away does not come straight back', () async {
-      final a = person().id;
-      await hello(a, 'Asha', newId());
-      s.deleteChat(s.friends.single);
-      await hello(a, 'Asha', newId());
-      await hello(a, newFriend, Envelope.nameless);
-      expect(s.friends, isEmpty);
-      expect(s.addFriend(Invite(a)), isNotNull);
-    });
+    test(
+      'one thrown away loses the mailbox, so they cannot ask again',
+      () async {
+        final a = person().id;
+        await hello(a, 'Asha', newId());
+        s.deleteChat(s.friends.single);
+        expect(line.ended, [a]);
+        expect(s.friends, isEmpty);
+        expect(s.addFriend(inviteOf(a)), isNotNull);
+      },
+    );
   });
 
   group('files', () {
@@ -364,8 +374,8 @@ void main() {
       () async {
         final a = person().id, b = person().id, file = newId();
         final good = utf8.encode('from a'), bad = utf8.encode('from b');
-        final chat = s.addFriend(Invite(a))!;
-        s.addFriend(Invite(b));
+        final chat = s.addFriend(inviteOf(a))!;
+        s.addFriend(inviteOf(b));
         await line.onPart(Part(newId(), file, 0, bad, b));
         await line.onPart(Part(file, file, 0, bad, b)); // looks like a voice
         final m = newId();
@@ -385,8 +395,8 @@ void main() {
     test('a friend cannot swap another friend\'s profile photo', () async {
       final a = person().id, b = person().id, file = newId();
       final good = utf8.encode('from a'), bad = utf8.encode('from b');
-      final chat = s.addFriend(Invite(a))!;
-      s.addFriend(Invite(b));
+      final chat = s.addFriend(inviteOf(a))!;
+      s.addFriend(inviteOf(b));
       await line.onPart(Part(newId(), file, 0, bad, b));
       await line.onPart(Part(newId(), file, 0, good, a));
       await line.onNote(Note(NoteKind.face, newId(), 'photo|$file|1', a));
@@ -410,7 +420,7 @@ void main() {
         expect(s.friends.length, lessThanOrEqualTo(100));
         expect(s.bellRings.value, lessThanOrEqualTo(5));
         // Friends still get through.
-        final a = person().id, chat = s.addFriend(Invite(a))!;
+        final a = person().id, chat = s.addFriend(inviteOf(a))!;
         await line.onMessage(
           Envelope(a, 'A', Message(MsgKind.text, 'hi', mine: false)),
         );

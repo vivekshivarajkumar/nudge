@@ -18,9 +18,11 @@ export function readConfig(env) {
     maxStanza: num('MAX_STANZA', 64 * 1024),
     maxQueue: num('MAX_QUEUE', 1000),
     queueDays: num('QUEUE_DAYS', 3),
-    maxPerIp: num('MAX_PER_IP', 50),
+    // Every chat has a mailbox and so a connection, and phones share addresses.
+    maxPerIp: num('MAX_PER_IP', 500),
     authMs: num('AUTH_MS', 10_000),
-    pingMs: num('PING_MS', 30_000),
+    // Only for phones that say nothing. The app pings every 4 minutes itself.
+    pingMs: num('PING_MS', 300_000),
     ratePerSec: num('RATE_PER_SEC', 10),
     rateBurst: num('RATE_BURST', 60),
     // Unsigned mail, per address. Phones on one network share it.

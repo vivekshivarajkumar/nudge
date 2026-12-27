@@ -1,5 +1,5 @@
 // The page behind an invite link: opens the app, or offers the download.
-// The friend's ID is after the "#", which browsers never send to the server.
+// Everything about the friend is after the "#", which browsers never send to the server.
 const HEART = 'M50 90C12 62 4 42 10 26 17 8 40 8 50 28 60 8 83 8 90 26 96 42 88 62 50 90Z';
 const CSS = `
 *{box-sizing:border-box;margin:0}
@@ -22,10 +22,10 @@ if(!m)$('get').className='main'}).catch(()=>{});`;
 // still comes from Nudge's.
 const script = (site) => `
 const $=(id)=>document.getElementById(id);
-const m=location.hash.match(/^#([0-9a-f]{72})(?![0-9a-f])(?:\\?k=([A-Za-z0-9_-]{22}))?/);
-if(m){$('title').textContent='Your friend wants to chat with you';
-$('text').textContent='Open Nudge to add each other. New here? Get the app, then come back and tap this link again.';
-$('open').href='nudge://add/'+m[1]${site ? "+'?s='+location.host+(m[2]?'&k='+m[2]:'')" : "+(m[2]?'?k='+m[2]:'')"};$('open').hidden=false}
+const m=location.hash.match(/^#([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\\?g=1)?/);
+if(m){$('title').textContent=m[2]?'Come and join our group':'Your friend wants to chat with you';
+$('text').textContent=(m[2]?'Open Nudge to join. ':'Open Nudge to add each other. ')+'New here? Get the app, then come back and tap this link again.';
+$('open').href='nudge://add/'+m[1]+(m[2]||'')${site ? "+(m[2]?'&':'?')+'s='+location.host" : ''};$('open').hidden=false}
 ${site ? `$('get').href=${JSON.stringify(site)};$('get').hidden=false;if(!m)$('get').className='main'` : LATEST}`;
 const html = (js) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Nudge</title>
@@ -58,8 +58,8 @@ export async function invitePart(site) {
 }
 
 /** Lets Android open invite links in the app that is signed with APP_CERT. */
-export const appLinks = (cert) =>
+export const appLinks = (cert, app = 'com.fastapps.nudge') =>
   Response.json([{
     relation: ['delegate_permission/common.handle_all_urls'],
-    target: { namespace: 'android_app', package_name: 'com.fastapps.nudge', sha256_cert_fingerprints: [cert] },
+    target: { namespace: 'android_app', package_name: app, sha256_cert_fingerprints: [cert] },
   }]);

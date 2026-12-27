@@ -9,17 +9,25 @@ import '../core/theme.dart';
 import '../faces/face.dart';
 import '../widgets/common.dart';
 import 'chat_screen.dart';
+import 'group_page.dart';
 import 'scan_friend.dart';
 
-Invite myInvite(Store store) =>
-    Invite(store.myId, store.server?.host, store.transport?.door);
+/// A new link every time, for one friend. Null, and says so, without a server.
+Future<Invite?> _newInvite(BuildContext context) async {
+  final made = await StoreScope.read(context).newInvite();
+  if (made == null && context.mounted) {
+    toast(context, 'You need to be connected to make an invite link.');
+  }
+  return made;
+}
 
 Future<void> shareInvite(BuildContext context) async {
+  final invite = await _newInvite(context);
+  if (invite == null || !context.mounted) return;
   final box = context.findRenderObject() as RenderBox?;
   await SharePlus.instance.share(
     ShareParams(
-      text:
-          'Add me on ${Brand.name}: ${myInvite(StoreScope.read(context)).link}',
+      text: 'Add me on ${Brand.name}: ${invite.link}',
       // iPad needs to know where the share sheet should point.
       sharePositionOrigin: box == null
           ? null
@@ -29,18 +37,21 @@ Future<void> shareInvite(BuildContext context) async {
 }
 
 Future<void> copyInvite(BuildContext context) async {
-  await Clipboard.setData(
-    ClipboardData(text: myInvite(StoreScope.read(context)).link),
-  );
-  if (context.mounted) toast(context, 'Invite link copied');
+  final invite = await _newInvite(context);
+  if (invite == null) return;
+  await Clipboard.setData(ClipboardData(text: invite.link));
+  if (context.mounted) toast(context, 'Link copied. It works for one friend.');
 }
 
 const _broken = 'That invite link is not valid. Ask for a new one.';
+const _old =
+    'That link is from before ${Brand.name} started fresh. Ask for a new one.';
 
 /// Handles an invite that was tapped or pasted. Always asks before adding.
 Future<void> openInvite(BuildContext context, String text) async {
   final store = StoreScope.read(context);
   final invite = Invite.parse(text);
+  if (invite == null && Invite.isOld(text)) return toast(context, _old);
   if (invite == null || !store.takes(invite)) return toast(context, _broken);
   final mine = store.server?.host, theirs = invite.host;
   if (mine != null && theirs != null && mine != theirs) {
@@ -50,7 +61,13 @@ Future<void> openInvite(BuildContext context, String text) async {
       'yours ($mine).',
     );
   }
-  if (invite.id == store.myId) {
+  if (invite.group && !store.isMine(invite.id)) {
+    if (await _askJoin(context) && context.mounted) {
+      await joinGroup(context, invite);
+    }
+    return;
+  }
+  if (store.isMine(invite.id)) {
     return toast(context, 'That is your own invite. Send it to a friend.');
   }
   final yes = await showModalBottomSheet<bool>(
@@ -82,8 +99,8 @@ Future<void> openInvite(BuildContext context, String text) async {
             if (text.trim().startsWith('nudge://')) ...[
               const SizedBox(height: 10),
               Text(
-                'A web page opened this. Check that the ID is the same as in '
-                'the link your friend sent you.',
+                'A web page opened this. Only add them if a friend just sent '
+                'you their link.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: sheet.skin.ink, fontSize: 15),
               ),
@@ -109,6 +126,41 @@ Future<void> openInvite(BuildContext context, String text) async {
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }
 
+Future<bool> _askJoin(BuildContext context) async =>
+    await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Join this group?',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Everybody in it sees your name. They only know you by an ID '
+                'made for this group.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: sheet.skin.muted, fontSize: 15),
+              ),
+              const SizedBox(height: 20),
+              BigButton('Join', onPressed: () => Navigator.pop(sheet, true)),
+              TextButton(
+                onPressed: () => Navigator.pop(sheet, false),
+                child: const Text('Not now'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ) ??
+    false;
+
 /// For a row. The last eight are only a checksum, so most of it is the start.
 String shortId(String id) =>
     '${id.substring(0, 4)} ${id.substring(4, 8)} ${id.substring(8, 12)} '
@@ -125,7 +177,7 @@ Future<void> scanFriend(BuildContext context, {bool scanning = false}) async {
 /// Closes the sheet to scan.
 const _scan = Object();
 
-/// The "+" button: share your link, paste someone else's, or go back to a
+/// The invite row under the chats: share your link, paste someone else's, or go back to a
 /// friend whose chat you deleted.
 Future<void> showAddFriend(BuildContext context) async {
   final got = await showModalBottomSheet<Object>(
@@ -183,7 +235,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Send your link. When they open it, you are added.',
+              'Send your link. It works for one friend, so make a new one for each.',
               textAlign: TextAlign.center,
               style: TextStyle(color: context.skin.muted, fontSize: 15),
             ),
@@ -246,7 +298,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
               for (final c in gone)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: ProfilePicture(c.face, c.title, size: 46),
+                  leading: ChatPicture(c, size: 46),
                   title: Text(c.title, style: context.skin.rowTitle),
                   subtitle: Text(
                     'You deleted this chat',

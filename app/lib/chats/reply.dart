@@ -102,7 +102,7 @@ class Quote extends StatelessWidget {
               children: [
                 if (m != null)
                   Text(
-                    m.mine ? 'You' : chat.title,
+                    chat.author(m),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

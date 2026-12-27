@@ -24,12 +24,11 @@ Uint8List? keyFromId(String id) {
   return encodeId(key) == id ? key : null;
 }
 
-/// The platform's secure storage holds the identity seed and independent
-/// storage keys. Olm frames are signed and sealed to the recipient using
-/// libsodium. The inner Olm session supplies forward secrecy.
+/// The platform's secure storage holds a seed and independent storage keys.
+/// Everything saved on this phone is locked with them. For every chat there is
+/// [another] one with an ID of its own.
 class Account {
   static const _vaultKey = 'identity_seed_v2';
-  static const _pad = 160;
 
   final SodiumSumo _na;
   final KeyPair _sign;
@@ -69,6 +68,23 @@ class Account {
       .._media = na.secureCopy(media ?? na.randombytes.buf(32))
       ..sessionKey = sessions ?? na.randombytes.buf(32);
   }
+
+  /// Another ID on this phone. What is stored here is locked as before.
+  Account another(Uint8List seedBytes) {
+    final seed = _na.secureCopy(seedBytes);
+    final sign = _na.crypto.sign.seedKeyPair(seed);
+    seed.dispose();
+    final box = KeyPair(
+      publicKey: _na.crypto.sign.pkToCurve25519(sign.publicKey),
+      secretKey: _na.crypto.sign.skToCurve25519(sign.secretKey),
+    );
+    return Account._(_na, sign, box, _local)
+      .._hidden = _hidden
+      .._media = _media
+      ..sessionKey = sessionKey;
+  }
+
+  Uint8List fresh(int bytes) => _na.randombytes.buf(bytes);
 
   static const _vault = FlutterSecureStorage(
     iOptions: IOSOptions(
@@ -143,6 +159,20 @@ class Account {
     secretKey: _sign.secretKey,
   );
 
+  /// A secret that only the owner of this ID and the owner of [peer] can work
+  /// out. It proves both of them to each other, and to nobody else.
+  Uint8List between(String peer) {
+    final secret = _na.crypto.scalarmult(
+      n: _box.secretKey,
+      p: _na.crypto.sign.pkToCurve25519(keyFromId(peer)!),
+    );
+    final bytes = secret.extractBytes();
+    secret.dispose();
+    return Uint8List.fromList(
+      sha256.convert([...utf8.encode('nudge-between-v2'), ...bytes]).bytes,
+    );
+  }
+
   /// Whether [publicKey] (hex) signed [message].
   bool verify(List<int> signature, List<int> message, String publicKey) =>
       signature.length == 64 &&
@@ -173,48 +203,19 @@ class Account {
     }
   }
 
-  Uint8List encryptFor(String friendId, List<int> plain) {
-    final theirs = _na.crypto.sign.pkToCurve25519(keyFromId(friendId)!);
-    // Padding hides the length, so a sticker and a short text look the same.
-    final body = <int>[...plain, 0x80];
-    while (body.length % _pad != 0) {
-      body.add(0);
-    }
-    final signature = _na.crypto.sign.detached(
-      message: Uint8List.fromList([...body, ..._sign.publicKey, ...theirs]),
-      secretKey: _sign.secretKey,
-    );
-    return _na.crypto.box.seal(
-      message: Uint8List.fromList([...body, ..._sign.publicKey, ...signature]),
-      publicKey: theirs,
-    );
-  }
+  /// An envelope that only [friendId] can open. What is in it proves itself.
+  Uint8List sealFor(String friendId, Uint8List packet) => _na.crypto.box.seal(
+    message: packet,
+    publicKey: _na.crypto.sign.pkToCurve25519(keyFromId(friendId)!),
+  );
 
-  /// Opens a message for this phone. Null when it was not meant for us, was
-  /// changed on the way, or its signature is wrong.
-  ({String from, Uint8List plain})? decrypt(Uint8List cipher) {
+  /// Null when it was not meant for this phone.
+  Uint8List? unseal(Uint8List cipher) {
     try {
-      final all = _na.crypto.box.sealOpen(
+      return _na.crypto.box.sealOpen(
         cipherText: cipher,
         publicKey: _box.publicKey,
         secretKey: _box.secretKey,
-      );
-      if (all.length < _pad + 96) return null;
-      final cut = all.length - 96;
-      final body = Uint8List.sublistView(all, 0, cut);
-      final from = Uint8List.fromList(all.sublist(cut, cut + 32));
-      final ok = _na.crypto.sign.verifyDetached(
-        message: Uint8List.fromList([...body, ...from, ..._box.publicKey]),
-        signature: Uint8List.fromList(all.sublist(cut + 32)),
-        publicKey: from,
-      );
-      // Nobody can answer such a key, and trying to would break the connection.
-      if (!ok || !_receives(from)) return null;
-      final end = body.lastIndexWhere((b) => b != 0);
-      if (end < 0 || body[end] != 0x80) return null;
-      return (
-        from: encodeId(from),
-        plain: Uint8List.fromList(body.sublist(0, end)),
       );
     } on SodiumException {
       return null;
@@ -323,6 +324,37 @@ class Account {
         cipherText: Uint8List.fromList(locked.sublist(n)),
         nonce: Uint8List.fromList(locked.sublist(0, n)),
         key: k,
+      );
+    } finally {
+      k.dispose();
+    }
+  }
+
+  /// For keys that lock one thing only, so the nonce can stay the same.
+  /// [about] is not hidden, and cannot be changed either.
+  Uint8List lockOnce(Uint8List plain, Uint8List key, Uint8List about) {
+    final box = _na.crypto.aeadXChaCha20Poly1305IETF, k = _na.secureCopy(key);
+    try {
+      return box.encrypt(
+        message: plain,
+        nonce: Uint8List(box.nonceBytes),
+        key: k,
+        additionalData: about,
+      );
+    } finally {
+      k.dispose();
+    }
+  }
+
+  /// Throws when it does not fit.
+  Uint8List unlockOnce(Uint8List locked, Uint8List key, Uint8List about) {
+    final box = _na.crypto.aeadXChaCha20Poly1305IETF, k = _na.secureCopy(key);
+    try {
+      return box.decrypt(
+        cipherText: Uint8List.fromList(locked),
+        nonce: Uint8List(box.nonceBytes),
+        key: k,
+        additionalData: about,
       );
     } finally {
       k.dispose();

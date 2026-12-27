@@ -1,6 +1,5 @@
 import '../stickers/added.dart';
 import '../core/phone.dart';
-import '../faces/face.dart';
 
 import 'dart:math';
 
@@ -41,8 +40,10 @@ import '../voice/recorder.dart';
 import '../voice/voice.dart';
 import '../voice/voice_widgets.dart';
 import 'friend_page.dart';
+import 'group_page.dart';
 import 'nudge_fight.dart';
 import 'reactions.dart';
+import 'lifetime.dart';
 import 'reply.dart';
 import 'typing_hearts.dart';
 
@@ -253,7 +254,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _options(List<Message> run, Rect? Function() at) {
     final m = run.last;
-    final talk = !chat.request && !m.isLine;
+    final talk = chat.open && !m.isLine;
     // Or the keyboard would come back when this closes.
     if (MediaQuery.viewInsetsOf(context).bottom == 0) _focus.unfocus();
     showReactions(
@@ -296,6 +297,13 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _openFriend() async {
     _focus.unfocus();
+    if (chat.group != null) {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => GroupPage(chat)),
+      );
+      return;
+    }
     final action = await Navigator.push<ContactAction>(
       context,
       MaterialPageRoute(builder: (_) => FriendPage(chat)),
@@ -316,7 +324,9 @@ class _ChatScreenState extends State<ChatScreen>
       builder: (dialog) => AlertDialog(
         title: Text(one ? 'Delete message?' : 'Delete ${run.length} nudges?'),
         content: Text(
-          both
+          both && chat.group != null
+              ? 'Copies that somebody already saved will remain.'
+              : both
               ? 'Deleting for both requires an updated Nudge on both phones. Copies already saved will remain.'
               : 'This removes ${one ? "the message" : "these nudges"} from your phone only.',
         ),
@@ -333,7 +343,7 @@ class _ChatScreenState extends State<ChatScreen>
             TextButton(
               onPressed: () => Navigator.pop(dialog, true),
               child: Text(
-                'Delete for both',
+                chat.group != null ? 'Delete for everyone' : 'Delete for both',
                 style: TextStyle(color: Theme.of(dialog).colorScheme.error),
               ),
             ),
@@ -362,7 +372,7 @@ class _ChatScreenState extends State<ChatScreen>
       context,
       chat.theme,
       context.skin,
-      shared: !chat.isDemo,
+      shared: chat.direct,
     );
     if (i != null) _store.setTheme(chat, i);
   }
@@ -429,7 +439,7 @@ class _ChatScreenState extends State<ChatScreen>
                       children: [
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onDoubleTap: chat.request ? null : _nudge,
+                          onDoubleTap: chat.open ? _nudge : null,
                           child: AnimatedBuilder(
                             animation: _shake,
                             builder: (_, child) => Transform.translate(
@@ -467,7 +477,7 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   ),
                   if (_store.isTyping(chat)) const TypingHearts(),
-                  if (_answering case final m? when !chat.request)
+                  if (_answering case final m? when chat.open)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
                       child: Row(
@@ -494,6 +504,8 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   if (chat.request)
                     _Request(chat)
+                  else if (!chat.open)
+                    NotInGroup(chat)
                   else
                     _Composer(
                       text: _text,
@@ -520,7 +532,7 @@ class _ChatScreenState extends State<ChatScreen>
                         _text.clear();
                       },
                     ),
-                  if (_tray && !chat.request)
+                  if (_tray && chat.open)
                     StickerTray(
                       onPick: (id) => _send(MsgKind.sticker, id),
                       onAdded: _sendSaved,
@@ -544,14 +556,24 @@ class _ChatScreenState extends State<ChatScreen>
       return SwipeToReply(
         // Stays when the run grows.
         key: ValueKey(run.first.id),
-        onReply: chat.request || m.isLine ? null : () => _answer(m),
+        onReply: !chat.open || m.isLine ? null : () => _answer(m),
         child: _Bubble(
           m,
           chat,
           count: run.length,
+          named:
+              chat.group != null &&
+              !m.mine &&
+              !m.isLine &&
+              switch (index) {
+                0 => true,
+                _ => switch (runs[index - 1].last) {
+                  final before => before.from != m.from || before.isLine,
+                },
+              },
           onSticker: _canSave(m) ? () => _previewSticker(m) : null,
           onLongPress: (at) => _options(run, at),
-          onLove: chat.request || m.isLine
+          onLove: !chat.open || m.isLine
               ? null
               // Nudging on does not stop where
               // the last nudge landed.
@@ -570,8 +592,9 @@ class _ChatScreenState extends State<ChatScreen>
       return ListView.builder(
         reverse: true,
         padding: padding,
-        itemCount: runs.length,
-        itemBuilder: (_, i) => bubble(runs.length - 1 - i),
+        itemCount: runs.length + (chat.life > 0 ? 1 : 0),
+        itemBuilder: (_, i) =>
+            i == runs.length ? LifetimeNote(chat) : bubble(runs.length - 1 - i),
       );
     }
     // Anchor the match without estimating heights for stickers or long text.
@@ -670,7 +693,7 @@ class _MessageSearchState extends State<_MessageSearch> {
                       : '…${text.substring(start)}';
                   return ListTile(
                     title: Text(
-                      m.mine ? 'You' : chat.title,
+                      chat.author(m),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -711,7 +734,7 @@ class _Friend extends StatelessWidget {
           children: [
             Stack(
               children: [
-                ProfilePicture(chat.face, chat.title, size: 44),
+                ChatPicture(chat, size: 44),
                 if (here)
                   const Positioned(
                     right: 0,
@@ -738,9 +761,14 @@ class _Friend extends StatelessWidget {
                   Text(
                     chat.isDemo
                         ? 'Sample chat'
+                        : chat.group != null && store.online
+                        ? chat.open
+                              ? peopleText(chat.group!.people.length)
+                              : 'Group'
                         : chat.request
                         ? 'ID ${shortId(chat.id)}'
-                        : store.transport?.settingUp(chat.id) == true
+                        : chat.direct &&
+                              store.transport?.settled(chat.id) == false
                         ? chat.messages.any(
                                 (m) => m.mine && m.kind == MsgKind.hello,
                               )
@@ -1110,10 +1138,14 @@ class _Bubble extends StatelessWidget {
   /// Where the message is on the screen.
   final ValueChanged<Rect? Function()> onLongPress;
   final VoidCallback? onLove, onSticker;
+
+  /// Says who wrote it: the first of several from somebody in a group.
+  final bool named;
   const _Bubble(
     this.m,
     this.chat, {
     this.count = 1,
+    this.named = false,
     required this.onLongPress,
     required this.onLove,
     required this.onSticker,
@@ -1181,6 +1213,16 @@ class _Bubble extends StatelessWidget {
       );
     }
 
+    if (m.kind == MsgKind.event) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 20),
+        child: Text(
+          m.body,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: skin.muted, fontSize: 14),
+        ),
+      );
+    }
     if (m.kind == MsgKind.hello) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1257,6 +1299,8 @@ class _Bubble extends StatelessWidget {
       // Stickers stand on the wallpaper by themselves, big and bubble-free.
       MsgKind.sticker => StickerView(m.body, size: 150, play: true),
       MsgKind.added => AddedSticker(m.body, size: 160, play: true),
+      MsgKind.invited => GroupCard(m),
+      MsgKind.event => const SizedBox.shrink(),
       MsgKind.named => switch (namedOf(m.body)) {
         (final id, final name) => StickerView(
           id,
@@ -1306,7 +1350,25 @@ class _Bubble extends StatelessWidget {
         ),
       ),
     };
-    final reacted = m.myReaction != null || m.theirReaction != null;
+    final reacted =
+        m.myReaction != null ||
+        m.theirReaction != null ||
+        m.reactions.isNotEmpty;
+    final name = Padding(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+      child: Text(
+        chat.author(m),
+        style: skin.kit
+            .rowTime(skin)
+            .copyWith(color: skin.accent, fontWeight: FontWeight.w700),
+      ),
+    );
+    Widget withName(Widget body) => named
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [name, body],
+          )
+        : body;
     // On the corner that has no time on it.
     final chipLeft = bubble || m.mine;
     return Padding(
@@ -1329,12 +1391,17 @@ class _Bubble extends StatelessWidget {
               clipBehavior: Clip.none,
               children: [
                 bubble
-                    ? body
+                    ? withName(body)
                     : Column(
                         crossAxisAlignment: m.mine
                             ? CrossAxisAlignment.end
                             : CrossAxisAlignment.start,
-                        children: [if (quote != null) quote, body, time(skin)],
+                        children: [
+                          if (named) name,
+                          if (quote != null) quote,
+                          body,
+                          time(skin),
+                        ],
                       ),
                 Positioned.fill(child: HeartBurst(m.id)),
                 if (reacted)
@@ -1342,7 +1409,11 @@ class _Bubble extends StatelessWidget {
                     bottom: bubble ? -17 : -6,
                     left: chipLeft ? 10 : null,
                     right: chipLeft ? null : 4,
-                    child: ReactionChip(m.myReaction, m.theirReaction),
+                    child: ReactionChip(
+                      m.myReaction,
+                      m.theirReaction,
+                      all: m.reactions.values,
+                    ),
                   ),
               ],
             ),

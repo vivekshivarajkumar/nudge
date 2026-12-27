@@ -1,137 +1,135 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-// Pseudonyms only. Someone who knows the public IDs can still test a pair.
-const tag = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-const mailbox = id => tag('mailbox', id);
+const sha = (data) => createHash('sha256').update(data).digest('hex');
+// Pseudonyms only. Someone who knows an ID can still test for it.
+const tag = (...parts) => sha(JSON.stringify(parts));
+const box = (id) => tag('mailbox', id);
 const hour = 3600000;
-// Stand in for the sender of mail that does not say who wrote it.
-const FRIEND = 'friend', INVITE = 'invite';
-// Only ever a month, and doors nobody came back to are forgotten.
+// Only ever a month. Mailboxes nobody came back to are forgotten.
 const thisMonth = () => Math.floor(Date.now() / (30 * 24 * hour));
-const DOOR_MONTHS = 6;
+const KEEP_MONTHS = 6;
+const OPEN = 'open';
 
 /**
- * Messages wait here, still encrypted, until the phone confirms them.
+ * Mailboxes. Mail waits here, encrypted, until the phone confirms it. Nothing
+ * says which mailboxes belong to one phone: the server is never told.
  * `sql(query, ...values)` runs one statement and returns its rows.
  */
 export class Queue {
   constructor(sql, { maxQueue, queueDays }) {
     this.max = maxQueue;
     this.ttl = queueDays * 86_400_000;
-    const [table] = sql("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'queue'");
+    const has = (name) => sql("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name).length > 0;
     this.made = false;
     // Nothing is made on disk for an ID that only gets knocked on.
     this.sql = (query, ...values) => (this.made ? sql(query, ...values) : []);
     this.make = () => {
       if (this.made) return;
       this.made = true;
-      sql(`CREATE TABLE IF NOT EXISTS queue (
+      sql(`CREATE TABLE IF NOT EXISTS mail (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
-        owner TEXT NOT NULL, sender TEXT NOT NULL, mid TEXT NOT NULL,
+        owner TEXT NOT NULL, via TEXT NOT NULL, mid TEXT NOT NULL,
         body TEXT NOT NULL, at INTEGER NOT NULL,
-        UNIQUE (owner, sender, mid)
+        UNIQUE (owner, mid)
       )`);
-      sql(`CREATE TABLE IF NOT EXISTS door (
-        owner TEXT PRIMARY KEY, friends TEXT NOT NULL, invites TEXT NOT NULL, month INTEGER NOT NULL
+      sql(`CREATE TABLE IF NOT EXISTS doors (
+        owner TEXT PRIMARY KEY, open TEXT NOT NULL, keys TEXT NOT NULL, offer TEXT NOT NULL, month INTEGER NOT NULL
       )`);
     };
-    if (!table) return;
-    this.make();
-    // Migrate existing mailboxes without changing delivery sequence numbers.
-    for (;;) {
-      const rows = sql('SELECT seq, owner, sender, mid, at FROM queue WHERE length(owner) = 72 LIMIT 100');
-      if (!rows.length) break;
-      for (const { seq, owner, sender, mid, at } of rows) {
-        sql('UPDATE queue SET owner = ?, sender = ?, mid = ?, at = ? WHERE seq = ?',
-          mailbox(owner), tag(owner, sender), tag(owner, sender, mid), Math.floor(at / hour) * hour, seq);
-      }
-    }
+    if (has('mail')) this.make();
+    this.raw = sql;
+    this.old = has('queue');
   }
-  /** SHA-256 of the keys that open this phone's door: for friends, and for invites. */
-  setDoor(owner, friends, invites) {
+  /**
+   * Hashes of the keys that open this mailbox: one for each person who has it
+   * (`keys`), and the one in a link (`open`), which can also fetch `offer`.
+   */
+  setDoors(owner, { open = '', keys = [], offer = '' }) {
     this.make();
     this.sql(
-      `INSERT INTO door (owner, friends, invites, month) VALUES (?, ?, ?, ?)
-       ON CONFLICT (owner) DO UPDATE SET friends = excluded.friends, invites = excluded.invites, month = excluded.month
-       WHERE friends <> excluded.friends OR invites <> excluded.invites OR month <> excluded.month`,
-      mailbox(owner), friends, invites, thisMonth(),
+      `INSERT INTO doors (owner, open, keys, offer, month) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (owner) DO UPDATE SET open = excluded.open, keys = excluded.keys,
+         offer = excluded.offer, month = excluded.month`,
+      box(owner), open, keys.join(' '), offer, thisMonth(),
     );
   }
-  /** Whose key it is: FRIEND, INVITE or null. */
+  /** Which key it is, or null for one that does not open anything. */
   opens(owner, door) {
-    const [row] = this.sql('SELECT friends, invites FROM door WHERE owner = ?', mailbox(owner));
+    const [row] = this.sql('SELECT open, keys FROM doors WHERE owner = ?', box(owner));
     if (!row) return null;
-    const given = createHash('sha256').update(Buffer.from(door, 'base64url')).digest();
-    const same = (hash) => timingSafeEqual(given, Buffer.from(hash, 'hex'));
-    return same(row.friends) ? FRIEND : same(row.invites) ? INVITE : null;
+    const given = Buffer.from(sha(Buffer.from(door, 'base64url')), 'hex');
+    const same = (hash) => hash.length === 64 && timingSafeEqual(given, Buffer.from(hash, 'hex'));
+    return same(row.open) ? OPEN : (row.keys.split(' ').find(same)?.slice(0, 16) ?? null);
+  }
+  /** The public key a link is about. Whoever has the link checks it. */
+  offer(owner, door) {
+    if (this.opens(owner, door) !== OPEN) return null;
+    return this.sql('SELECT offer FROM doors WHERE owner = ?', box(owner))[0].offer || null;
   }
   /**
-   * Returns the row. Safe to retry. Three fifths are only for friends' unsigned
-   * mail, which counts together: null when that is full. IDs cost nothing, so
-   * everybody else shares the other two, whoever they say they are. One sender,
-   * or all mail through invite links, gets one fifth.
+   * Returns the row, or null when there is no room. Safe to retry. One key gets
+   * three fifths at most. What comes through a link gets one fifth, and is never
+   * told that it is full: room again would mean that the phone was online.
    */
-  add(owner, sender, mid, body) {
+  add(owner, via, mid, body) {
     this.make();
-    const friend = sender === FRIEND, friends = tag(owner, FRIEND);
-    mid = tag(owner, sender, mid);
-    sender = tag(owner, sender);
-    owner = mailbox(owner);
-    const [old] = this.sql(
-      'SELECT seq FROM queue WHERE owner = ? AND sender = ? AND mid = ?', owner, sender, mid,
-    );
-    if (old) return { seq: Number(old.seq), sender, mid, body, repeat: true };
-    if (friend) {
-      const [own] = this.sql(
-        'SELECT COUNT(*) AS n FROM queue WHERE owner = ? AND sender = ?', owner, sender,
+    mid = tag(owner, mid);
+    owner = box(owner);
+    const [old] = this.sql('SELECT seq FROM mail WHERE owner = ? AND mid = ?', owner, mid);
+    if (old) return { seq: Number(old.seq), repeat: true };
+    const count = (query, ...v) => Number(this.sql(`SELECT COUNT(*) AS n FROM mail WHERE ${query}`, ...v)[0].n);
+    if (via === OPEN)
+      this.sql(
+        `DELETE FROM mail WHERE seq IN (
+           SELECT seq FROM mail WHERE owner = ? AND via = ? ORDER BY seq DESC LIMIT -1 OFFSET ?)`,
+        owner, via, Math.max(0, Math.ceil(this.max / 5) - 1),
       );
-      if (own.n >= Math.ceil((this.max * 3) / 5)) return null;
-    }
+    else if (
+      count('owner = ? AND via = ?', owner, via) >= Math.ceil((this.max * 3) / 5) ||
+      count('owner = ? AND via <> ?', owner, OPEN) >= Math.ceil((this.max * 4) / 5)
+    )
+      return null;
     const [row] = this.sql(
-      'INSERT INTO queue (owner, sender, mid, body, at) VALUES (?, ?, ?, ?, ?) RETURNING seq',
-      owner, sender, mid, body, Math.floor(Date.now() / hour) * hour,
+      'INSERT INTO mail (owner, via, mid, body, at) VALUES (?, ?, ?, ?, ?) RETURNING seq',
+      owner, via, mid, body, Math.floor(Date.now() / hour) * hour,
     );
-    if (!friend) this.#makeRoom(owner, sender, friends);
-    return { seq: Number(row.seq), sender, mid, body };
-  }
-  /**
-   * Strangers are never told that there is no room. They could fill it, and
-   * room again would mean that the phone was online. Instead the oldest message
-   * of whoever has the most here makes way. Phones repeat their requests.
-   */
-  #makeRoom(owner, sender, friends) {
-    this.sql(
-      `DELETE FROM queue WHERE seq IN (
-         SELECT seq FROM queue WHERE owner = ? AND sender = ? ORDER BY seq DESC LIMIT -1 OFFSET ?)`,
-      owner, sender, Math.ceil(this.max / 5),
-    );
-    this.sql(
-      `DELETE FROM queue WHERE seq IN (
-         SELECT MIN(seq) FROM queue WHERE owner = ? AND sender <> ? GROUP BY sender
-         HAVING (SELECT COUNT(*) FROM queue WHERE owner = ? AND sender <> ?) > ?
-         ORDER BY COUNT(*) DESC, MIN(seq) LIMIT 1)`,
-      owner, friends, owner, friends, Math.floor((this.max * 2) / 5),
-    );
+    return { seq: Number(row.seq) };
   }
   after(owner, seq) {
     return this.sql(
-      'SELECT * FROM queue WHERE owner = ? AND seq > ? ORDER BY seq LIMIT 100', mailbox(owner), seq,
+      'SELECT seq, body, at FROM mail WHERE owner = ? AND seq > ? ORDER BY seq LIMIT 100', box(owner), seq,
     );
   }
   /** Sent up to `seq` but not confirmed yet. */
   unconfirmed(owner, seq) {
-    return this.sql('SELECT seq FROM queue WHERE owner = ? AND seq <= ?', mailbox(owner), seq).map((r) =>
-      Number(r.seq),
-    );
+    return this.sql('SELECT seq FROM mail WHERE owner = ? AND seq <= ?', box(owner), seq).map((r) => Number(r.seq));
   }
   ack(owner, seq) {
-    this.sql('DELETE FROM queue WHERE owner = ? AND seq = ?', mailbox(owner), seq);
+    this.sql('DELETE FROM mail WHERE owner = ? AND seq = ?', box(owner), seq);
+  }
+  /** The chat is over. Nothing of it stays. */
+  drop(owner) {
+    this.sql('DELETE FROM mail WHERE owner = ?', box(owner));
+    this.sql('DELETE FROM doors WHERE owner = ?', box(owner));
   }
   sweep() {
-    this.sql('DELETE FROM queue WHERE at < ?', Date.now() - this.ttl);
-    this.sql('DELETE FROM door WHERE month < ?', thisMonth() - DOOR_MONTHS);
+    this.#sweepOld();
+    this.sql('DELETE FROM mail WHERE at < ?', Date.now() - this.ttl);
+    this.sql('DELETE FROM doors WHERE month < ?', thisMonth() - KEEP_MONTHS);
   }
+  /** Mail from before every chat had its own mailbox. Nobody can collect it. */
+  #sweepOld() {
+    if (!this.old) return;
+    this.raw('DELETE FROM queue WHERE at < ?', Date.now() - this.ttl);
+    if (this.raw('SELECT 1 FROM queue LIMIT 1').length) return;
+    for (const name of ['queue', 'door']) this.raw(`DROP TABLE IF EXISTS ${name}`);
+    this.old = false;
+  }
+  get waiting() {
+    return this.sql('SELECT 1 FROM mail LIMIT 1').length > 0;
+  }
+  /** Whether there is anything at all. */
   get empty() {
-    return this.sql('SELECT 1 FROM queue LIMIT 1').length === 0;
+    return !this.old && !this.waiting && this.sql('SELECT 1 FROM doors LIMIT 1').length === 0;
   }
 }

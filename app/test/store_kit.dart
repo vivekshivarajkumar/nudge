@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:nudge/core/chat_log.dart';
 import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/identity.dart';
+import 'package:nudge/core/mailbox.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -122,6 +124,16 @@ class _Folder implements Directory {
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
+
+/// A link to [id], with made-up keys.
+Invite inviteOf(String id, {String? host, bool group = false}) => Invite(
+  id,
+  keyText(List.filled(16, 1)),
+  Uint8List(32)..fillRange(0, 32, 2),
+  Uint8List(16)..fillRange(0, 16, 3),
+  host: host,
+  group: group,
+);
 
 final _phones = <String, ChatLog>{};
 var _made = 0;

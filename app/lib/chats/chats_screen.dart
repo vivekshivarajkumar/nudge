@@ -21,6 +21,7 @@ import '../stickers/sticker_view.dart';
 import '../widgets/common.dart';
 import 'add_friend.dart';
 import 'chat_screen.dart';
+import 'group_page.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
 import 'open_locks.dart';
@@ -87,21 +88,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 c.pinned ? 'Unpin' : 'Pin to top',
                 () => store.togglePin(c),
               ),
-              item(
-                c.hidden ? Cute.unlock : Cute.lock,
-                c.hidden ? 'Unhide chat' : 'Hide chat',
-                () async {
-                  // Without a pattern there is nothing to hide it behind.
-                  if (!c.hidden && !store.hasPattern) {
-                    if (!await askWho(context)) return;
-                  }
-                  store.setHidden(c, !c.hidden);
-                },
-                note: c.hidden
-                    ? 'Show it in the normal list again'
-                    : 'Tap the logo beside Nudge to see it later',
-              ),
-              if (!c.isDemo)
+              if (c.group == null)
+                item(
+                  c.hidden ? Cute.unlock : Cute.lock,
+                  c.hidden ? 'Unhide chat' : 'Hide chat',
+                  () async {
+                    // Without a pattern there is nothing to hide it behind.
+                    if (!c.hidden && !store.hasPattern) {
+                      if (!await askWho(context)) return;
+                    }
+                    store.setHidden(c, !c.hidden);
+                  },
+                  note: c.hidden
+                      ? 'Show it in the normal list again'
+                      : 'Tap the logo beside Nudge to see it later',
+                ),
+              if (c.direct)
                 item(
                   Cute.close,
                   'Block',
@@ -111,8 +113,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
               item(Cute.trash, 'Delete chat', () async {
                 if (await confirm(
                   context,
-                  'Delete chat with ${c.title}?',
-                  c.request
+                  c.group != null
+                      ? 'Delete ${c.title}?'
+                      : 'Delete chat with ${c.title}?',
+                  c.group != null
+                      ? c.group!.isIn
+                            ? 'Its messages cannot be recovered. You stay in '
+                                  'the group until you leave it.'
+                            : 'Its messages cannot be recovered.'
+                      : c.request
                       ? 'Its messages cannot be recovered.'
                       : 'Its messages cannot be recovered. ${c.title} stays '
                             'your friend: find them under + at the top.',
@@ -172,9 +181,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     ),
                     const SizedBox(width: 10),
                     RoundButton.onColor(
-                      Cute.add,
-                      tooltip: 'Add a friend',
-                      onPressed: () => showAddFriend(context),
+                      Cute.group,
+                      tooltip: 'New group',
+                      onPressed: () => newGroupSheet(context),
                     ),
                   ],
                 ),
@@ -550,7 +559,13 @@ class _ChatRow extends StatelessWidget {
     final skin = context.skin;
     final m = chat.last;
     final unread = chat.unread > 0;
-    final you = m != null && m.mine ? 'You: ' : '';
+    final you = m == null
+        ? ''
+        : m.mine
+        ? 'You: '
+        : chat.group != null && !m.isLine
+        ? '${chat.author(m)}: '
+        : '';
     final typing = StoreScope.of(context).isTyping(chat);
     final text = switch (m?.kind) {
       _ when typing => 'typing…',
@@ -569,9 +584,13 @@ class _ChatRow extends StatelessWidget {
             : chat.request
             ? 'Wants to chat'
             : 'Opened your invite',
+      MsgKind.nudge when chat.group != null =>
+        '${chat.author(m!)} nudged everybody 💗',
       MsgKind.nudge => '${m!.mine ? 'You nudged' : 'Nudged you'} 💗',
       MsgKind.nick => nickLine(m!, chat),
       MsgKind.theme => themeLine(m!, chat),
+      MsgKind.invited => '$you${Alerts.describe(m!)}',
+      MsgKind.event => m!.body,
       MsgKind.named => '$you${namedOf(m!.body)?.$2 ?? ''}',
       MsgKind.voice || MsgKind.added => '$you${Alerts.describe(m!)}',
     };
@@ -584,12 +603,7 @@ class _ChatRow extends StatelessWidget {
           children: [
             chat.hidden
                 ? _HiddenPicture(chat)
-                : ProfilePicture(
-                    chat.face,
-                    chat.title,
-                    size: 54,
-                    fresh: unread,
-                  ),
+                : ChatPicture(chat, size: 54, fresh: unread),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -758,6 +772,11 @@ class _Empty extends StatelessWidget {
               icon: CuteIcon(Cute.share, size: 22, color: skin.onStrong),
               label: const Text('Share my link'),
             ),
+          ),
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: () => showAddFriend(context),
+            child: const Text('Scan a code or paste a link'),
           ),
         ],
       ),

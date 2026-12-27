@@ -12,10 +12,15 @@ val keyFolder = rootProject.file("../../signing-keys")
 val keyFile = keyFolder.resolve("key.properties")
 val keys = Properties().apply { if (keyFile.exists()) keyFile.inputStream().use { load(it) } }
 
-// The server whose invite links this build opens: --dart-define=DOMAIN=...
-val inviteHost = (project.findProperty("dart-defines") as String? ?: "").split(",")
+val defines = (project.findProperty("dart-defines") as String? ?: "").split(",")
     .filter { it.isNotEmpty() }.map { String(Base64.getDecoder().decode(it)) }
-    .firstOrNull { it.startsWith("DOMAIN=") }?.substringAfter("=") ?: "localhost"
+    .associate { it.substringBefore("=") to it.substringAfter("=") }
+
+// The server whose invite links this build opens: --dart-define=DOMAIN=...
+val inviteHost = defines["DOMAIN"] ?: "localhost"
+
+// For trying things out beside the real app: --dart-define=TEST_APP=1
+val testApp = defines["TEST_APP"] == "1"
 
 android {
     namespace = "com.fastapps.nudge"
@@ -29,7 +34,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.fastapps.nudge" // can never change once people have installed it
+        // Can never change once people have installed it.
+        applicationId = "com.fastapps.nudge" + if (testApp) ".test" else ""
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26 // notification channels
@@ -41,6 +47,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["inviteHost"] = inviteHost
+        manifestPlaceholders["appName"] = if (testApp) "Nudge Test" else "Nudge"
     }
 
     signingConfigs {

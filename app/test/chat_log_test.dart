@@ -7,7 +7,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/chat_log.dart';
 import 'package:nudge/core/crypto.dart';
-import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -181,7 +180,7 @@ void main() {
     final s = await store();
     s.saveProfile((p) => p.name = 'Meenakshi');
     final id = Account.fromSeed(na, na.randombytes.buf(32)).id;
-    final c = s.addFriend(Invite(id))!;
+    final c = s.addFriend(inviteOf(id))!;
     s.send(c, MsgKind.text, 'top secret words');
     s.setHidden(c, true);
     await s.log.save({}, s.log.saved == null ? [c] : []);
@@ -194,7 +193,7 @@ void main() {
   test('deleted messages leave the file when you leave the app', () async {
     final s = await store();
     final id = Account.fromSeed(na, na.randombytes.buf(32)).id;
-    final c = s.addFriend(Invite(id))!;
+    final c = s.addFriend(inviteOf(id))!;
     s.send(c, MsgKind.text, 'x' * 5000);
     await s.log.save({}, s.friends);
     s.deleteMessage(c, c.messages.last);
@@ -213,7 +212,7 @@ void main() {
     ];
     old.saveProfile((p) => p.name = 'Meena');
     for (final id in ids) {
-      final c = old.addFriend(Invite(id))!;
+      final c = old.addFriend(inviteOf(id))!;
       for (var i = 0; i < 50; i++) {
         old.send(c, MsgKind.text, 'வணக்கம் $i 💕');
       }

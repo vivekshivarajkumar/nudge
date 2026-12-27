@@ -10,7 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/chat_log.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
-import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/transport.dart';
@@ -18,6 +17,8 @@ import 'package:nudge/core/vault.dart';
 import 'package:nudge/voice/voice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import 'store_kit.dart';
 
 final na = SodiumSumoInit.init() as SodiumSumo;
 const dots = [0, 1, 2, 5], wrong = [0, 3, 6, 7];
@@ -134,7 +135,7 @@ void main() {
 
   test('without the pattern nothing of a hidden chat can be read', () async {
     final s = await start();
-    final id = person(), c = s.addFriend(Invite(id))!;
+    final id = person(), c = s.addFriend(inviteOf(id))!;
     await hear(id, 'the secret garden');
     s.send(c, MsgKind.text, 'my secret answer');
     s.setNick(c, 'Sweetpea');
@@ -176,7 +177,7 @@ void main() {
 
   test('what happens in the dark is there after a restart', () async {
     var s = await start();
-    final id = person(), c = s.addFriend(Invite(id))!;
+    final id = person(), c = s.addFriend(inviteOf(id))!;
     await hear(id, 'one', id: 'a' * 32);
     s.send(c, MsgKind.text, 'mine');
     final mine = c.messages.last.id;
@@ -196,7 +197,7 @@ void main() {
     await calm();
     s = await start();
     expect(s.friends, isEmpty);
-    expect(s.addFriend(Invite(id)), isNull, reason: 'still hidden');
+    expect(s.addFriend(inviteOf(id)), isNull, reason: 'still hidden');
     await hear(id, 'three');
     await hear(id, 'one', id: 'a' * 32); // was already there once
     s = await start();
@@ -220,7 +221,7 @@ void main() {
     var s = await start();
     final ids = [for (var i = 0; i < 3; i++) person()];
     for (final id in ids) {
-      s.addFriend(Invite(id));
+      s.addFriend(inviteOf(id));
       await hear(id, 'from ${ids.indexOf(id)}');
     }
     s.setHidden(s.chatById(ids[1])!, true);
@@ -255,7 +256,7 @@ void main() {
     await s.setPattern(dots);
     await s.lock();
     for (final id in [a, b]) {
-      s.addFriend(Invite(id));
+      s.addFriend(inviteOf(id));
       await hear(id, 'words of ${id.substring(0, 6)}');
       s.setHidden(s.chatById(id)!, true);
     }
@@ -285,7 +286,7 @@ void main() {
 
   test('voice messages are locked with their chat', () async {
     var s = await start();
-    final id = person(), c = s.addFriend(Invite(id))!;
+    final id = person(), c = s.addFriend(inviteOf(id))!;
     final sound = utf8.encode('spoken secret ' * 20);
     Future<void> talk(String file) async {
       await line.onPart(Part(file, file, 0, sound, id));
@@ -326,7 +327,7 @@ void main() {
 
   test('messages waiting to go out leave while it is locked', () async {
     final s = await start();
-    final id = person(), c = s.addFriend(Invite(id))!;
+    final id = person(), c = s.addFriend(inviteOf(id))!;
     await s.setPattern(dots);
     s.setHidden(c, true);
     s.send(c, MsgKind.text, 'on its way');
@@ -345,7 +346,7 @@ void main() {
 
   test('leaving while the pattern is checked keeps it locked', () async {
     final s = await start();
-    final id = person(), c = s.addFriend(Invite(id))!;
+    final id = person(), c = s.addFriend(inviteOf(id))!;
     await hear(id, 'garden');
     await s.setPattern(dots);
     s.setHidden(c, true);
@@ -367,7 +368,7 @@ void main() {
 
   test('a full phone never loses a hidden chat', () async {
     var s = await start();
-    final id = person(), c = s.addFriend(Invite(id))!;
+    final id = person(), c = s.addFriend(inviteOf(id))!;
     await s.setPattern(dots);
     s.setHidden(c, true);
     await hear(id, 'kept');
@@ -393,7 +394,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         final id = person();
         want[id] = [];
-        s.addFriend(Invite(id));
+        s.addFriend(inviteOf(id));
       }
       await s.setPattern(dots);
       for (var i = 0; i < 60; i++) {
@@ -456,7 +457,7 @@ void main() {
       final ids = [person(), person()];
       final want = {for (final id in ids) id: <String>[]};
       for (final id in ids) {
-        s.addFriend(Invite(id));
+        s.addFriend(inviteOf(id));
       }
       await s.setPattern(dots);
       for (var i = 0; i < 14; i++) {
