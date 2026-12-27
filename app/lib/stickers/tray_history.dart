@@ -62,22 +62,25 @@ class TrayHistory {
       return;
     }
     final body = m.body;
+    AddedPack? holding(String body) =>
+        installed.where((p) => p.stickers.contains(body)).firstOrNull;
     String? pack;
     if (m.kind == MsgKind.added) {
-      final local = installed
-          .where((p) => p.stickers.contains(body))
-          .firstOrNull;
+      final local = holding(body);
       if (local == null) return;
       if (!local.loose) pack = local.key;
     } else {
       final id = namedOf(body)?.$1 ?? body;
       if (!isSticker(id)) return;
-      pack = builtInPacks
-          .where((p) => p.stickers.any((s) => s.id == id))
-          .firstOrNull
-          ?.stickers
-          .first
-          .id;
+      // A merged pack may have built-in ones as well.
+      pack =
+          holding(id)?.key ??
+          builtInPacks
+              .where((p) => p.stickers.any((s) => s.id == id))
+              .firstOrNull
+              ?.stickers
+              .first
+              .id;
     }
     remember(RecentKind.sticker, body);
     if (pack == null) return;
@@ -98,6 +101,13 @@ class TrayHistory {
   void forgetPack(String id) {
     placed.remove(id);
     _uses.removeWhere((key) => key == id);
+  }
+
+  void mergePacks(Set<String> ids, String into) {
+    for (final (i, id) in _uses.indexed) {
+      if (ids.contains(id)) _uses[i] = into;
+    }
+    placed.add(into);
   }
 
   Map<String, int> scores() {

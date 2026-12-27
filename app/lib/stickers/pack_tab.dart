@@ -30,6 +30,7 @@ class PackTab {
       : AddedSticker(bodies.first, size: size);
 
   int get count => bodies.length;
+  String get size => count == 1 ? '1 sticker' : '$count stickers';
 
   /// As it is now, or null once nothing is left of it.
   static PackTab? find(Store store, String id) => [

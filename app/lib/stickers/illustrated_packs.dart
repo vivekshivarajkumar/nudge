@@ -3,78 +3,6 @@ part of 'sticker_data.dart';
 // IDs are sent over the wire and must stay attached to the same artwork.
 const packs = [
   StickerPack(
-    "Oye Yaar",
-    "Friends",
-    [
-      Sticker.asset('yaar_0', "Oye!", [
-        "oye",
-        "oi",
-        "hi",
-        "hey",
-        "hello",
-        "hii",
-        "wassup",
-        "heyy",
-      ]),
-      Sticker.asset('yaar_1', "Haha!", [
-        "haha",
-        "hahaha",
-        "hehe",
-        "lol",
-        "lmao",
-        "rofl",
-        "funny",
-        "😂",
-      ]),
-      Sticker.asset('yaar_2', "Haw!", [
-        "haw",
-        "haww",
-        "omg",
-        "shocked",
-        "oops",
-        "😱",
-      ]),
-      Sticker.asset('yaar_3', "Sahi hai", [
-        "sahi",
-        "sahi hai",
-        "cool",
-        "nice",
-        "great",
-        "😎",
-      ]),
-      Sticker.asset('yaar_4', "Bas kar!", [
-        "bas kar",
-        "bas karo",
-        "enough",
-        "stop",
-        "बस करो",
-      ]),
-      Sticker.asset('yaar_5', "On my way", [
-        "on my way",
-        "omw",
-        "coming",
-        "running late",
-        "late",
-      ]),
-      Sticker.asset('yaar_6', "Chai?", ["chai", "tea", "chai pe", "चाय"]),
-      Sticker.asset('yaar_7', "Sorry yaar", [
-        "sorry",
-        "sorry yaar",
-        "maaf",
-        "sry",
-        "sorry bro",
-      ]),
-      Sticker.asset('yaar_8', "Kuch bhi!", [
-        "kuch bhi",
-        "whatever",
-        "nonsense",
-        "seriously",
-        "🙄",
-      ]),
-    ],
-    tags: ["hinglish", "hindi", "english"],
-  ),
-  StickerPack(
     "Panda & Chiku",
     "Kawaii",
     [
@@ -238,6 +166,78 @@ const packs = [
 
 /// Taken out of the app. Messages that used them still show.
 const _withdrawn = [
+  StickerPack(
+    "Oye Yaar",
+    "Friends",
+    [
+      Sticker.asset('yaar_0', "Oye!", [
+        "oye",
+        "oi",
+        "hi",
+        "hey",
+        "hello",
+        "hii",
+        "wassup",
+        "heyy",
+      ]),
+      Sticker.asset('yaar_1', "Haha!", [
+        "haha",
+        "hahaha",
+        "hehe",
+        "lol",
+        "lmao",
+        "rofl",
+        "funny",
+        "😂",
+      ]),
+      Sticker.asset('yaar_2', "Haw!", [
+        "haw",
+        "haww",
+        "omg",
+        "shocked",
+        "oops",
+        "😱",
+      ]),
+      Sticker.asset('yaar_3', "Sahi hai", [
+        "sahi",
+        "sahi hai",
+        "cool",
+        "nice",
+        "great",
+        "😎",
+      ]),
+      Sticker.asset('yaar_4', "Bas kar!", [
+        "bas kar",
+        "bas karo",
+        "enough",
+        "stop",
+        "बस करो",
+      ]),
+      Sticker.asset('yaar_5', "On my way", [
+        "on my way",
+        "omw",
+        "coming",
+        "running late",
+        "late",
+      ]),
+      Sticker.asset('yaar_6', "Chai?", ["chai", "tea", "chai pe", "चाय"]),
+      Sticker.asset('yaar_7', "Sorry yaar", [
+        "sorry",
+        "sorry yaar",
+        "maaf",
+        "sry",
+        "sorry bro",
+      ]),
+      Sticker.asset('yaar_8', "Kuch bhi!", [
+        "kuch bhi",
+        "whatever",
+        "nonsense",
+        "seriously",
+        "🙄",
+      ]),
+    ],
+    tags: ["hinglish", "hindi", "english"],
+  ),
   StickerPack("Hyderabad Gang", "Telugu", [
     Sticker.asset('telugu_0', "Arey!", [
       "arey",

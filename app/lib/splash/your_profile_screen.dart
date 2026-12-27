@@ -206,46 +206,8 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                       words: true,
                       onSubmitted: (_) => _continue(),
                     ),
-                    const SizedBox(height: 22),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 4, bottom: 8),
-                        child: Text(
-                          'Server',
-                          style: TextStyle(
-                            color: skin.ink,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        for (final (own, title, note) in const [
-                          (false, 'Nudge main', 'Ready to use'),
-                          (true, 'Self-hosted', 'Your own server'),
-                        ]) ...[
-                          if (own) const SizedBox(width: 10),
-                          Expanded(
-                            child: _Choice(
-                              title,
-                              note,
-                              on: _own == own,
-                              onTap: _leaving
-                                  ? null
-                                  : () => setState(() {
-                                      _own = own;
-                                      _problem = null;
-                                    }),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
                     if (_own) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       PillField(
                         controller: _address,
                         hint: 'https://chat.example.com',
@@ -277,57 +239,51 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                             : _continue,
                       ),
                     ),
+                    const SizedBox(height: 14),
+                    // One quiet line: nearly everyone stays on nudge-main.
+                    Text.rich(
+                      TextSpan(
+                        text: _own
+                            ? 'Using your own server'
+                            : 'Using nudge-main',
+                        children: [
+                          const TextSpan(text: '  ·  '),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: _leaving
+                                  ? null
+                                  : () => setState(() {
+                                      _own = !_own;
+                                      _problem = null;
+                                    }),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 10,
+                                ),
+                                child: Text(
+                                  _own ? 'Use nudge-main' : 'Edit',
+                                  semanticsLabel: _own ? null : 'Edit server',
+                                  style: TextStyle(
+                                    color: skin.accent,
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: skin.muted, fontSize: 14.5),
+                    ),
                   ],
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Choice extends StatelessWidget {
-  final String title, note;
-  final bool on;
-  final VoidCallback? onTap;
-  const _Choice(this.title, this.note, {required this.on, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final skin = context.skin;
-    return Semantics(
-      button: true,
-      selected: on,
-      child: Material(
-        color: skin.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(
-            width: 2.5,
-            color: on ? skin.accent : Colors.transparent,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: skin.ink,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(note, style: TextStyle(color: skin.muted, fontSize: 14)),
-              ],
-            ),
           ),
         ),
       ),

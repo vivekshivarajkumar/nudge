@@ -181,7 +181,6 @@ void main() {
   );
   // One tap on the bin and one to confirm, wherever a pack is shown.
   for (final (where, page) in [
-    ('the Stickers tab', () => const PacksScreen() as Widget),
     ('the tray', tray),
     ('its own page', () => const PacksScreen() as Widget),
   ]) {
@@ -262,17 +261,14 @@ void main() {
       s.unpinned.add(id);
     }
     await show(t, s, const Scaffold(body: PacksScreen()));
-    Future<void> drag(String name, String to, double by) async {
+    Future<void> drag(String name, Finder to, double by) async {
       final handle = find.descendant(
         of: find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
         matching: find.byIcon(Icons.drag_handle_rounded),
       );
       final g = await t.startGesture(t.getCenter(handle));
       await t.pump(const Duration(milliseconds: 100));
-      final end = Offset(
-        t.getCenter(handle).dx,
-        t.getCenter(find.text(to)).dy + by,
-      );
+      final end = Offset(t.getCenter(handle).dx, t.getCenter(to).dy + by);
       for (var i = 1; i <= 10; i++) {
         await g.moveTo(Offset.lerp(t.getCenter(handle), end, i / 10)!);
         await t.pump(const Duration(milliseconds: 60));
@@ -282,9 +278,9 @@ void main() {
       await settle(t);
     }
 
-    await drag('Pets', 'Not pinned', 60);
+    await drag('Pets', find.byKey(const ValueKey('not pinned')), 60);
     expect(s.unpinned, contains('local:pets'));
-    await drag('Pets', 'Pinned', 60);
+    await drag('Pets', find.text('Pinned'), 60);
     expect(s.unpinned, isNot(contains('local:pets')));
     expect(PackTab.ordered(s).first.id, 'local:pets');
     expect(PackTab.ordered(s).map((p) => p.id).toSet(), all.toSet());
@@ -328,9 +324,9 @@ void main() {
 
     // The first time it asks for a pattern, and hides nothing without one.
     await show(t, s, const Scaffold(body: PacksScreen()));
-    await t.tap(find.text('Pets'));
-    await settle(t);
-    await t.tap(find.text('Hide pack'));
+    expect(find.byTooltip('Delete Pets'), findsNothing, reason: 'it is inside');
+    expect(s.hiddenPacks, isEmpty);
+    await t.tap(find.byTooltip('Hide Pets'));
     await settle(t);
     expect(s.hiddenPacks, isEmpty);
     await draw(dots);
@@ -345,7 +341,7 @@ void main() {
     expect(inTray, findsOneWidget);
 
     await show(t, s, const Scaffold(body: PacksScreen()));
-    await tapHidden('Hidden packs');
+    await tapHidden('Hidden packs (1)');
     expect(find.text('Pets'), findsNothing);
     await draw([6, 7, 8, 5]);
     expect(find.text('Wrong pattern, try again'), findsOneWidget);
@@ -364,7 +360,7 @@ void main() {
     expect(s.tuckedAway, isEmpty);
     s.pinPack('local:pets', false);
     expect(s.tuckedAway, s.myStickers.single.stickers.toSet());
-    await tapHidden('Close hidden packs');
+    await tapHidden('Close hidden packs (1)');
     expect(find.text('Pets'), findsNothing);
     expect(t.takeException(), isNull);
 
@@ -375,6 +371,124 @@ void main() {
     copy.resetHidden();
     expect(copy.myStickers, isEmpty);
     expect(copy.hiddenPacks, isEmpty);
+  });
+
+  testWidgets('pinned packs come first among the hidden ones too', (t) async {
+    final s = await open();
+    for (final name in ['One', 'Two', 'Three']) {
+      s.myStickers.add(AddedPack(name, ['${newId()}|1'], localId: name));
+      s.hidePack('local:$name', true);
+      s.pinPack('local:$name', false);
+    }
+    s.openPacks(true);
+    await show(t, s, const Scaffold(body: PacksScreen()));
+    List<String> order() => ['One', 'Two', 'Three']
+      ..sort(
+        (a, b) => t
+            .getTopLeft(find.text(a))
+            .dy
+            .compareTo(t.getTopLeft(find.text(b)).dy),
+      );
+    final last = order().last;
+    await t.ensureVisible(find.byTooltip('Pin $last'));
+    await t.pump();
+    await t.tap(find.byTooltip('Pin $last'));
+    await settle(t);
+    expect(order().first, last);
+    await t.tap(find.byTooltip('Unpin $last'));
+    await settle(t);
+    expect(order().last, last);
+  });
+
+  testWidgets('holding a pack merges it with another', (t) async {
+    final s = await withPets();
+    final pets = [...s.myStickers.single.stickers];
+    s.myStickers.add(
+      AddedPack('Spicy', ['${newId()}|1'], catalogId: 'spicy', hash: 'x'),
+    );
+    s.myStickers.add(AddedPack('Secret', ['${newId()}|1'], localId: 'secret'));
+    s.hidePack('local:secret', true);
+    s.favorites.add('local:pets');
+    final kylo = [for (final x in friendsPack.stickers) x.id];
+    s.trayHistory.remember(RecentKind.sticker, pets.first);
+    await show(t, s, const Scaffold(body: PacksScreen()));
+
+    Future<void> merge(String a, String b) async {
+      await t.longPress(find.text(a));
+      await settle(t);
+      expect(find.text('Pick another to merge'), findsOneWidget);
+      await t.longPress(find.text(b));
+      await settle(t);
+      await t.tap(find.text('Merge 2 packs'));
+      await settle(t);
+    }
+
+    // Cancelling changes nothing.
+    await merge('Pets', friendsPack.name);
+    expect(find.text('Pets + ${friendsPack.name}'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    expect(s.myStickers, hasLength(3));
+    await t.tap(find.byTooltip('Stop selecting'));
+    await settle(t);
+    expect(find.text('Merge 2 packs'), findsNothing);
+    expect(find.byTooltip('Hide Pets'), findsOneWidget);
+
+    // Not with a hidden one, or it would come into view.
+    s.openPacks(true);
+    await settle(t);
+    await t.longPress(find.text('Pets'));
+    await settle(t);
+    await t.ensureVisible(find.text('Secret'));
+    await t.pump();
+    await t.tap(find.text('Secret'));
+    await settle(t);
+    expect(find.text('Pick another to merge'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5)); // the notice goes
+    await settle(t);
+    await t.tap(find.byTooltip('Stop selecting'));
+    s.openPacks(false);
+    await settle(t);
+    await t.drag(find.byType(ReorderableListView), const Offset(0, 900));
+    await settle(t);
+
+    // A built-in pack goes into your own one, under a name you choose.
+    await merge('Pets', friendsPack.name);
+    await t.enterText(find.byType(TextFormField), 'Best');
+    await t.tap(find.widgetWithText(FilledButton, 'Merge'));
+    await settle(t);
+    var best = s.myStickers.firstWhere((p) => p.name == 'Best');
+    expect(best.stickers, [...pets, ...kylo]);
+    expect(PackTab.find(s, 'local:pets'), isNull);
+    expect(PackTab.find(s, kylo.first), isNull);
+    expect(s.favorites, {best.key});
+    expect(PackTab.ordered(s).first.id, best.key);
+    expect(s.trayHistory.items, isNotEmpty);
+
+    // Sending a built-in one counts for the pack it is in now.
+    s.trayHistory.sent(
+      Message(MsgKind.sticker, kylo.first, mine: true),
+      s.myStickers,
+    );
+    expect(s.trayHistory.scores(), {best.key: 1});
+
+    // And a downloaded one, which is then no longer tied to the shop.
+    await merge('Spicy', 'Best');
+    await t.tap(find.widgetWithText(FilledButton, 'Merge'));
+    await settle(t);
+    expect(s.installedPack('spicy'), isNull);
+
+    final copy = await open(fresh: false);
+    best = copy.myStickers.firstWhere((p) => p.name == 'Spicy + Best');
+    expect(best.stickers.length, 1 + pets.length + kylo.length);
+    expect(copy.myStickers.map((p) => p.name).toSet(), {
+      'Spicy + Best',
+      'Secret',
+    });
+    expect(copy.trayHistory.scores(), {best.key: 1});
+    await t.pump(const Duration(seconds: 5));
+    await show(t, copy, tray());
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('the shop does not tell that a hidden pack is yours', (t) async {

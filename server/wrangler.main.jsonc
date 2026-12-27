@@ -1,5 +1,5 @@
 {
-  // Nudge main only. For your own server use wrangler.jsonc.
+  // nudge-main only. For your own server use wrangler.jsonc.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nudge",
   "main": "src/worker.js",

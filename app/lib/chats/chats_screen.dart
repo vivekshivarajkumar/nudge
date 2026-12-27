@@ -40,7 +40,7 @@ class ChatsScreen extends StatefulWidget {
 
 class _ChatsScreenState extends State<ChatsScreen> {
   final _middle = GlobalKey(); // of the theme picker
-  var _locking = false, _searching = false, _query = '';
+  var _locking = false;
 
   void _tapMascot() {
     final store = StoreScope.read(context);
@@ -106,7 +106,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   c.request
                       ? 'Its messages cannot be recovered.'
                       : 'Its messages cannot be recovered. ${c.title} stays '
-                            'your friend: find them with search.',
+                            'your friend: find them under + at the top.',
                   'Delete',
                 )) {
                   store.deleteChat(c);
@@ -123,21 +123,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
-    // Searching also finds friends whose chat was deleted.
-    final chats = (_searching ? store.friends : store.visibleChats)
-        .where(
-          (c) => '${c.title}\n${c.name}'.toLowerCase().contains(
-            _query.toLowerCase(),
-          ),
-        )
-        .toList();
+    final chats = store.visibleChats;
     return ValueListenableBuilder(
       valueListenable: widget.dropped,
       builder: (_, down, child) => LookPage(
         colors: skin.backdrop,
         look: store.look,
         open: down && !store.hiddenOpen,
-        planet: !down && !_searching && !_locking,
+        planet: !down && !_locking,
         from: _middle,
         plain: store.hiddenOpen,
         child: child!,
@@ -174,35 +167,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           onTap: _tapMascot,
                         ),
                         Expanded(
-                          child: _searching
-                              ? PillField(
-                                  hint: 'Search friends',
-                                  autofocus: true,
-                                  onChanged: (v) => setState(() => _query = v),
-                                )
-                              : Row(
-                                  children: [
-                                    const Flexible(child: Wordmark(width: 92)),
-                                    if (!store.hiddenOpen && !_locking)
-                                      const Icon(
-                                        Icons.expand_more_rounded,
-                                        size: 20,
-                                        color: Colors.white,
-                                        semanticLabel: 'App themes',
-                                      ),
-                                  ],
+                          child: Row(
+                            children: [
+                              const Flexible(child: Wordmark(width: 92)),
+                              if (!store.hiddenOpen && !_locking)
+                                const Icon(
+                                  Icons.expand_more_rounded,
+                                  size: 20,
+                                  color: Colors.white,
+                                  semanticLabel: 'App themes',
                                 ),
+                            ],
+                          ),
                         ),
                         const SizedBox(width: 10),
-                        RoundButton.onColor(
-                          _searching ? Cute.close : Cute.search,
-                          tooltip: _searching ? 'Close search' : 'Search',
-                          onPressed: () => setState(() {
-                            _searching = !_searching;
-                            _query = '';
-                          }),
-                        ),
-                        const SizedBox(width: 8),
                         RoundButton.onColor(
                           Cute.add,
                           tooltip: 'Add a friend',
@@ -272,7 +250,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// Anywhere on the header but its buttons: show or put away the themes.
   void _tapHeader() {
     if (_locking) return _raise();
-    if (_searching || StoreScope.read(context).hiddenOpen) return;
+    if (StoreScope.read(context).hiddenOpen) return;
     widget.dropped.value = !widget.dropped.value;
   }
 
@@ -342,13 +320,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ),
                     ),
                   ),
-                if (chats.isEmpty && _query.isEmpty && !store.hiddenOpen)
+                if (chats.isEmpty && !store.hiddenOpen)
                   const SliverToBoxAdapter(child: SetUpCard()),
                 if (chats.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _Empty(searching: _query.isNotEmpty),
-                  )
+                  SliverFillRemaining(hasScrollBody: false, child: _Empty())
                 else ...[
                   const SliverToBoxAdapter(child: SizedBox(height: 8)),
                   SliverList.separated(
@@ -367,7 +342,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       onLongPress: () => _options(chats[i]),
                     ),
                   ),
-                  if (_query.isEmpty && !store.hiddenOpen) ...const [
+                  if (!store.hiddenOpen) ...const [
                     SliverToBoxAdapter(child: SetUpCard()),
                     SliverToBoxAdapter(child: _InviteRow()),
                   ],
@@ -718,8 +693,7 @@ class _ChatRow extends StatelessWidget {
 }
 
 class _Empty extends StatelessWidget {
-  final bool searching;
-  const _Empty({required this.searching});
+  const _Empty();
 
   @override
   Widget build(BuildContext context) {
@@ -729,12 +703,10 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          searching
-              ? const NudgeOrb(size: 120, mood: OrbMood.sad, gaze: 0)
-              : const KyloInvite(),
+          const KyloInvite(),
           const SizedBox(height: 12),
           Text(
-            searching ? 'Nobody with that name' : 'Invite your people',
+            'Invite your people',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: skin.ink,
@@ -742,29 +714,28 @@ class _Empty extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          if (!searching) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Send your link. They open it, you chat.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: skin.muted, fontSize: 16),
-            ),
-            const SizedBox(height: 14),
-            Builder(
-              builder: (button) => FilledButton.icon(
-                onPressed: () => shareInvite(button),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(220, 54),
-                  textStyle: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
+
+          const SizedBox(height: 6),
+          Text(
+            'Send your link. They open it, you chat.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: skin.muted, fontSize: 16),
+          ),
+          const SizedBox(height: 14),
+          Builder(
+            builder: (button) => FilledButton.icon(
+              onPressed: () => shareInvite(button),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(220, 54),
+                textStyle: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
                 ),
-                icon: const CuteIcon(Cute.share, size: 22, color: Colors.white),
-                label: const Text('Share my link'),
               ),
+              icon: const CuteIcon(Cute.share, size: 22, color: Colors.white),
+              label: const Text('Share my link'),
             ),
-          ],
+          ),
         ],
       ),
     );

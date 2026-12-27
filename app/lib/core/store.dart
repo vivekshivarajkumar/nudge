@@ -1,3 +1,4 @@
+import '../stickers/pack_tab.dart' show PackTab;
 import '../stickers/tray_history.dart';
 
 import 'dart:io' show Directory;
@@ -1037,6 +1038,36 @@ class Store extends ChangeNotifier {
     pack.stickers
       ..clear()
       ..addAll(now);
+    _commit();
+  }
+
+  /// They become one in the place of the first, with its cover, star and pin.
+  /// The stickers are the same ones, so chats and Recents keep theirs. It is
+  /// your own pack from then on: updates of a downloaded one no longer reach it.
+  void mergePacks(List<PackTab> packs, String name) {
+    final first = packs.first, ids = {for (final p in packs) p.id};
+    final order = PackTab.ordered(this).map((p) => p.id).toList();
+    final made = AddedPack(name, [
+      ...{for (final p in packs) ...p.bodies},
+    ], localId: newId());
+    myStickers.insert(0, made);
+    packOrder = [
+      for (final id in order)
+        if (id == first.id) made.key else if (!ids.contains(id)) id,
+    ];
+    if (favorites.contains(first.id)) favorites.add(made.key);
+    if (unpinned.contains(first.id)) unpinned.add(made.key);
+    if (hiddenPacks.contains(first.id)) hiddenPacks.add(made.key);
+    trayHistory.mergePacks(ids, made.key);
+    for (final p in packs) {
+      switch (p.classic) {
+        case final classic?:
+          _edit(classic).removed.addAll(p.bodies);
+        case null:
+          myStickers.remove(p.added);
+      }
+      _forgetTab(p.id);
+    }
     _commit();
   }
 

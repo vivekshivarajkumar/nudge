@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/identity.dart';
+import '../core/models.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../faces/face.dart';
 import '../widgets/common.dart';
 import '../widgets/nudge_orb.dart';
 import 'chat_screen.dart';
@@ -97,15 +99,21 @@ Future<void> openInvite(BuildContext context, String text) async {
 String shortId(String id) =>
     '${id.substring(0, 6)}...${id.substring(id.length - 6)}';
 
-/// The "+" button: share your link, or paste someone else's.
+/// The "+" button: share your link, paste someone else's, or go back to a
+/// friend whose chat you deleted.
 Future<void> showAddFriend(BuildContext context) async {
-  final link = await showModalBottomSheet<String>(
+  final got = await showModalBottomSheet<Object>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (_) => const _AddFriendSheet(),
   );
-  if (link != null && context.mounted) await openInvite(context, link);
+  if (!context.mounted) return;
+  if (got is String) await openInvite(context, got);
+  if (got is Chat && context.mounted) {
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => ChatScreen(got)));
+  }
 }
 
 class _AddFriendSheet extends StatefulWidget {
@@ -124,70 +132,98 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Add a friend',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Send your link. When they open it, you are added.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: context.skin.muted, fontSize: 15),
-          ),
-          const SizedBox(height: 18),
-          Builder(
-            builder: (button) => BigButton(
-              'Share my invite link',
-              onPressed: () => shareInvite(button),
+  Widget build(BuildContext context) {
+    // Hidden ones are in here only while hidden chats are open.
+    final gone = [
+      for (final c in StoreScope.of(context).friends)
+        if (!c.listed) c,
+    ];
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Add a friend',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
-          ),
-          const SizedBox(height: 22),
-          Container(
-            decoration: BoxDecoration(
-              color: context.skin.page,
-              borderRadius: BorderRadius.circular(27),
+            const SizedBox(height: 6),
+            Text(
+              'Send your link. When they open it, you are added.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.skin.muted, fontSize: 15),
             ),
-            child: Row(
-              children: [
-                const SizedBox(width: 20),
-                Expanded(
-                  child: TextField(
-                    controller: _link,
-                    autocorrect: false,
-                    onSubmitted: (v) => Navigator.pop(context, v),
-                    decoration: InputDecoration(
-                      hintText: 'Paste their invite link',
-                      hintStyle: TextStyle(color: context.skin.muted),
-                      border: InputBorder.none,
+            const SizedBox(height: 18),
+            Builder(
+              builder: (button) => BigButton(
+                'Share my invite link',
+                onPressed: () => shareInvite(button),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Container(
+              decoration: BoxDecoration(
+                color: context.skin.page,
+                borderRadius: BorderRadius.circular(27),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: TextField(
+                      controller: _link,
+                      autocorrect: false,
+                      onSubmitted: (v) => Navigator.pop(context, v),
+                      decoration: InputDecoration(
+                        hintText: 'Paste their invite link',
+                        hintStyle: TextStyle(color: context.skin.muted),
+                        border: InputBorder.none,
+                      ),
                     ),
                   ),
-                ),
-                ListenableBuilder(
-                  listenable: _link,
-                  builder: (_, _) => TextButton(
-                    onPressed: _link.text.trim().isEmpty
-                        ? null
-                        : () => Navigator.pop(context, _link.text),
-                    child: const Text('Add'),
+                  ListenableBuilder(
+                    listenable: _link,
+                    builder: (_, _) => TextButton(
+                      onPressed: _link.text.trim().isEmpty
+                          ? null
+                          : () => Navigator.pop(context, _link.text),
+                      child: const Text('Add'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-              ],
+                  const SizedBox(width: 8),
+                ],
+              ),
             ),
-          ),
-        ],
+            if (gone.isNotEmpty) ...[
+              const SizedBox(height: 22),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Already your friends',
+                  style: TextStyle(color: context.skin.muted, fontSize: 15),
+                ),
+              ),
+              for (final c in gone)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: ProfilePicture(c.face, c.title, size: 46),
+                  title: Text(c.title, style: context.skin.rowTitle),
+                  subtitle: Text(
+                    'You deleted this chat',
+                    style: context.skin.rowNote,
+                  ),
+                  onTap: () => Navigator.pop(context, c),
+                ),
+            ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -52,7 +52,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   // sticker, ring radius, starting angle, size
   static const _orbit = [
-    ('yaar_1', 80.0, .4, 54.0),
+    ('tiny_1', 80.0, .4, 54.0),
     ('pals_0', 80.0, 2.5, 50.0),
     ('mochi_6', 80.0, 4.6, 50.0),
     ('mochi_0', 140.0, 1.1, 70.0),

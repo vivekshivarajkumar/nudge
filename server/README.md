@@ -28,7 +28,7 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted one-t
 The protocol code is shared. `npm test` checks the Node version; the same tests run against the Worker with `npx wrangler dev --port 8799 --var DOMAIN:chat.test --var RATE_PER_SEC:1000 --var RATE_BURST:2000`, then `WORKER_PORT=8799 npm test`.
 
 - **Node:** `src/server.js`, one SQLite file.
-- **Cloudflare:** `src/worker.js`, with `wrangler.jsonc` for your own server and `wrangler.main.jsonc` for Nudge main. Each phone has its own Durable Object holding its connection and its own SQLite queue. It is not D1.
+- **Cloudflare:** `src/worker.js`, with `wrangler.jsonc` for your own server and `wrangler.main.jsonc` for nudge-main. Each phone has its own Durable Object holding its connection and its own SQLite queue. It is not D1.
 
 ## Your own server
 The steps are in the [main README](../README.md#run-your-own-server). Good to know:
@@ -38,11 +38,11 @@ The steps are in the [main README](../README.md#run-your-own-server). Good to kn
 - **Without Docker:** `DOMAIN=chat.example.com TRUST_PROXY=1 npm start`, behind any proxy that adds HTTPS and `X-Forwarded-For`. The app refuses a server without HTTPS.
 - **One container:** `docker compose` starts two, this server and Caddy for HTTPS. If something in front already adds HTTPS, run only the server: `docker build -t nudge-server .` then `docker run -d --restart unless-stopped -e DOMAIN=chat.example.com -e TRUST_PROXY=1 -p 127.0.0.1:5280:5280 -v nudge-messages:/app/data nudge-server`, and point the proxy at port 5280.
 - **Check it:** `https://chat.example.com/health` answers 200.
-- **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to Nudge main for the app. Set `APP_SITE` to change that.
-- App updates always come from Nudge main.
+- **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to nudge-main for the app. Set `APP_SITE` to change that.
+- App updates always come from nudge-main.
 
 ## App updates
-Only for Nudge main. `npm run deploy:main` puts the server online, and needs `CLOUDFLARE_ACCOUNT_ID` in `.env`. APKs live in the R2 bucket `nudge-releases`. `tool/publish-update.js` signs and uploads one. The app accepts only updates signed with the release key, and Android only accepts an APK signed like the installed one. Losing either key means nobody can be updated, so keep copies of both off this computer.
+Only for nudge-main. `npm run deploy:main` puts the server online, and needs `CLOUDFLARE_ACCOUNT_ID` in `.env`. APKs live in the R2 bucket `nudge-releases`. `tool/publish-update.js` signs and uploads one. The app accepts only updates signed with the release key, and Android only accepts an APK signed like the installed one. Losing either key means nobody can be updated, so keep copies of both off this computer.
 
 ## Not a full XMPP server
 It has its own sign-in mechanism and no rosters, presence, groups or federation, so ordinary Jabber apps cannot connect.

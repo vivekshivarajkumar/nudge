@@ -256,6 +256,7 @@ Future<String?> askText(
   String title, {
   String initial = '',
   int max = 24,
+  String button = 'Save',
 }) async {
   var value = initial;
   final out = await showDialog<String>(
@@ -277,7 +278,7 @@ Future<String?> askText(
         ),
         FilledButton(
           onPressed: () => Navigator.pop(d, value),
-          child: const Text('Save'),
+          child: Text(button),
         ),
       ],
     ),

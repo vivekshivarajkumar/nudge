@@ -204,8 +204,9 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.enterText(find.byType(TextField), 'Lini');
-    await t.ensureVisible(find.text('Self-hosted'));
-    await t.tap(find.text('Self-hosted'));
+    expect(find.textContaining('Using nudge-main'), findsOneWidget);
+    await t.ensureVisible(find.text('Edit'));
+    await t.tap(find.text('Edit'));
     await t.pump();
     await t.enterText(find.byType(TextField).last, 'http://chat.example.com');
     await t.pump();
@@ -624,12 +625,13 @@ void main() {
     }
     expect(
       [for (final p in packs) p.name],
-      ['Oye Yaar', 'Panda & Chiku', 'Peachy Paws', 'Bun & Pip'],
+      ['Panda & Chiku', 'Peachy Paws', 'Bun & Pip'],
     );
     expect(namedOf('ishq_4|Kanna'), ('ishq_4', 'Kanna'));
     expect(nameStickers, isNot(contains('ishq_4')));
     expect(hits('nothing here'), isEmpty);
-    expect(hits('I am on my way!').first, 'yaar_5');
+    expect(hits('I am on my way!'), isEmpty);
+    expect(stickerById('yaar_5').id, 'yaar_5');
     expect(hits('come over'), isEmpty);
     expect(hits("I don't love you"), isEmpty);
     expect(hits("don't cry"), contains('pals_7'));
@@ -685,14 +687,14 @@ void main() {
     await drag.up();
     await t.pumpAndSettle();
     expect(store.packOrder.first, 'local:two');
-    await t.tap(find.byKey(const ValueKey('yaar_0')));
+    await t.tap(find.byKey(const ValueKey('pals_0')));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Add to favorites'));
     await t.pumpAndSettle();
-    expect(store.packOrder.first, 'yaar_0');
+    expect(store.packOrder.first, 'pals_0');
     final restored = await makeStore(fresh: false);
-    expect(restored.favorites, contains('yaar_0'));
-    expect(restored.packOrder.take(3), ['yaar_0', 'local:two', 'local:one']);
+    expect(restored.favorites, contains('pals_0'));
+    expect(restored.packOrder.take(3), ['pals_0', 'local:two', 'local:one']);
     expect(restored.myStickers.last.loose, isTrue);
     restored.dispose();
     await t.pumpWidget(const SizedBox());
@@ -1231,7 +1233,7 @@ void main() {
     expect(find.text('Seen, typing and online'), findsNothing);
     expect(find.text('Log out'), findsNothing);
     final server = t.getCenter(find.text('Server'));
-    final label = t.getCenter(find.text('Nudge main'));
+    final label = t.getCenter(find.text('nudge-main'));
     expect(label.dx, greaterThan(server.dx));
     expect(label.dy, closeTo(server.dy, 2));
     await t.pageBack();
@@ -1293,16 +1295,16 @@ void main() {
     );
     await t.pump();
     expect(c.last!.body, 'orbs_laugh');
-    await t.tap(find.byKey(const ValueKey('yaar_0')));
+    await t.tap(find.byKey(const ValueKey('pals_0')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(
       find.byWidgetPredicate(
-        (w) => w is StickerView && w.id == 'yaar_1' && !w.play,
+        (w) => w is StickerView && w.id == 'pals_2' && !w.play,
       ),
     );
     await t.pump();
-    expect(c.last!.body, 'yaar_1');
+    expect(c.last!.body, 'pals_2');
     s.send(c, MsgKind.nudge, '');
     await t.pump();
     expect(c.last!.kind, MsgKind.nudge);
@@ -1326,12 +1328,12 @@ void main() {
       final local = AddedPack('Test', ['${newId()}|1'], localId: 'sample');
       s.myStickers.add(local);
       s.send(c, MsgKind.added, local.stickers.single);
-      s.send(c, MsgKind.sticker, 'yaar_1');
+      s.send(c, MsgKind.sticker, 'pals_1');
       s.send(c, MsgKind.sticker, 'tiny_1');
       s.send(c, MsgKind.sticker, 'tiny_1');
       s.send(c, MsgKind.text, 'hello 🥰');
       s.send(c, MsgKind.text, 'https://giphy.com/gifs/hello-abc123?tracking=1');
-      s.trayHistory.placed.add('pals_0');
+      s.trayHistory.placed.add('yaar_0');
       s.setHidden(c, true);
       s.send(c, MsgKind.sticker, 'mochi_2');
       s.rememberEmoji(c, '💕');
@@ -1340,17 +1342,17 @@ void main() {
       expect(history.items, [
         (RecentKind.emoji, '🥰'),
         (RecentKind.sticker, 'tiny_1'),
-        (RecentKind.sticker, 'yaar_1'),
+        (RecentKind.sticker, 'pals_1'),
         (RecentKind.sticker, local.stickers.single),
       ]);
-      expect(history.scores(), {'local:sample': 1, 'yaar_0': 1, 'tiny_0': 2});
+      expect(history.scores(), {'local:sample': 1, 'pals_0': 1, 'tiny_0': 2});
       expect(
         history.ranked(
-          ['yaar_0', 'mochi_0', 'pals_0', 'tiny_0', 'local:sample'],
+          ['pals_0', 'mochi_0', 'yaar_0', 'tiny_0', 'local:sample'],
           {'mochi_0'},
           history.scores(),
         ),
-        ['mochi_0', 'tiny_0', 'pals_0', 'yaar_0', 'local:sample'],
+        ['mochi_0', 'tiny_0', 'yaar_0', 'pals_0', 'local:sample'],
       );
       await copy.removeStickers(copy.myStickers.single);
       expect(history.items.length, 3);
@@ -2414,6 +2416,34 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a friend whose chat was deleted is under +', (t) async {
+    final s = (await t.runAsync(makeStore))!;
+    final c = s.visibleChats.first;
+    s.deleteChat(c);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(s.skin),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('Search'), findsNothing);
+    expect(find.text(c.title), findsNothing);
+    await t.tap(find.byTooltip('Add a friend'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.ensureVisible(find.text(c.title));
+    await t.tap(find.text(c.title));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(ChatScreen), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
   });
 
   test('deleting a chat keeps the friend', () async {

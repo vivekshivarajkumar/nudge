@@ -4,6 +4,7 @@ import '../chats/look_picker.dart';
 import '../chats/pattern_lock.dart' show askWho;
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../widgets/common.dart';
 import 'added.dart';
 import 'pack_editor.dart';
 import 'pack_tab.dart';
@@ -18,6 +19,9 @@ class PacksScreen extends StatefulWidget {
 
 class _PacksScreenState extends State<PacksScreen> {
   List<PackTab?>? _dragging;
+
+  /// In the order they were picked. The first one gives the place and cover.
+  final _picked = <String>{};
 
   Future<void> _add() async {
     final fromFile = await showModalBottomSheet<bool>(
@@ -77,37 +81,119 @@ class _PacksScreenState extends State<PacksScreen> {
     );
   }
 
-  Widget _heading(Skin skin, String title, String note) => Padding(
+  Widget _heading(Skin skin) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: skin.ink,
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(note, style: skin.rowNote),
-      ],
+    child: Text(
+      'Pinned',
+      style: TextStyle(
+        color: skin.ink,
+        fontSize: 21,
+        fontWeight: FontWeight.w800,
+      ),
     ),
   );
+
+  /// Hold a pack to pick it, then pick the ones to merge with it. Hidden packs
+  /// go only with each other, so none comes into view.
+  void _pick(Store store, PackTab p) {
+    final hidden = store.hiddenPacks.contains(p.id);
+    if (_picked.any((id) => store.hiddenPacks.contains(id) != hidden)) {
+      return toast(context, 'Hidden packs merge only with each other');
+    }
+    // A notice would cover the pill.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    setState(() => _picked.remove(p.id) || _picked.add(p.id));
+  }
+
+  Widget _mergePill(Store store, Skin skin) {
+    final packs = [for (final id in _picked) ?PackTab.find(store, id)];
+    final ready = packs.length > 1;
+    return Material(
+      color: skin.strong,
+      elevation: 6,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: InkWell(
+              onTap: !ready
+                  ? null
+                  : () async {
+                      if (await mergePacks(context, packs) && mounted) {
+                        setState(_picked.clear);
+                      }
+                    },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 10, 14),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (ready) ...[
+                      const Icon(
+                        Icons.merge_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(
+                      child: Text(
+                        ready
+                            ? 'Merge ${packs.length} packs'
+                            : 'Pick another to merge',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Stop selecting',
+            onPressed: () => setState(_picked.clear),
+            icon: const Icon(
+              Icons.close_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
 
   /// Without [index] it cannot be dragged.
   Widget _row(Store store, PackTab p, {int? index}) {
     final skin = context.skin;
     final pinned = !store.unpinned.contains(p.id);
+    final picked = _picked.contains(p.id);
     return Card(
       key: ValueKey(p.id),
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 0,
       color: skin.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: picked
+            ? BorderSide(color: skin.accent, width: 2)
+            : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
-        onTap: () => editPack(context, p.id),
+        onTap: () =>
+            _picked.isEmpty ? editPack(context, p.id) : _pick(store, p),
+        onLongPress: () => _pick(store, p),
+        selected: picked,
         contentPadding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
         horizontalTitleGap: 12,
         leading: SizedBox.square(dimension: 56, child: p.cover(56)),
@@ -121,64 +207,78 @@ class _PacksScreenState extends State<PacksScreen> {
           children: [
             if (store.favorites.contains(p.id))
               const Icon(Icons.star_rounded, color: Brand.marigold, size: 17),
-            Flexible(
-              child: Text(
-                p.count == 1 ? '1 sticker' : '${p.count} stickers',
-                style: skin.rowNote,
-              ),
-            ),
+            Flexible(child: Text(p.size, style: skin.rowNote)),
           ],
         ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: '${pinned ? "Unpin" : "Pin"} ${p.name}',
-              onPressed: () => store.pinPack(p.id, !pinned),
-              icon: Icon(
-                pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                size: 21,
-                color: pinned ? skin.accent : skin.muted,
-              ),
-            ),
-            if (index == null)
-              IconButton(
-                tooltip: 'Stop hiding ${p.name}',
-                onPressed: () => store.hidePack(p.id, false),
-                icon: Icon(
-                  Icons.visibility_rounded,
-                  size: 21,
-                  color: skin.muted,
+        trailing: _picked.isNotEmpty
+            ? Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Icon(
+                  picked ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  color: picked ? skin.accent : skin.muted,
                 ),
-              ),
-            DeletePackButton(p),
-            if (index != null)
-              ReorderableDragStartListener(
-                index: index,
-                child: Semantics(
-                  label: 'Reorder ${p.name}',
-                  child: SizedBox.square(
-                    dimension: 44,
-                    child: Icon(Icons.drag_handle_rounded, color: skin.muted),
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '${pinned ? "Unpin" : "Pin"} ${p.name}',
+                    onPressed: () => store.pinPack(p.id, !pinned),
+                    icon: Icon(
+                      pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                      size: 21,
+                      color: pinned ? skin.accent : skin.muted,
+                    ),
                   ),
-                ),
+                  // Delete is inside the pack.
+                  IconButton(
+                    tooltip:
+                        '${index == null ? "Stop hiding" : "Hide"} ${p.name}',
+                    onPressed: () => index == null
+                        ? store.hidePack(p.id, false)
+                        : hidePack(context, p),
+                    icon: Icon(
+                      index == null
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_outlined,
+                      size: 21,
+                      color: skin.muted,
+                    ),
+                  ),
+                  if (index != null)
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: Semantics(
+                        label: 'Reorder ${p.name}',
+                        child: SizedBox.square(
+                          dimension: 44,
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: skin.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-          ],
-        ),
       ),
     );
   }
 
   Widget _hiddenPart(Store store) {
     final skin = context.skin;
-    final packs = store.packsOpen
-        ? PackTab.ordered(store, only: store.hiddenPacks.contains)
-        : const <PackTab>[];
+    final all = PackTab.ordered(store, only: store.hiddenPacks.contains);
+    // Pinned first here as well.
+    final hidden = [
+      ...all.where((p) => !store.unpinned.contains(p.id)),
+      ...all.where((p) => store.unpinned.contains(p.id)),
+    ];
+    final packs = store.packsOpen ? hidden : const <PackTab>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 8),
-        // Always here, so it does not tell whether there are any.
+        // Always here. The number is all it tells before you unlock it.
         Center(
           child: TextButton.icon(
             onPressed: () => _showHidden(store),
@@ -190,14 +290,15 @@ class _PacksScreenState extends State<PacksScreen> {
               size: 18,
             ),
             label: Text(
-              store.packsOpen ? 'Close hidden packs' : 'Hidden packs',
+              '${store.packsOpen ? "Close hidden packs" : "Hidden packs"}'
+              ' (${hidden.length})',
             ),
           ),
         ),
         const SizedBox(height: 8),
         if (store.packsOpen && packs.isEmpty)
           Text(
-            'No hidden packs. Open a pack and tap Hide pack.',
+            'No hidden packs. Tap the crossed eye on a pack to hide it.',
             textAlign: TextAlign.center,
             style: skin.rowNote,
           ),
@@ -210,6 +311,12 @@ class _PacksScreenState extends State<PacksScreen> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
+    // Gone, or out of view again.
+    _picked.removeWhere(
+      (id) =>
+          PackTab.find(store, id) == null ||
+          store.hiddenPacks.contains(id) && !store.packsOpen,
+    );
     List<PackTab> shown({required bool pinned}) => PackTab.ordered(
       store,
       only: (id) =>
@@ -218,88 +325,106 @@ class _PacksScreenState extends State<PacksScreen> {
     );
     final rows =
         _dragging ?? [...shown(pinned: true), null, ...shown(pinned: false)];
-    return LookPage(
-      colors: skin.backdrop,
-      look: store.look,
-      plain: store.hiddenOpen,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 16, 22),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Stickers',
-                      style: TextStyle(
-                        fontSize: 30,
-                        letterSpacing: -.8,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
+    return PopScope(
+      canPop: _picked.isEmpty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(_picked.clear);
+      },
+      child: LookPage(
+        colors: skin.backdrop,
+        look: store.look,
+        plain: store.hiddenOpen,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 16, 22),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Stickers',
+                        style: TextStyle(
+                          fontSize: 30,
+                          letterSpacing: -.8,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                  ),
-                  ValueListenableBuilder<StickerProgress?>(
-                    valueListenable: store.stickerImport,
-                    builder: (_, progress, child) => progress == null
-                        ? FilledButton.icon(
-                            onPressed: _add,
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('Add'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: skin.strong,
+                    ValueListenableBuilder<StickerProgress?>(
+                      valueListenable: store.stickerImport,
+                      builder: (_, progress, child) => progress == null
+                          ? FilledButton.icon(
+                              onPressed: _add,
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Add'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: skin.strong,
+                              ),
+                            )
+                          : CircularProgressIndicator(
+                              value: progress.fraction,
+                              color: Colors.white,
+                              semanticsLabel: progress.label,
                             ),
-                          )
-                        : CircularProgressIndicator(
-                            value: progress.fraction,
-                            color: Colors.white,
-                            semanticsLabel: progress.label,
-                          ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Material(
-                color: skin.page,
-                borderRadius: Brand.sheetCorners,
-                clipBehavior: Clip.antiAlias,
-                child: ReorderableListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 22, 12, 20),
-                  header: _heading(
-                    skin,
-                    'Pinned',
-                    'These are in your chat tray. Tap a pack to edit or '
-                        'hide it.',
-                  ),
-                  footer: _hiddenPart(store),
-                  buildDefaultDragHandles: false,
-                  itemCount: rows.length,
-                  onReorderStart: (_) => _dragging = rows,
-                  onReorderEnd: (_) => setState(() => _dragging = null),
-                  onReorderItem: (from, to) => _move(store, rows, from, to),
-                  itemBuilder: (_, i) {
-                    final p = rows[i];
-                    if (p != null) return _row(store, p, index: i);
-                    return Padding(
-                      key: const ValueKey('not pinned'),
-                      padding: const EdgeInsets.only(top: 16),
-                      child: _heading(
-                        skin,
-                        'Not pinned',
-                        i == rows.length - 1
-                            ? 'Drag a pack here to take it out of your tray.'
-                            : 'Only here. Drag one up to pin it.',
-                      ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
+              Expanded(
+                child: Material(
+                  color: skin.page,
+                  borderRadius: Brand.sheetCorners,
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      ReorderableListView.builder(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          22,
+                          12,
+                          _picked.isEmpty ? 20 : 90,
+                        ),
+                        header: _heading(skin),
+                        footer: _hiddenPart(store),
+                        buildDefaultDragHandles: false,
+                        itemCount: rows.length,
+                        onReorderStart: (_) => _dragging = rows,
+                        onReorderEnd: (_) => setState(() => _dragging = null),
+                        onReorderItem: (from, to) =>
+                            _move(store, rows, from, to),
+                        itemBuilder: (_, i) {
+                          final p = rows[i];
+                          if (p != null) return _row(store, p, index: i);
+                          // Pinned above, the rest below.
+                          return SizedBox(
+                            key: const ValueKey('not pinned'),
+                            height: 28,
+                            child: i == rows.length - 1
+                                ? null
+                                : Divider(
+                                    indent: 8,
+                                    endIndent: 8,
+                                    color: skin.ink.withValues(alpha: .1),
+                                  ),
+                          );
+                        },
+                      ),
+                      if (_picked.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 18),
+                          child: _mergePill(store, skin),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
