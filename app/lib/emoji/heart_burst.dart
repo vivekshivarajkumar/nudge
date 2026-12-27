@@ -3,10 +3,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../core/store.dart';
-import 'emoji_art.dart';
+import 'emoji_art.dart' show paintHeart;
+import 'kylo_reaction.dart';
 
-/// Lies over a message and lets a big heart jump out of it when
-/// [Store.hearts] names that message.
+/// Lies over a message and lets the Love reaction jump out of it, big and with
+/// little hearts, when [Store.hearts] names that message.
 class HeartBurst extends StatefulWidget {
   final String messageId;
   const HeartBurst(this.messageId, {super.key});
@@ -116,8 +117,8 @@ class _BurstPainter extends CustomPainter {
       Paint()..color = Color.fromRGBO(0, 0, 0, fade),
     );
     c.scale(max(.01, s) * .9);
-    c.translate(-50, -50);
-    paintEmoji(c, NudgeEmoji.love, t);
+    c.translate(-58, -62); // the middle of the character
+    KyloReaction.love.paint(c, t);
     c.restore();
     c.restore();
   }
