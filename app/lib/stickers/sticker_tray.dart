@@ -149,7 +149,7 @@ class _StickerTrayState extends State<StickerTray> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: page == _page ? context.skin.page : null,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: context.skin.round(14),
         ),
         child: child,
       ),
@@ -403,7 +403,7 @@ class _StickerTrayState extends State<StickerTray> {
                   itemBuilder: (_, i) {
                     final (kind, body) = items[i];
                     return InkWell(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: context.skin.round(14),
                       onTap: () => switch (kind) {
                         RecentKind.emoji => widget.onEmoji(body),
                         RecentKind.sticker => widget.onAdded(body),
@@ -482,7 +482,7 @@ class _StickerTrayState extends State<StickerTray> {
             children: [
               for (final s in store.stickersIn(tab.classic!))
                 InkWell(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: context.skin.round(16),
                   onTap: () => widget.onPick(s.id),
                   onLongPress: () async {
                     if (await confirm(

@@ -443,7 +443,7 @@ Future<int?> pickChatTheme(
         height: 13,
         decoration: BoxDecoration(
           color: color,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: context.skin.round(7),
         ),
       ),
     );
@@ -458,7 +458,7 @@ Future<int?> pickChatTheme(
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: context.skin.round(18),
                   border: Border.all(
                     width: i == now ? 3.5 : 1,
                     color: i == now
@@ -467,7 +467,7 @@ Future<int?> pickChatTheme(
                   ),
                 ),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: context.skin.round(18),
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,

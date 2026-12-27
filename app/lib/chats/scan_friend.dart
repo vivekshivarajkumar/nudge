@@ -96,7 +96,7 @@ class ScanFriendState extends State<ScanFriend> {
           children: [
             Center(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: context.skin.round(24),
                 child: SizedBox.square(
                   dimension: 270,
                   child: _scanning

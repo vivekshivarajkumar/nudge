@@ -9,6 +9,7 @@ import '../profile/log_out.dart';
 import '../main.dart';
 import '../core/haptics.dart';
 import '../core/theme.dart';
+import '../looks/bubble/bubble.dart';
 import '../widgets/wordmark.dart';
 import '../widgets/common.dart';
 import 'open_chats.dart';
@@ -102,7 +103,7 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
     final top = MediaQuery.paddingOf(context).top;
     const face = 148.0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.clear,
+      value: skin.bars.clear,
       child: Scaffold(
         backgroundColor: skin.page,
         body: SingleChildScrollView(
@@ -129,8 +130,11 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                             )
                           : DecoratedBox(
                               decoration: BoxDecoration(
-                                borderRadius: const BorderRadius.vertical(
-                                  bottom: Radius.elliptical(260, 46),
+                                borderRadius: BorderRadius.vertical(
+                                  bottom: Radius.elliptical(
+                                    260,
+                                    skin.kit is BubbleKit ? 46 : 0,
+                                  ),
                                 ),
                                 gradient: LinearGradient(
                                   begin: Alignment.topLeft,
@@ -151,23 +155,31 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                       child: Container(
                         key: _faceKey,
                         padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: skin.page,
-                          shape: BoxShape.circle,
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x22000000),
-                              blurRadius: 18,
-                              offset: Offset(0, 6),
-                            ),
-                          ],
-                        ),
+                        // The other looks frame a picture themselves.
+                        decoration: skin.kit is! BubbleKit
+                            ? null
+                            : BoxDecoration(
+                                color: skin.page,
+                                borderRadius: skin.round(face / 2),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x22000000),
+                                    blurRadius: 18,
+                                    offset: Offset(0, 6),
+                                  ),
+                                ],
+                              ),
                         child: Hero(
                           tag: 'mascot',
-                          child: FaceButton(
-                            face: _face,
-                            size: face - 12,
-                            onChanged: (f) => setState(() => _face = f),
+                          // Looks without characters show your initial.
+                          child: ListenableBuilder(
+                            listenable: _name,
+                            builder: (_, _) => FaceButton(
+                              face: _face,
+                              name: _name.text,
+                              size: face - 12,
+                              onChanged: (f) => setState(() => _face = f),
+                            ),
                           ),
                         ),
                       ),
@@ -179,18 +191,27 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                 padding: const EdgeInsets.fromLTRB(24, 22, 24, 16),
                 child: Column(
                   children: [
-                    Text(
-                      'What should we call you?',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: skin.ink,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'What should we call you?',
+                        textAlign: TextAlign.center,
+                        style: skin.kit is BubbleKit
+                            ? TextStyle(
+                                color: skin.ink,
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                              )
+                            : skin.kit
+                                  .heading(skin, 26)
+                                  .copyWith(color: skin.ink),
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Tap the picture to pick your face',
+                      skin.kit is BubbleKit
+                          ? 'Tap the picture to pick your face'
+                          : 'Tap the picture to add your own',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: skin.muted, fontSize: 16),
                     ),

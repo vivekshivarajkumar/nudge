@@ -7,6 +7,7 @@ import '../core/haptics.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../core/vault.dart';
+import '../looks/bubble/bubble.dart';
 import '../widgets/common.dart' show toast;
 
 /// Shown behind the chat card, which slides away when the mascot is tapped.
@@ -44,7 +45,10 @@ Future<bool> askWho(
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: context.skin.strong,
+      // The lock is drawn in onBackdrop, which only Bubble can read on strong.
+      backgroundColor: context.skin.kit is BubbleKit
+          ? context.skin.strong
+          : context.skin.backdrop.last,
       enableDrag: false, // drawing downwards must not close it
       builder: (sheet) => SafeArea(
         child: Padding(
@@ -225,8 +229,8 @@ class _PatternLockState extends State<PatternLock> {
             title,
             key: ValueKey(waiting ? 'wait' : title),
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: context.skin.onBackdrop,
               fontSize: 18,
               fontWeight: FontWeight.w600,
             ),
@@ -254,6 +258,7 @@ class _PatternLockState extends State<PatternLock> {
                 [for (final d in _dots) _centre(d)],
                 _finger,
                 [for (var i = 0; i < 9; i++) _centre(i)],
+                context.skin.onBackdrop,
               ),
             ),
           ),
@@ -263,12 +268,12 @@ class _PatternLockState extends State<PatternLock> {
             tooltip: 'Use fingerprint',
             onPressed: _busy ? null : _byFinger,
             style: IconButton.styleFrom(
-              backgroundColor: const Color(0x33FFFFFF),
+              backgroundColor: context.skin.onBackdrop.withValues(alpha: .2),
               fixedSize: const Size.square(60),
             ),
-            icon: const Icon(
+            icon: Icon(
               Icons.fingerprint_rounded,
-              color: Colors.white,
+              color: context.skin.onBackdrop,
               size: 38,
             ),
           ),
@@ -280,12 +285,13 @@ class _PatternLockState extends State<PatternLock> {
 class _PatternPainter extends CustomPainter {
   final List<Offset> on, all;
   final Offset? finger;
-  _PatternPainter(this.on, this.finger, this.all);
+  final Color ink;
+  _PatternPainter(this.on, this.finger, this.all, this.ink);
 
   @override
   void paint(Canvas canvas, Size size) {
     final line = Paint()
-      ..color = const Color(0xB3FFFFFF)
+      ..color = ink.withValues(alpha: .7)
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;
     for (var i = 1; i < on.length; i++) {
@@ -297,12 +303,12 @@ class _PatternPainter extends CustomPainter {
     for (final o in all) {
       final hit = on.contains(o);
       if (hit) {
-        canvas.drawCircle(o, 25, Paint()..color = const Color(0x33FFFFFF));
+        canvas.drawCircle(o, 25, Paint()..color = ink.withValues(alpha: .2));
       }
       canvas.drawCircle(
         o,
         hit ? 12 : 9,
-        Paint()..color = hit ? Colors.white : const Color(0x99FFFFFF),
+        Paint()..color = hit ? ink : ink.withValues(alpha: .6),
       );
     }
   }

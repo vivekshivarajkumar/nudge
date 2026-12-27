@@ -5,6 +5,8 @@ import 'cute_icons.dart';
 import '../core/theme.dart';
 import '../faces/face.dart';
 import '../faces/face_picker.dart';
+import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 
 String clock(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -33,40 +35,45 @@ class BigButton extends StatelessWidget {
   const BigButton(this.label, {super.key, required this.onPressed});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    height: 54,
-    child: FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundBuilder: (context, states, child) {
-          final gradient = context.skin.actionGradient;
-          if (gradient == null || states.contains(WidgetState.disabled)) {
-            return child!;
-          }
-          return Ink(
-            decoration: ShapeDecoration(
-              shape: const StadiumBorder(),
-              gradient: gradient,
-            ),
-            child: child,
-          );
-        },
-        disabledBackgroundColor: context.skin.card,
-        disabledForegroundColor: context.skin.muted,
-        textStyle: Theme.of(context).textTheme.titleMedium!
-            .copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+  Widget build(BuildContext context) {
+    final gradient = context.skin.actionGradient;
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          // Without one, the button of the look shows.
+          backgroundBuilder: gradient == null
+              ? null
+              : (context, states, child) {
+                  if (states.contains(WidgetState.disabled)) {
+                    return child!;
+                  }
+                  return Ink(
+                    decoration: ShapeDecoration(
+                      shape: context.skin.pill(54),
+                      gradient: gradient,
+                    ),
+                    child: child,
+                  );
+                },
+          disabledBackgroundColor: context.skin.card,
+          disabledForegroundColor: context.skin.muted,
+          textStyle: Theme.of(context).textTheme.titleMedium!
+              .copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
       ),
-      onPressed: onPressed,
-      child: Text(label),
-    ),
-  );
+    );
+  }
 }
 
-/// Round grey button used in headers.
+/// A small button, on the page or on a header.
 class RoundButton extends StatelessWidget {
   final Cute icon;
 
-  /// White on a see-through circle, for coloured headers.
+  /// For coloured headers.
   final bool onColor;
   final String tooltip;
   final VoidCallback onPressed;
@@ -87,15 +94,15 @@ class RoundButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    style: IconButton.styleFrom(
-      fixedSize: const Size.square(44),
-      backgroundColor: !onColor
-          ? context.skin.card
-          : context.skin.minimal
-          ? Colors.transparent
-          : const Color(0x33FFFFFF),
+    style: onColor
+        ? context.skin.kit.headerButton(context.skin)
+        : context.skin.kit.sideButton(context.skin),
+    icon: CuteIcon(
+      icon,
+      color: onColor
+          ? context.skin.kit.headerInk(context.skin)
+          : context.skin.ink,
     ),
-    icon: CuteIcon(icon, color: onColor ? Colors.white : context.skin.ink),
   );
 }
 
@@ -146,7 +153,7 @@ class PillField extends StatelessWidget {
       fillColor: clear ? Colors.transparent : context.skin.card,
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(27),
+        borderRadius: context.skin.round(27),
         borderSide: BorderSide.none,
       ),
     ),
@@ -159,7 +166,11 @@ class FaceButton extends StatelessWidget {
   final double size;
   final ValueChanged<String> onChanged;
   final String? previewName;
+
+  /// For looks that draw an initial.
+  final String name;
   const FaceButton({
+    this.name = '',
     this.previewName,
     super.key,
     required this.face,
@@ -181,12 +192,16 @@ class FaceButton extends StatelessWidget {
       else
         GestureDetector(
           onTap: () => _pick(context),
-          child: Face(face, size: size),
+          child: context.skin.kit is BubbleKit
+              ? Face(face, size: size)
+              : context.skin.kit.picture(context, Person(face, name), size),
         ),
       Positioned(
         right: 0,
         bottom: 0,
-        child: ClipOval(
+        // Taps outside the shape belong to the picture.
+        child: ClipPath(
+          clipper: ShapeBorderClipper(shape: context.skin.pill(44)),
           child: Semantics(
             button: true,
             label: 'Change your face',
@@ -200,15 +215,18 @@ class FaceButton extends StatelessWidget {
                     padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
                       color: context.skin.strong,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+                      borderRadius: context.skin.round(18),
+                      border: Border.all(
+                        color: context.skin.onStrong,
+                        width: 2,
+                      ),
                     ),
                     child: Icon(
                       previewName == null
                           ? Icons.add_rounded
                           : Icons.camera_alt_rounded,
                       size: 18,
-                      color: Colors.white,
+                      color: context.skin.onStrong,
                     ),
                   ),
                 ),

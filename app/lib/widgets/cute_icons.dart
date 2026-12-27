@@ -3,8 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 
-/// Nudge's own icon set, drawn on a 24x24 grid with soft 2-unit strokes.
+/// Nudge's icons. Bubble draws them with soft 2-unit strokes on a 24x24 grid,
+/// other looks in their own way: see [LookKit.icon].
 enum Cute {
   chats,
   profile,
@@ -69,7 +72,13 @@ class CuteIcon extends StatelessWidget {
             : skin.accent);
     final art = CustomPaint(
       size: Size.square(size),
-      painter: _CutePainter(icon, color, soft, filled),
+      painter: _CutePainter(
+        skin?.kit ?? const BubbleKit(),
+        icon,
+        color,
+        soft,
+        filled,
+      ),
     );
     return semanticLabel == null
         ? ExcludeSemantics(child: art)
@@ -78,7 +87,8 @@ class CuteIcon extends StatelessWidget {
 }
 
 class _CutePainter extends CustomPainter {
-  const _CutePainter(this.icon, this.color, this.accent, this.filled);
+  const _CutePainter(this.kit, this.icon, this.color, this.accent, this.filled);
+  final LookKit kit;
   final Cute icon;
   final Color color, accent;
   final bool filled;
@@ -87,12 +97,13 @@ class _CutePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 24, size.height / 24);
-    paintCute(canvas, icon, color, accent, filled);
+    kit.icon(canvas, icon, color, accent, filled);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_CutePainter old) =>
+      old.kit.id != kit.id ||
       old.icon != icon ||
       old.color != color ||
       old.accent != accent ||

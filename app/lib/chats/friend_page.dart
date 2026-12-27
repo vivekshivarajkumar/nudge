@@ -1,6 +1,5 @@
 import '../faces/face.dart';
 import 'verify_contact.dart';
-import 'kylo_cover.dart';
 
 import 'package:flutter/services.dart';
 
@@ -123,7 +122,7 @@ class FriendPage extends StatelessWidget {
                     width: double.infinity,
                     height: height,
                     child: RepaintBoundary(
-                      child: CustomPaint(painter: KyloCover(chat.id)),
+                      child: skin.kit.cover(context, chat.id),
                     ),
                   ),
                   Positioned(
@@ -146,7 +145,7 @@ class FriendPage extends StatelessWidget {
                     padding: EdgeInsets.only(top: height - 67),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: skin.round(62),
                         color: skin.page,
                       ),
                       child: Padding(
@@ -199,7 +198,7 @@ class FriendPage extends StatelessWidget {
                                   child: FilledButton.icon(
                                     style: FilledButton.styleFrom(
                                       backgroundColor: skin.strong,
-                                      foregroundColor: Colors.white,
+                                      foregroundColor: skin.onStrong,
                                       minimumSize: const Size(0, 48),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 8,

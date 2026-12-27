@@ -204,7 +204,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
             Container(
               decoration: BoxDecoration(
                 color: context.skin.page,
-                borderRadius: BorderRadius.circular(27),
+                borderRadius: context.skin.round(27),
               ),
               child: Row(
                 children: [

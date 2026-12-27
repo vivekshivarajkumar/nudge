@@ -1,0 +1,261 @@
+// The screens every look is tried on, with made-up friends. Used by
+// looks_test.dart and by the picture tool, tool/look_sheet_test.dart.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/chats/chat_screen.dart';
+import 'package:nudge/chats/friend_page.dart';
+import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/models.dart';
+import 'package:nudge/core/store.dart';
+import 'package:nudge/core/theme.dart';
+import 'package:nudge/home.dart';
+import 'package:nudge/looks/all_looks.dart';
+import 'package:nudge/looks/look_chooser.dart';
+import 'package:nudge/looks/look_kit.dart';
+import 'package:nudge/profile/profile_screen.dart';
+import 'package:nudge/splash/open_chats.dart';
+import 'package:nudge/splash/splash_screen.dart';
+import 'package:nudge/splash/welcome_screen.dart';
+import 'package:nudge/splash/your_profile_screen.dart';
+import 'package:nudge/voice/voice.dart';
+import 'package:sodium/sodium_sumo.dart';
+
+import 'store_kit.dart';
+
+/// A screen, and how to get to it from Home.
+typedef Steps = Future<void> Function(WidgetTester t, Store s);
+
+/// Text outside a page gets Flutter's warning style: yellow lines under it.
+void expectNoStrayText(WidgetTester t, String where) {
+  for (final text in t.renderObjectList<RenderParagraph>(
+    find.byType(RichText, skipOffstage: false),
+  )) {
+    expect(
+      '${text.text.style?.debugLabel}',
+      isNot(contains('fallback style')),
+      reason: '$where: "${text.text.toPlainText()}" needs a Material',
+    );
+  }
+}
+
+Future<void> settle(WidgetTester t, [int ms = 900]) async {
+  for (var i = 0; i < ms ~/ 60; i++) {
+    await t.pump(const Duration(milliseconds: 60));
+  }
+}
+
+NavigatorState _nav(WidgetTester t) => t.state(find.byType(Navigator).first);
+
+Steps _push(Widget Function(Store s) page) => (t, s) async {
+  _nav(t).push(MaterialPageRoute(builder: (_) => page(s)));
+  await settle(t);
+};
+
+/// Every screen a look must work on. A new screen of the app goes in here, or
+/// in [oneLook] with the reason. looks_test.dart fails until it does.
+final lookScreens = <String, (List<String> classes, Steps go)>{
+  'chats': (['ChatsScreen'], (t, s) async {}),
+  'lock': (
+    [],
+    (t, s) async {
+      await t.tap(find.byTooltip(Brand.name));
+      await settle(t);
+    },
+  ),
+  'stickers': (
+    ['PacksScreen'],
+    (t, s) async {
+      await t.tap(find.text('Stickers').last);
+      await settle(t);
+    },
+  ),
+  'profile': (
+    ['ProfileScreen'],
+    (t, s) async {
+      await t.tap(find.text('Profile').last);
+      await settle(t);
+    },
+  ),
+  'chat': (
+    ['ChatScreen'],
+    (t, s) async {
+      await _push((s) => ChatScreen(s.chatById('demo-meera')!))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+    },
+  ),
+  'tray': ([], _push((s) => ChatScreen(s.chatById('demo-meera')!))),
+  'friend': (
+    ['FriendPage'],
+    _push((s) => FriendPage(s.chatById('demo-meera')!)),
+  ),
+  'blocked': (['BlockedPeople'], _push((s) => const BlockedPeople())),
+  'dialog': (
+    [],
+    (t, s) async {
+      await t.longPress(find.textContaining('Asha').first);
+      await settle(t);
+    },
+  ),
+  'opening': (
+    ['SplashScreen'],
+    (t, s) async {
+      _nav(t).push(MaterialPageRoute(builder: (_) => const SplashScreen()));
+      // Until the name is there, before it goes on by itself.
+      await settle(t, s.kit.id == 'bubble' ? 4000 : 1800);
+    },
+  ),
+  'welcome': (
+    ['WelcomeScreen'],
+    (t, s) async {
+      WelcomeScreen.pick = (_) => allLooks.indexOf(s.kit);
+      await _push((s) => const WelcomeScreen())(t, s);
+      await settle(t, 4600);
+    },
+  ),
+  'name': (['YourProfileScreen'], _push((s) => const YourProfileScreen())),
+  'hello': (
+    [],
+    (t, s) async {
+      const middle = Offset(195, 300);
+      _nav(t).push(openChats(name: 'Lini', face: 'orb-sunset', from: middle));
+      await settle(t, 1320);
+    },
+  ),
+  'chooser': ([], _push((s) => const LookChooser())),
+};
+
+/// Screens that look the same in every look, and why.
+const oneLook = {
+  'SplashPage': 'part of the splash',
+  'BubblePage': 'a painter, not a screen',
+  'CropPage': 'a photo on black',
+  'VideoPage': 'a video on black',
+  'BrowserPage': 'a website; only its bar follows the look, by its colours',
+  'AddedPage': 'a page inside the sticker tray',
+  'EmojiPage': 'a page inside the sticker tray',
+};
+
+/// Four friends, with everything a chat can hold.
+Future<Store> lookStore(LookKit kit, {Look? colour}) async {
+  final s = await startStore(
+    Account.fromSeed(SodiumSumoInit.init() as SodiumSumo, Uint8List(32)),
+    samples: true,
+  );
+  DateTime at(int h, int m) {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day, h, m);
+  }
+
+  Message m(MsgKind kind, String body, int min, {bool mine = false}) =>
+      Message(kind, body, mine: mine, at: at(0, min));
+  final wave = [for (var i = 0; i < 26; i++) 3 + (i * 7) % 12];
+  final asha = s.chatById('demo-meera')!
+    ..name = 'Asha'
+    ..face = 'orb-mint'
+    ..unread = 1
+    ..pinned = true;
+  final heart = m(MsgKind.text, 'Same. Call you at 9?', 4)
+    ..theirReaction = '❤️';
+  asha.messages
+    ..clear()
+    ..addAll([
+      m(MsgKind.text, 'Reached home?', 1),
+      m(MsgKind.text, 'Just now. Missed you already', 2, mine: true),
+      m(MsgKind.nudge, '', 3, mine: true),
+      heart,
+      m(
+        MsgKind.voice,
+        Voice(const Duration(seconds: 18), wave, 1).toString(),
+        5,
+        mine: true,
+      ),
+      m(MsgKind.text, 'Yes please', 6, mine: true),
+      m(MsgKind.text, 'Reached home?', 7),
+    ]);
+  s.chatById('demo-arjun')!
+    ..name = 'Meera'
+    ..face = 'orb-sunset~4'
+    ..unread = 12
+    ..messages.clear()
+    ..messages.add(m(MsgKind.text, 'Big hug', 5));
+  s.chatById('demo-divya')!
+    ..name = 'Kabir'
+    ..face = 'pals_1'
+    ..unread = 1
+    ..messages.clear()
+    ..messages.add(m(MsgKind.text, 'Six off the last ball!!', 6));
+  s.addSample(
+    Chat(
+      'demo-ravi',
+      'Ravishankar Balasubramanian',
+      'orb-blue',
+      messages: [m(MsgKind.text, 'See you', 1, mine: true)],
+    ),
+  );
+  s.saveProfile(
+    (p) => p
+      ..name = 'Lini'
+      ..face = 'orb-sunset'
+      ..sounds = false
+      ..style = kit.id
+      ..look = looks.indexOf(colour ?? dusk),
+  );
+  return s;
+}
+
+/// The lettering of the app. Tests draw boxes for text without it.
+Future<void> loadLettering() async {
+  final all = jsonDecode(await rootBundle.loadString('FontManifest.json'));
+  for (final f in all as List) {
+    final loader = FontLoader(f['family']);
+    for (final a in f['fonts']) {
+      loader.addFont(rootBundle.load(a['asset']));
+    }
+    await loader.load();
+  }
+}
+
+Widget lookApp(Store s, {GlobalKey? key, double text = 1}) => StoreScope(
+  store: s,
+  child: RepaintBoundary(
+    key: key,
+    child: Builder(
+      builder: (context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        themeAnimationDuration: Duration.zero,
+        theme: buildTheme(StoreScope.of(context).skin),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(text)),
+          child: child!,
+        ),
+        home: const Home(),
+      ),
+    ),
+  ),
+);
+
+/// A phone of 390 by 844 with a status bar and a gesture bar.
+void phone(
+  WidgetTester t, {
+  Size size = const Size(390, 844),
+  double ratio = 2,
+}) {
+  // Links that open the app come from the phone.
+  t.binding.defaultBinaryMessenger.setMockStreamHandler(
+    const EventChannel('com.llfbandit.app_links/events'),
+    MockStreamHandler.inline(onListen: (_, _) {}),
+  );
+  t.view.physicalSize = size * ratio;
+  t.view.devicePixelRatio = ratio;
+  t.view.padding = FakeViewPadding(top: 44 * ratio, bottom: 20 * ratio);
+  t.view.viewPadding = FakeViewPadding(top: 44 * ratio, bottom: 20 * ratio);
+  addTearDown(t.view.reset);
+}

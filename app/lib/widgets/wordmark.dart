@@ -1,12 +1,14 @@
 import 'package:flutter/widgets.dart';
 
 import '../core/theme.dart';
+import '../looks/bubble/bubble.dart';
 
-/// Rounded lettering with a smiling u. Scale the artwork as a unit so the
-/// descender and the two eyes stay aligned in both the title and the toolbar.
+/// The name of the app, as the look in use writes it. Give [bubble] where the
+/// app shows itself for the first time.
 class Wordmark extends StatelessWidget {
   final double width;
-  const Wordmark({super.key, this.width = 164});
+  final bool bubble;
+  const Wordmark({super.key, this.width = 164, this.bubble = false});
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -14,16 +16,20 @@ class Wordmark extends StatelessWidget {
     child: FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
-      child: CustomPaint(
-        size: Size(width, width * 64 / 212),
-        painter: const _Lettering(),
+      child: ExcludeSemantics(
+        child: (bubble ? const BubbleKit() : context.skin.kit).wordmark(
+          context,
+          width,
+        ),
       ),
     ),
   );
 }
 
-class _Lettering extends CustomPainter {
-  const _Lettering();
+/// Rounded lettering with a smiling u. Scale the artwork as a unit so the
+/// descender and the two eyes stay aligned in both the title and the toolbar.
+class BubbleLettering extends CustomPainter {
+  const BubbleLettering();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -78,5 +84,5 @@ class _Lettering extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Lettering old) => false;
+  bool shouldRepaint(BubbleLettering old) => false;
 }

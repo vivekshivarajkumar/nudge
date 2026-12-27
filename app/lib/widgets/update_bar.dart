@@ -28,7 +28,7 @@ class UpdateBar extends StatelessWidget {
         onPressed: ready ? updates.install : updates.download,
         style: FilledButton.styleFrom(
           backgroundColor: skin.strong,
-          foregroundColor: Colors.white,
+          foregroundColor: skin.onStrong,
           padding: const EdgeInsets.symmetric(horizontal: 16),
         ),
         child: Text(
@@ -45,7 +45,7 @@ class UpdateBar extends StatelessWidget {
         decoration: BoxDecoration(
           color: skin.card,
           border: Border.all(color: skin.ink.withValues(alpha: .09)),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: skin.round(18),
         ),
         child: LayoutBuilder(
           builder: (context, box) {
@@ -78,7 +78,7 @@ class UpdateBar extends StatelessWidget {
                                 value: part,
                                 color: skin.accent,
                                 backgroundColor: skin.ink.withValues(alpha: .1),
-                                borderRadius: BorderRadius.circular(4),
+                                borderRadius: skin.round(4),
                               ),
                             )
                           else if (note.isNotEmpty)

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../looks/look_kit.dart';
 import '../widgets/nudge_orb.dart';
 import '../emoji/emoji_art.dart';
 import '../emoji/emoji_view.dart';
@@ -153,7 +154,14 @@ Future<void> viewPicture(BuildContext context, String face, String name) =>
 class ProfilePicture extends StatelessWidget {
   final String face, name;
   final double size;
-  const ProfilePicture(this.face, this.name, {super.key, required this.size});
+  final bool fresh;
+  const ProfilePicture(
+    this.face,
+    this.name, {
+    super.key,
+    required this.size,
+    this.fresh = false,
+  });
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -162,7 +170,13 @@ class ProfilePicture extends StatelessWidget {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => viewPicture(context, face, name),
-      child: Face(face, size: size),
+      child: ExcludeSemantics(
+        child: context.skin.kit.picture(
+          context,
+          Person(face, name, fresh: fresh),
+          size,
+        ),
+      ),
     ),
   );
 }

@@ -9,6 +9,10 @@ import '../widgets/nudge_orb.dart';
 
 import '../core/sound.dart';
 import '../core/store.dart';
+import '../core/theme.dart';
+import '../looks/all_looks.dart';
+import '../looks/bubble/bubble.dart';
+import 'theme_opening.dart';
 import '../widgets/wordmark.dart';
 import '../home.dart';
 import '../main.dart';
@@ -44,9 +48,18 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
+  late final _store = StoreScope.read(context);
+
+  /// The theme Welcome starts with, picked here so that both match.
+  late final int _first = WelcomeScreen.pick(allLooks.length);
+  late final _kit = _store.onboarded ? _store.kit : allLooks[_first];
+  late final bool _friends = _kit is BubbleKit;
+  late final _theme = buildTheme(
+    _kit.skin(_store.onboarded ? _store.look : dusk),
+  );
   late final _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 4300),
+    duration: _friends ? const Duration(milliseconds: 4300) : ThemeOpening.time,
   );
   var _rang = false;
 
@@ -65,23 +78,28 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
     _c.addListener(() {
-      if (_rang || _c.value < .135) return;
+      if (_rang || _c.value < (_friends ? .135 : .3)) return;
       _rang = true;
-      StoreScope.read(context).sounds.play(Tone.bell);
+      _store.sounds.play(Tone.bell);
     });
     // On a first start the phone needs a moment to show anything at all. The
     // clock waits for that, or the beginning would play unseen.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future.delayed(const Duration(milliseconds: 350));
       if (!mounted) return;
-      await _c.forward().orCancel.catchError((_) {});
+      if (!_friends && MediaQuery.disableAnimationsOf(context)) {
+        _c.value = 1;
+        await Future.delayed(const Duration(milliseconds: 700));
+      } else {
+        await _c.forward().orCancel.catchError((_) {});
+      }
       if (!mounted) return;
-      final ready = StoreScope.read(context).onboarded;
+      final ready = _store.onboarded;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           transitionDuration: const Duration(milliseconds: 420),
           pageBuilder: (_, _, _) =>
-              ready ? const Home() : const WelcomeScreen(),
+              ready ? const Home() : WelcomeScreen(first: _first),
           transitionsBuilder: (_, a, _, child) =>
               FadeTransition(opacity: a, child: child),
         ),
@@ -99,7 +117,10 @@ class _SplashScreenState extends State<SplashScreen>
       curve.transform(((_c.value - from) / (to - from)).clamp(0.0, 1.0));
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) =>
+      _friends ? _opening() : Theme(data: _theme, child: ThemeOpening(_c));
+
+  Widget _opening() => AnimatedBuilder(
     animation: _c,
     builder: (context, _) {
       final reveal = _part(.127, .206, Curves.easeOut);
@@ -164,7 +185,10 @@ class _SplashScreenState extends State<SplashScreen>
               ),
               Transform.translate(
                 offset: Offset(0, 48 - 14 * word),
-                child: Opacity(opacity: word, child: const Wordmark()),
+                child: Opacity(
+                  opacity: word,
+                  child: const Wordmark(bubble: true),
+                ),
               ),
             ],
           ),

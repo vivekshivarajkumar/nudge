@@ -83,14 +83,14 @@ class Quote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin, m = message;
-    final ink = onColor ? Colors.white : skin.ink;
+    final ink = onColor ? skin.onStrong : skin.ink;
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
       decoration: BoxDecoration(
         color: onColor
-            ? const Color(0x33FFFFFF)
+            ? skin.onStrong.withValues(alpha: .2)
             : Color.alphaBlend(skin.ink.withValues(alpha: .07), skin.card),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: skin.round(12),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -106,7 +106,7 @@ class Quote extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: onColor ? Colors.white : skin.accent,
+                      color: onColor ? skin.onStrong : skin.accent,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),

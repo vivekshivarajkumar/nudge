@@ -513,7 +513,8 @@ void main() {
       await s.lock();
     }
     expect(cuts, 80);
-  });
+    // Ten seconds, but the hash makes it much slower on a busy computer.
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('wrong patterns wait longer and longer, also after a restart', () async {
     var s = await start();

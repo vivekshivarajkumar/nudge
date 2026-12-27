@@ -7,6 +7,8 @@ import 'package:nudge/widgets/verified_tick.dart';
 import 'package:nudge/widgets/update_bar.dart';
 import 'package:nudge/widgets/nudge_orb.dart';
 import 'package:nudge/widgets/cute_icons.dart' show HeartMark;
+import 'package:nudge/looks/look_chooser.dart';
+import 'package:nudge/splash/welcome_screen.dart';
 import 'package:nudge/widgets/wordmark.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/stickers/tray_history.dart';
@@ -1183,16 +1185,18 @@ void main() {
 
   testWidgets('first run: splash, welcome, profile, chats', (t) async {
     final s = await makeStore();
+    WelcomeScreen.pick = (_) => 0;
     await t.pumpWidget(ChatApp(s));
     for (var i = 0; i < 56; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.byType(NudgeOrb), findsNWidgets(4));
     expect(find.byType(Wordmark), findsOneWidget);
-    await t.tap(find.text('Ayo'));
-    await t.pump(const Duration(milliseconds: 900));
-    expect(find.text('Hey!'), findsOneWidget);
-    expect(find.text('Hi!'), findsOneWidget);
+    expect(find.text('Choose a theme'), findsOneWidget);
+    expect(find.text('No phone number needed'), findsNothing);
+    for (var i = 0; i < 45; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(s.profile.style, 'bubble');
     await t.tap(find.text('Get started'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -1288,7 +1292,7 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Log out'), findsOneWidget);
-    // Tapping Chats again drops the card and shows the app themes.
+    // Tapping Chats again shows the looks. A colour is used with its card.
     await t.tap(find.text('Chats'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
@@ -1299,13 +1303,13 @@ void main() {
     for (var i = 0; i < 12; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(s.profile.look, 2);
-    // A swipe picks whichever is nearest when it stops.
-    await t.dragFrom(const Offset(400, 160), const Offset(-100, 0));
+    expect(s.profile.look, isNot(2));
+    await t.tapAt(t.getCenter(find.byType(LookChooser)));
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(s.profile.look, isNot(2));
+    expect(find.byType(LookChooser), findsNothing);
+    expect(s.profile.look, 2);
     expect(t.takeException(), isNull);
   });
 

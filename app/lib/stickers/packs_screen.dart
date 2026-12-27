@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../chats/look_picker.dart';
 import '../chats/pattern_lock.dart' show askWho;
 import '../core/store.dart';
 import '../core/theme.dart';
@@ -100,7 +99,7 @@ class _PacksScreenState extends State<PacksScreen> {
     return Material(
       color: skin.strong,
       elevation: 6,
-      shape: const StadiumBorder(),
+      shape: skin.pill(48),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -120,11 +119,7 @@ class _PacksScreenState extends State<PacksScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (ready) ...[
-                      const Icon(
-                        Icons.merge_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
+                      Icon(Icons.merge_rounded, color: skin.onStrong, size: 20),
                       const SizedBox(width: 8),
                     ],
                     Flexible(
@@ -132,8 +127,8 @@ class _PacksScreenState extends State<PacksScreen> {
                         ready
                             ? 'Merge ${packs.length} packs'
                             : 'Pick another to merge',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: skin.onStrong,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
@@ -149,11 +144,7 @@ class _PacksScreenState extends State<PacksScreen> {
           IconButton(
             tooltip: 'Stop selecting',
             onPressed: () => setState(_picked.clear),
-            icon: const Icon(
-              Icons.close_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
+            icon: Icon(Icons.close_rounded, color: skin.onStrong, size: 20),
           ),
           const SizedBox(width: 4),
         ],
@@ -171,12 +162,12 @@ class _PacksScreenState extends State<PacksScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 0,
       color: skin.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: picked
-            ? BorderSide(color: skin.accent, width: 2)
-            : BorderSide.none,
-      ),
+      shape: picked
+          ? RoundedRectangleBorder(
+              borderRadius: skin.round(12),
+              side: BorderSide(color: skin.accent, width: 2),
+            )
+          : skin.kit.edge(skin, 12, raised: false),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: () =>
@@ -345,10 +336,8 @@ class _PacksScreenState extends State<PacksScreen> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped) setState(_picked.clear);
       },
-      child: LookPage(
-        colors: skin.backdrop,
-        look: store.look,
-        plain: store.hiddenOpen,
+      child: Material(
+        type: MaterialType.transparency,
         child: SafeArea(
           bottom: false,
           child: Column(
@@ -357,15 +346,10 @@ class _PacksScreenState extends State<PacksScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 22, 16, 22),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Stickers',
-                        style: TextStyle(
-                          fontSize: 30,
-                          letterSpacing: -.8,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: skin.kit.heading(skin, 30),
                       ),
                     ),
                     ValueListenableBuilder<StickerProgress?>(
@@ -376,13 +360,13 @@ class _PacksScreenState extends State<PacksScreen> {
                               icon: const Icon(Icons.add_rounded),
                               label: const Text('Add'),
                               style: FilledButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: skin.strong,
+                                backgroundColor: skin.page,
+                                foregroundColor: skin.accent,
                               ),
                             )
                           : CircularProgressIndicator(
                               value: progress.fraction,
-                              color: Colors.white,
+                              color: skin.onBackdrop,
                               semanticsLabel: progress.label,
                             ),
                     ),
@@ -390,10 +374,9 @@ class _PacksScreenState extends State<PacksScreen> {
                 ),
               ),
               Expanded(
-                child: Material(
-                  color: skin.page,
-                  borderRadius: Brand.sheetCorners,
-                  clipBehavior: Clip.antiAlias,
+                child: skin.kit.sheet(
+                  context,
+                  title: 'Packs',
                   child: Stack(
                     alignment: Alignment.bottomCenter,
                     children: [

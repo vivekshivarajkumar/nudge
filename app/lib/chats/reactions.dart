@@ -7,6 +7,7 @@ import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../emoji/emoji_art.dart';
 import '../emoji/emoji_view.dart';
+import '../looks/bubble/bubble.dart';
 import '../stickers/emoji_page.dart';
 
 /// Five, and yours in place of the last when it is another one.
@@ -146,7 +147,7 @@ class _PopupState extends State<_Popup> with SingleTickerProviderStateMixin {
                 color: skin.isLight ? Colors.white : skin.card,
                 elevation: 8,
                 shadowColor: const Color(0x66000000),
-                shape: const StadiumBorder(),
+                shape: context.skin.pill(56),
                 clipBehavior: Clip.none,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -187,7 +188,7 @@ class _PopupState extends State<_Popup> with SingleTickerProviderStateMixin {
               color: skin.isLight ? Colors.white : skin.card,
               elevation: 8,
               shadowColor: const Color(0x66000000),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: context.skin.round(20),
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -304,7 +305,12 @@ class _BouncyState extends State<_Bouncy> {
                       shape: BoxShape.circle,
                     )
                   : null,
-              child: EmojiView(widget.emoji, size: 50, play: true, kylo: true),
+              child: EmojiView(
+                widget.emoji,
+                size: 50,
+                play: true,
+                kylo: context.skin.kit is BubbleKit,
+              ),
             ),
           ),
         ),
@@ -320,7 +326,6 @@ class ReactionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin;
     final both = {?theirs, ?mine};
     return TweenAnimationBuilder(
       key: ValueKey(both.join()), // jumps again when it changes
@@ -329,22 +334,14 @@ class ReactionChip extends StatelessWidget {
       curve: const ElasticOutCurve(.5),
       builder: (_, t, child) =>
           Transform.scale(scale: t.clamp(0, 2), child: child),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-        decoration: BoxDecoration(
-          color: skin.isLight ? Colors.white : skin.card,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x33000000),
-              blurRadius: 5,
-              offset: Offset(0, 1.5),
-            ),
-          ],
-        ),
-        child: Row(
+      child: context.skin.kit.reaction(
+        context,
+        Row(
           mainAxisSize: MainAxisSize.min,
-          children: [for (final e in both) EmojiView(e, size: 27, kylo: true)],
+          children: [
+            for (final e in both)
+              EmojiView(e, size: 27, kylo: context.skin.kit is BubbleKit),
+          ],
         ),
       ),
     );

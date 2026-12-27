@@ -3,6 +3,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'browser_page.dart';
@@ -30,7 +31,7 @@ class VideoCard extends StatelessWidget {
         width: link.upright ? 176 : 252,
         height: link.upright ? 268 : 150,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: context.skin.round(20),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
