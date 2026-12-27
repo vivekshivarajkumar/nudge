@@ -418,7 +418,7 @@ class Chat {
 
 class Profile {
   String name, face;
-  bool sounds, vibration, ringForHidden, dark;
+  bool sounds, vibration, ringForHidden;
 
   /// Seen ticks and "typing", both ways.
   bool shareSeen;
@@ -426,8 +426,6 @@ class Profile {
   /// A fingerprint opens hidden chats, besides the pattern.
   bool fingerprint;
 
-  /// Dark from 8 pm to 6 am, whatever [dark] says.
-  bool autoNight;
   int look;
 
   /// Last used first.
@@ -444,8 +442,6 @@ class Profile {
     this.ringForHidden = true,
     this.shareSeen = false,
     this.fingerprint = false,
-    this.autoNight = false,
-    this.dark = false,
     int? look,
     this.emojis = const [],
     Set<String>? swiped,
@@ -461,8 +457,6 @@ class Profile {
     'rh': ringForHidden, // 'r' was the old setting, off by default
     'ss': shareSeen,
     'fp': fingerprint,
-    'an': autoNight,
-    'd': dark,
     'l': look,
     'e': emojis,
     'sw': swiped.toList(),
@@ -475,8 +469,6 @@ class Profile {
     ringForHidden: j['rh'] ?? true,
     shareSeen: j['ss'] ?? false,
     fingerprint: j['fp'] ?? false,
-    autoNight: j['an'] ?? false,
-    dark: j['d'] ?? false,
     look: j['l'],
     emojis: [...?(j['e'] as List?)?.cast<String>()],
     swiped: {...?(j['sw'] as List?)?.cast<String>()},

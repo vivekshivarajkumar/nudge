@@ -371,10 +371,7 @@ class _ChatScreenState extends State<ChatScreen>
   Widget build(BuildContext context) {
     StoreScope.of(context); // rebuild when messages change
     final wallpaper = chatThemes[chat.theme % chatThemes.length];
-    final skin = wallpaper.skinFrom(
-      context.skin,
-      Skin.of(looks[_store.profile.look % looks.length], dark: false),
-    );
+    final skin = wallpaper.skin ?? context.skin;
     final page = wallpaper.page ?? [skin.page, skin.page];
     final runs = messageRuns(chat.messages, merge: chat.mergeNudges);
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -386,9 +383,7 @@ class _ChatScreenState extends State<ChatScreen>
           body: Column(
             children: [
               CustomPaint(
-                painter: skin.isDusk
-                    ? DuskSky(night: !skin.isLight, planet: false)
-                    : null,
+                painter: skin.isDusk ? const DuskSky(planet: false) : null,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: skin.isDusk
@@ -783,7 +778,8 @@ class _Request extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.read(context);
+    final store = StoreScope.of(context);
+    final known = store.namesake(chat)?.title;
     return Material(
       color: context.skin.card,
       child: SafeArea(
@@ -793,8 +789,19 @@ class _Request extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (known != null) ...[
+                Text(
+                  'This may not be the $known you know',
+                  textAlign: TextAlign.center,
+                  style: context.skin.rowTitle,
+                ),
+                const SizedBox(height: 4),
+              ],
               Text(
-                '${chat.name} wants to chat. Accept only if you know them.',
+                known == null
+                    ? '${chat.name} wants to chat. Accept only if you know them.'
+                    : 'The ID is different. If $known has a new phone, call and '
+                          'ask before you accept.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: context.skin.ink, fontSize: 15.5),
               ),

@@ -12,7 +12,7 @@ void main() => testWidgets('recording shows the Love reaction, not the old '
   addTearDown(r.dispose);
   await t.pumpWidget(
     MaterialApp(
-      theme: buildTheme(Skin.of(looks.first, dark: false)),
+      theme: buildTheme(Skin.of(looks.first)),
       home: Scaffold(body: SizedBox(height: 48, child: RecordBar(r))),
     ),
   );

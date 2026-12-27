@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:nudge/chats/pattern_lock.dart';
 import 'package:nudge/core/phone.dart';
+import 'package:nudge/chats/add_friend.dart';
 import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/core/chat_server.dart';
 import 'package:nudge/core/crypto.dart';
@@ -365,6 +366,108 @@ void main() {
       },
     );
 
+    test('copied names are noticed, and other names are left alone', () {
+      for (final copy in [
+        'meera', 'MEERA', 'Meera \u2713', 'Mee\u200bra', 'Me\u3164era',
+        '\u041ceera', 'M\u0435\u0435ra', 'Meera new phone', 'Mee.ra', //
+      ]) {
+        expect(looksLike('Meera', copy), isTrue, reason: copy);
+      }
+      expect(looksLike('Lini', 'Iini'), isTrue);
+      for (final other in [
+        'Meena',
+        'Meeraj',
+        'Kabir',
+        '\u{1f60a}',
+        newFriend,
+      ]) {
+        expect(looksLike('Meera', other), isFalse, reason: other);
+      }
+      // A vowel sign makes another name.
+      expect(
+        looksLike('\u092e\u0940\u0930\u093e', '\u092e\u093e\u0930\u093e'),
+        isFalse,
+      );
+      expect(looksLike(newFriend, newFriend), isFalse);
+      expect(looksLike('\u{1f60a}', '\u{1f60a}'), isFalse);
+    });
+
+    testWidgets('a request with a friend\'s name says so, unless they hide', (
+      t,
+    ) async {
+      final line = FakeLine(true),
+          s = await makeStore(samples: false, line: line);
+      final friend = s.addFriend(Invite(friendId))!..name = 'Meera';
+      final stranger = 'e' * 72;
+      await line.onMessage(
+        Envelope(
+          stranger,
+          'Meera \u2713',
+          Message(MsgKind.hello, '', mine: false),
+        ),
+      );
+      final request = s.friends.firstWhere((c) => c.request);
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(Skin.light),
+            home: ChatScreen(request),
+          ),
+        ),
+      );
+      await t.pump(const Duration(seconds: 1));
+      const warning = 'This may not be the Meera you know';
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text('Accept'), findsOneWidget);
+      s.setHidden(friend, true);
+      await t.pump();
+      expect(find.text(warning), findsNothing);
+      s.accept(request);
+      expect(s.namesake(request), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a hidden friend\'s link answers like a broken one', (t) async {
+      t.view.physicalSize = const Size(1080, 2400);
+      t.view.devicePixelRatio = 2.625;
+      addTearDown(t.view.reset);
+      final s = await makeStore(samples: false);
+      late BuildContext at;
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(Skin.light),
+            home: Scaffold(
+              body: Builder(builder: (c) => (at = c, const SizedBox()).$2),
+            ),
+          ),
+        ),
+      );
+      Future<List<String>> says(String link) async {
+        openInvite(at, link).ignore();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+        final out = [
+          for (final w in t.widgetList<Text>(find.byType(Text))) w.data ?? '',
+        ];
+        await t.pump(const Duration(seconds: 6));
+        await t.pumpAndSettle();
+        return out;
+      }
+
+      final link = Invite(friendId).link;
+      final broken = await says('https://nudge.fastapps.workers.dev/add#nope');
+      s.setHidden(s.addFriend(Invite(friendId))!, true);
+      final hidden = await says(link);
+      expect(hidden, broken);
+      expect(hidden.single, contains('not valid'));
+      s.hiddenOpen = true;
+      expect(await says(link), contains('Add this friend?'));
+    });
+
     test(
       'a pending theme survives restart and ignores old or invalid changes',
       () async {
@@ -469,7 +572,7 @@ void main() {
       s.saveProfile(
         (p) => p
           ..name = 'Vk'
-          ..dark = true,
+          ..vibration = false,
       );
       final again = await makeStore(fresh: false);
       final c2 = again.visibleChats.firstWhere((x) => x.id == c.id);
@@ -477,7 +580,7 @@ void main() {
       expect(c2.last!.kind, MsgKind.theme);
       expect(themeLine(c2.last!, c2), 'You changed the theme to Mint');
       expect(c2.theme, 2);
-      expect(again.profile.dark, isTrue);
+      expect(again.profile.vibration, isFalse);
     });
 
     test('hidden chats move the heart, and wait to be read', () async {
@@ -1152,15 +1255,9 @@ void main() {
     await t.tap(find.byType(CloseButton));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
-    final dark = find.text('Dark mode');
-    await t.ensureVisible(dark);
-    await t.pump();
-    for (final value in [true, false]) {
-      await t.tap(dark);
-      await t.pump();
-      expect(s.profile.dark, value);
-      expect(t.element(dark).skin.isLight, !value);
-    }
+    expect(find.text('Dark mode'), findsNothing);
+    expect(find.byTooltip('Show my code'), findsOneWidget);
+    expect(find.byTooltip('Copy invite link'), findsOneWidget);
     for (final label in [
       'Sounds',
       'Vibration',
@@ -1209,10 +1306,6 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(s.profile.look, isNot(2));
-    await t.tap(find.byType(Switch));
-    await t.pump(const Duration(milliseconds: 400));
-    expect(s.profile.autoNight, isTrue);
-    s.saveProfile((p) => p.autoNight = false);
     expect(t.takeException(), isNull);
   });
 
@@ -1495,17 +1588,12 @@ void main() {
       expect(looks[old.look].name, name);
       expect(old.face, 'heart-love');
     }
-    for (final dark in [true, false]) {
-      final skin = Skin.of(dusk, dark: dark);
-      expect(chatThemes.first.painter(skin), isNull);
-      expect(chatThemes[1].painter(skin), isNotNull);
-      expect(
-        chatThemes.first.painter(Skin.of(looks.first, dark: dark)),
-        isNotNull,
-      );
-      for (final c in [...skin.backdrop, ...skin.actionGradient!.colors]) {
-        expect(1.05 / (c.computeLuminance() + .05), greaterThan(4.5));
-      }
+    final skin = Skin.of(dusk);
+    expect(chatThemes.first.painter(skin), isNull);
+    expect(chatThemes[1].painter(skin), isNotNull);
+    expect(chatThemes.first.painter(Skin.of(looks.first)), isNotNull);
+    for (final c in [...skin.backdrop, ...skin.actionGradient!.colors]) {
+      expect(1.05 / (c.computeLuminance() + .05), greaterThan(4.5));
     }
   });
 
@@ -1583,17 +1671,14 @@ void main() {
     s.dispose();
   });
 
-  test('auto night is dark from 8 pm to 6 am', () async {
-    final s = await makeStore();
-    bool at(int h) => s.isNight(DateTime(2026, 12, 26, h));
-    expect([at(5), at(12), at(20)], [false, false, false]);
-    s.saveProfile((p) => p.autoNight = true);
-    expect([at(5), at(6), at(12), at(19)], [true, false, false, false]);
-    expect([at(20), at(23)], [true, true]);
-    s.saveProfile((p) => p.dark = true);
-    expect(at(12), isTrue);
-    expect(Profile.fromJson(s.profile.toJson()).autoNight, isTrue);
-    s.dispose();
+  test('dark mode is gone, also for whoever had it on', () {
+    final old = Profile(name: 'Vk').toJson()
+      ..['d'] = true
+      ..['an'] = true;
+    expect(Profile.fromJson(old).toJson().keys, isNot(contains('d')));
+    for (final look in looks) {
+      expect(Skin.of(look).isLight, isTrue, reason: look.name);
+    }
   });
 
   test('last seen reads naturally and is kept', () {
@@ -1948,7 +2033,7 @@ void main() {
       StoreScope(
         store: store,
         child: MaterialApp(
-          theme: buildTheme(Skin.dark),
+          theme: buildTheme(Skin.light),
           home: ChatScreen(chat),
         ),
       ),
@@ -1988,7 +2073,7 @@ void main() {
   ) async {
     final store = await makeStore(samples: false);
     final chat = store.addFriend(Invite(friendId))!;
-    for (final skin in [Skin.light, Skin.dark]) {
+    for (final skin in [Skin.light, Skin.night]) {
       await t.pumpWidget(
         StoreScope(
           store: store,

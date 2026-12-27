@@ -67,22 +67,17 @@ class ChatApp extends StatelessWidget {
   Widget build(BuildContext context) => StoreScope(
     store: store,
     child: Builder(
-      builder: (context) {
-        final dark = StoreScope.of(context).isNight(DateTime.now());
-        return MaterialApp(
-          title: Brand.name,
-          debugShowCheckedModeBanner: false,
-          themeAnimationDuration: Duration.zero,
-          theme: buildTheme(StoreScope.of(context).skin),
-          builder: (_, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-            value:
-                (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-                    .clear,
-            child: child!,
-          ),
-          home: const SplashScreen(),
-        );
-      },
+      builder: (context) => MaterialApp(
+        title: Brand.name,
+        debugShowCheckedModeBanner: false,
+        themeAnimationDuration: Duration.zero,
+        theme: buildTheme(StoreScope.of(context).skin),
+        builder: (_, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark.clear,
+          child: child!,
+        ),
+        home: const SplashScreen(),
+      ),
     ),
   );
 }

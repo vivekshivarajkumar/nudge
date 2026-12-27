@@ -100,10 +100,6 @@ void main() {
     await t.tap(find.text('Log out'));
     await wait(500);
     shoot();
-    s.saveProfile((p) => p..dark = true);
-    await show(const ProfileScreen());
-    await wait(500);
-    shoot();
     await t.runAsync(() async {
       final rec = ui.PictureRecorder();
       final canvas = Canvas(rec);

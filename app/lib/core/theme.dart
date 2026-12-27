@@ -44,19 +44,9 @@ class Look {
   /// Buttons, bubbles and links. Always readable under white text.
   final Color strong;
 
-  /// The same colour lifted for dark mode.
-  final Color soft;
-
   /// Its mark in the theme picker, also drawn faintly on the page.
   final LookSymbol symbol;
-  const Look(
-    this.name,
-    this.top,
-    this.bottom,
-    this.strong,
-    this.soft,
-    this.symbol,
-  );
+  const Look(this.name, this.top, this.bottom, this.strong, this.symbol);
 
   List<Color> get page => [top, bottom];
 }
@@ -66,7 +56,6 @@ const dusk = Look(
   Color(0xFF552657),
   Color(0xFF182855),
   Color(0xFF593DA4),
-  Color(0xFFCDB7FF),
   LookSymbol.dusk,
 );
 
@@ -75,7 +64,6 @@ const breeze = Look(
   Brand.violet,
   Brand.sky,
   Brand.blue,
-  Brand.mist,
   LookSymbol.breeze,
 );
 
@@ -86,7 +74,6 @@ const looks = [
     Color(0xFFFF5C8A),
     Color(0xFFC81E5B),
     Brand.berry,
-    Color(0xFFFF7FA5),
     LookSymbol.balloon,
   ),
   Look(
@@ -94,7 +81,6 @@ const looks = [
     Color(0xFFF7761F),
     Color(0xFFD23A2E),
     Color(0xFFC23B1E),
-    Color(0xFFFF9A62),
     LookSymbol.mango,
   ),
   Look(
@@ -102,7 +88,6 @@ const looks = [
     Color(0xFF17A67F),
     Color(0xFF0B6E74),
     Color(0xFF0B7A6B),
-    Color(0xFF5FD9B4),
     LookSymbol.leaf,
   ),
   Look(
@@ -110,7 +95,6 @@ const looks = [
     Color(0xFF3F8CF0),
     Color(0xFF3546C4),
     Color(0xFF2F57CF),
-    Color(0xFF86B4FF),
     LookSymbol.umbrella,
   ),
   Look(
@@ -118,7 +102,6 @@ const looks = [
     Color(0xFF9A6BF0),
     Color(0xFF5B34B8),
     Color(0xFF6C3FD1),
-    Color(0xFFBFA0FF),
     LookSymbol.flower,
   ),
   Look(
@@ -126,7 +109,6 @@ const looks = [
     Color(0xFF8F2F74),
     Color(0xFF3B1145),
     Color(0xFF7B2D6B),
-    Color(0xFFE58BCB),
     LookSymbol.jamun,
   ),
   Look(
@@ -134,7 +116,6 @@ const looks = [
     Color(0xFFE21D2A),
     Color(0xFF96061B),
     Color(0xFFC8102E),
-    Color(0xFFFF7A7F),
     LookSymbol.heart,
   ),
   Look(
@@ -142,7 +123,6 @@ const looks = [
     Color(0xFFF0607A),
     Color(0xFFF08A3C),
     Color(0xFFC2413A),
-    Color(0xFFFF9C86),
     LookSymbol.sun,
   ),
   Look(
@@ -150,7 +130,6 @@ const looks = [
     Color(0xFF1480A8),
     Color(0xFF0E8F6E),
     Color(0xFF0B6E80),
-    Color(0xFF5CCBDD),
     LookSymbol.feather,
   ),
   Look(
@@ -158,7 +137,6 @@ const looks = [
     Color(0xFFB5703A),
     Color(0xFF6E3B22),
     Color(0xFF8F4E24),
-    Color(0xFFE0A878),
     LookSymbol.cup,
   ),
   Look(
@@ -166,7 +144,6 @@ const looks = [
     Color(0xFF4B3AB8),
     Color(0xFF141040),
     Color(0xFF5140C2),
-    Color(0xFFA99BFF),
     LookSymbol.planet,
   ),
   Look(
@@ -174,7 +151,6 @@ const looks = [
     Color(0xFF4E9E3C),
     Color(0xFF1D6A48),
     Color(0xFF2B6E34),
-    Color(0xFF8FD27C),
     LookSymbol.bat,
   ),
   breeze,
@@ -187,7 +163,7 @@ final shownLooks = [
   for (final i in const [2, 12, 0, 8, 3, 4, 10, 11, 9, 1, 7, 5, 6]) looks[i],
 ];
 
-/// Surface colours that change between light, dark and hidden mode.
+/// Surface colours that change with the look, and in hidden mode.
 class Skin extends ThemeExtension<Skin> {
   final Color page, card, ink, muted, accent;
 
@@ -234,16 +210,6 @@ class Skin extends ThemeExtension<Skin> {
     backdrop: [Brand.violet, Brand.sky],
     minimal: true,
   );
-  static const dark = Skin(
-    Color(0xFF10141C),
-    Color(0xFF1D2430),
-    Color(0xFFF5F7FB),
-    Color(0xFFA8B4C7),
-    Brand.mist,
-    strong: Brand.blue,
-    backdrop: [Color(0xFF49217B), Color(0xFF0A4872)],
-    minimal: true,
-  );
   static const hidden = Skin(
     Color(0xFF2B0F24),
     Color(0xFF45203B),
@@ -265,35 +231,32 @@ class Skin extends ThemeExtension<Skin> {
     backdrop: [Color(0xFF3A2A8C), Color(0xFF130F33)],
   );
 
-  factory Skin.of(Look look, {required bool dark}) {
-    final base = dark ? Skin.dark : Skin.light;
-    if (look == breeze) return base;
+  factory Skin.of(Look look) {
+    if (look == breeze) return light;
     if (look == dusk) {
       return Skin(
-        dark ? const Color(0xff13121e) : const Color(0xfffffdfc),
-        dark ? const Color(0xff232132) : const Color(0xfff5f2f7),
-        dark ? const Color(0xfff9f5ff) : const Color(0xff241f34),
-        dark ? const Color(0xffbcb6cd) : const Color(0xff696276),
-        dark ? dusk.soft : dusk.strong,
+        const Color(0xfffffdfc),
+        const Color(0xfff5f2f7),
+        const Color(0xff241f34),
+        const Color(0xff696276),
+        dusk.strong,
         strong: dusk.strong,
-        backdrop: dark
-            ? const [Color(0xff321c40), Color(0xff131a3d)]
-            : dusk.page,
+        backdrop: dusk.page,
         minimal: true,
       );
     }
-    Color dim(Color c) => dark ? Color.lerp(c, Colors.black, .45)! : c;
     return Skin(
-      base.page,
-      base.card,
-      base.ink,
-      base.muted,
-      dark ? look.soft : look.strong,
+      light.page,
+      light.card,
+      light.ink,
+      light.muted,
+      look.strong,
       strong: look.strong,
-      backdrop: [dim(look.top), dim(look.bottom)],
+      backdrop: look.page,
     );
   }
 
+  /// Not in hidden mode, nor on a dark chat wallpaper.
   bool get isLight => page.computeLuminance() > .5;
 
   @override

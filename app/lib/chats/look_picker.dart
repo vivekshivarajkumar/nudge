@@ -182,55 +182,6 @@ class _Button extends StatelessWidget {
   );
 }
 
-/// The switch above the themes.
-class NightSwitch extends StatelessWidget {
-  const NightSwitch({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
-    return SizedBox(
-      height: 56,
-      child: MergeSemantics(
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Auto night',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    'Dark from 8 pm to 6 am',
-                    style: TextStyle(color: Color(0xE6FFFFFF), fontSize: 14),
-                  ),
-                ],
-              ),
-            ),
-            Switch(
-              value: store.profile.autoNight,
-              activeThumbColor: store.skin.strong,
-              activeTrackColor: Colors.white,
-              inactiveThumbColor: Colors.white,
-              inactiveTrackColor: const Color(0x33FFFFFF),
-              trackOutlineColor: const WidgetStatePropertyAll(Colors.white),
-              onChanged: (v) => store.saveProfile((p) => p.autoNight = v),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// The coloured page, with the symbol of its theme drawn faintly all over.
 /// While the themes are out, a new one flows from [from] over the old.
 class LookPage extends StatefulWidget {
@@ -325,10 +276,7 @@ class _PagePainter extends CustomPainter {
 
   void _page(Canvas canvas, Rect all, (List<Color>, Look) page) {
     if (page.$2 == dusk && !plain) {
-      DuskSky(
-        night: page.$1.first != dusk.top,
-        planet: planet,
-      ).paint(canvas, all.size);
+      DuskSky(planet: planet).paint(canvas, all.size);
       return;
     }
     final horizontal = page.$2 == breeze && !plain;

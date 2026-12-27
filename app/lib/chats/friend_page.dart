@@ -123,9 +123,7 @@ class FriendPage extends StatelessWidget {
                     width: double.infinity,
                     height: height,
                     child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: KyloCover(chat.id, night: !skin.isLight),
-                      ),
+                      child: CustomPaint(painter: KyloCover(chat.id)),
                     ),
                   ),
                   Positioned(

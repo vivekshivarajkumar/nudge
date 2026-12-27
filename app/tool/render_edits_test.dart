@@ -110,9 +110,6 @@ void main() {
     friend.verifiedMe = true;
     await show(FriendPage(friend));
     await shoot();
-    s.saveProfile((p) => p..dark = true);
-    await show(VerifyContact(friend));
-    await shoot(1200);
     await t.runAsync(() async {
       final rec = ui.PictureRecorder();
       final canvas = Canvas(rec);

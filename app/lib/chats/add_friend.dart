@@ -35,13 +35,13 @@ Future<void> copyInvite(BuildContext context) async {
   if (context.mounted) toast(context, 'Invite link copied');
 }
 
+const _broken = 'That invite link is not valid. Ask for a new one.';
+
 /// Handles an invite that was tapped or pasted. Always asks before adding.
 Future<void> openInvite(BuildContext context, String text) async {
   final store = StoreScope.read(context);
   final invite = Invite.parse(text);
-  if (invite == null || !store.account.reaches(invite.id)) {
-    return toast(context, 'That invite link is not valid. Ask for a new one.');
-  }
+  if (invite == null || !store.takes(invite)) return toast(context, _broken);
   final mine = store.server?.host, theirs = invite.host;
   if (mine != null && theirs != null && mine != theirs) {
     return toast(
@@ -56,8 +56,9 @@ Future<void> openInvite(BuildContext context, String text) async {
   final yes = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -103,7 +104,7 @@ Future<void> openInvite(BuildContext context, String text) async {
   );
   if (yes != true || !context.mounted) return;
   final chat = store.addFriend(invite);
-  if (chat == null) return toast(context, 'This invite was already used.');
+  if (chat == null) return toast(context, _broken);
   Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }

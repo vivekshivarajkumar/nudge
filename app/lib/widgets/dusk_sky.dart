@@ -4,10 +4,9 @@ import 'package:flutter/material.dart';
 
 /// A wide night sky. Keep the small planet in the gap between title and actions.
 class DuskSky extends CustomPainter {
-  final bool night;
   final bool planet;
   final double reveal;
-  const DuskSky({this.night = false, this.planet = true, this.reveal = 1});
+  const DuskSky({this.planet = true, this.reveal = 1});
   static const launch = Color(0xff211d45);
   @override
   void paint(Canvas canvas, Size size) {
@@ -135,9 +134,6 @@ class DuskSky extends CustomPainter {
       canvas.drawArc(ring, 0, pi, false, stroke);
       canvas.restore();
     }
-    if (night) {
-      canvas.drawRect(bounds, Paint()..color = const Color(0x4d09091b));
-    }
     if (reveal < 1) {
       canvas.drawRect(
         bounds,
@@ -149,5 +145,5 @@ class DuskSky extends CustomPainter {
 
   @override
   bool shouldRepaint(DuskSky old) =>
-      night != old.night || planet != old.planet || reveal != old.reveal;
+      planet != old.planet || reveal != old.reveal;
 }

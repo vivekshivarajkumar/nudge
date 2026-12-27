@@ -178,7 +178,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Nudge 1.1 is here'), findsNothing);
   });
-  testWidgets('compact dark update bar handles progress, retry and install', (
+  testWidgets('compact update bar handles progress, retry and install', (
     t,
   ) async {
     final na = await t.runAsync(() async => await SodiumSumoInit.init());
@@ -189,7 +189,7 @@ void main() {
     )..offer = const Update(2, '1.2.0', 'A new update', 9, 'ab');
     Future<void> show() => t.pumpWidget(
       MaterialApp(
-        theme: buildTheme(Skin.dark),
+        theme: buildTheme(Skin.light),
         home: Scaffold(
           body: MediaQuery(
             data: const MediaQueryData(textScaler: TextScaler.linear(1.4)),
