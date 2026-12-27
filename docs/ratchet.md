@@ -24,9 +24,10 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.0 is of
 | ["Nudge is starting fresh"](../app/lib/splash/fresh_start_screen.dart) | nothing is deleted before you tap; name, picture, theme and packs stay; a phone that dies halfway | [5](../app/test/fresh_start_test.dart) |
 | [Server](../server/src) | who gets in, what it stores, limits, sleeping phones | 33 on Node, 25 on local Cloudflare |
 | Equal sizes (2.0.1) | texts, reactions, receipts, theme, name and time changes, group messages and lists: all exactly 4,096 bytes; voice of any length in equal pieces; the change from 2.0.0, with the original code of 2.0.0 on one side | [in here](../app/test/hidden_sender_test.dart) and [here](../app/test/ratchet_test.dart) |
+| Two switches (2.0.1) | "Delivered" off: everything else goes on as before, also expiry, reconnecting and "seen"; names and messages hidden in notifications | [in here](../app/test/hidden_sender_test.dart), and on the emulator |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 634 tests, and all of them pass. They run on a computer, with a real server and real connections.
+The whole app suite is 635 tests, and all of them pass. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
@@ -127,7 +128,9 @@ These come with the design. They are not on the list of missing parts.
 
 - **Network addresses.** The server sees them, and when each mailbox is used. From that it can guess which mailboxes are one phone and who is talking. It is only never told.
 - **Size.** A short text is 4 KB, of which 2.4 KB are keys and the rest is filling. A voice message of a second is 45 KB, as much as one that fills a whole piece.
-- **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing and "online" are marked as not worth keeping, so the server knows which those are.
+- **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
+- **Groups can be guessed.** The server is not told about them, but a group's mailbox has 32 keys where a friend's has one or two, and one phone sends to several mailboxes at once.
+- **"Delivered"** answers most messages within a second, and that helps the server to guess who is talking. It can be turned off in Privacy. A disappearing message then stays up to three days longer on the phone that sent it, as that phone does not hear when its time began.
 - **More connections.** One for each friend and group, which costs some battery and data.
 - **The link is a key.** Whoever gets it first can use it, so send it over something you trust, or show it as a code.
 - **A robbed phone.** The thief can write in its owner's name until the conversation has gone back and forth.

@@ -495,6 +495,12 @@ class Profile {
   /// Seen ticks and "typing", both ways.
   bool shareSeen;
 
+  /// Whether friends hear that a message reached this phone.
+  bool shareDelivered;
+
+  /// Notifications say that something came, not what or from whom.
+  bool hideNames;
+
   /// A fingerprint opens hidden chats, besides the pattern.
   bool fingerprint;
 
@@ -517,6 +523,8 @@ class Profile {
     this.vibration = true,
     this.ringForHidden = true,
     this.shareSeen = false,
+    this.shareDelivered = true,
+    this.hideNames = false,
     this.fingerprint = false,
     int? look,
     this.style = 'bubble',
@@ -533,6 +541,8 @@ class Profile {
     'v': vibration,
     'rh': ringForHidden, // 'r' was the old setting, off by default
     'ss': shareSeen,
+    'sd': shareDelivered,
+    'hn': hideNames,
     'fp': fingerprint,
     'l': look,
     'k': style,
@@ -546,6 +556,8 @@ class Profile {
     vibration: j['v'] ?? true,
     ringForHidden: j['rh'] ?? true,
     shareSeen: j['ss'] ?? false,
+    shareDelivered: j['sd'] ?? true,
+    hideNames: j['hn'] ?? false,
     fingerprint: j['fp'] ?? false,
     look: j['l'],
     style: j['k'] ?? 'bubble',

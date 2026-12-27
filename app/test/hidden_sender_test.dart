@@ -154,6 +154,36 @@ void main() {
     expect(Wire.sizes.toSet(), {4096, 45056});
   });
 
+  test('nothing but the word is missing when "delivered" is off', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    for (final p in [a, b]) {
+      p.store.saveProfile((p) => p.shareDelivered = false);
+    }
+    await befriend(a, b);
+    await talk(a, b, 'one');
+    await talk(a, b, 'two');
+    await talk(b, a, 'three');
+    await a.restart();
+    await talk(b, a, 'four');
+    await Future.delayed(const Duration(milliseconds: 600));
+    for (final (me, other) in [(a, b), (b, a)]) {
+      final mine = me.chat(other)!.messages.where((m) => m.mine);
+      expect(mine.where((m) => !m.sent || m.delivered), isEmpty);
+      // They go all the same, once the server cannot have them any more.
+      final said = mine.where((m) => m.kind == MsgKind.text);
+      expect(said, isNotEmpty);
+      expect(said.every((m) => m.ends != null), isTrue);
+      expect(me.line.boxes.all.length, 1);
+    }
+    // Reading still counts for those who share that.
+    a.store.open(a.chat(b)!);
+    await until(() => b.chat(a)!.last!.read, 'seen');
+    a.store.closeChat();
+    a.store.saveProfile((p) => p.shareDelivered = true);
+    await talk(b, a, 'five');
+    await until(() => b.chat(a)!.last!.delivered, 'on again');
+  });
+
   test('an answer lost on the way: nothing arrives twice', () async {
     final a = await person('Asha'), b = await person('Ravi');
     b.wire.lose = 2;

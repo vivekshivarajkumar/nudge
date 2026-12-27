@@ -58,7 +58,7 @@ void main() {
           for (final c in [real, ?group]) ...[
             '== ${c.title}, messages stay ${c.life} hours',
             for (final m in c.messages)
-              '${m.mine} ${m.kind.name} ${m.sent} ${m.read} ${m.body}',
+              '${m.mine} ${m.kind.name} sent:${m.sent} delivered:${m.delivered} read:${m.read} ${m.body}',
           ],
         ].join('\n'),
       );

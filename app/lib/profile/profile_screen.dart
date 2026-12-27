@@ -155,6 +155,16 @@ class ProfileScreen extends StatelessWidget {
                             },
                           ),
                           _Row(
+                            Cute.lock,
+                            'Hide names and messages',
+                            mark: Icons.visibility_off_rounded,
+                            value: p.hideNames,
+                            onChanged: (v) {
+                              store.saveProfile((p) => p.hideNames = v);
+                              if (v) store.alerts?.clearAll();
+                            },
+                          ),
+                          _Row(
                             Cute.bell,
                             'Hear the chime',
                             action: Icons.play_arrow_rounded,
@@ -178,6 +188,14 @@ class ProfileScreen extends StatelessWidget {
                             value: p.shareSeen,
                             onChanged: (v) =>
                                 store.saveProfile((p) => p.shareSeen = v),
+                          ),
+                          _Row(
+                            Cute.check,
+                            'Say when messages arrive',
+                            note: 'Friends see “Delivered”',
+                            value: p.shareDelivered,
+                            onChanged: (v) =>
+                                store.saveProfile((p) => p.shareDelivered = v),
                           ),
                           _Row(
                             Cute.lock,

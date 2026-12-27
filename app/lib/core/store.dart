@@ -1797,6 +1797,7 @@ class Store extends ChangeNotifier {
   /// messages gets one answer.
   void _tellDelivered(Chat c, [String? newest]) {
     if (c.request || !c.direct || _emptying) return;
+    if (!profile.shareDelivered) return;
     c.got =
         newest ??
         c.messages.where((m) => !m.mine && !m.kind.localOnly).lastOrNull?.id;
@@ -1812,6 +1813,7 @@ class Store extends ChangeNotifier {
   void _sendDelivered(Chat c) {
     final id = c.gotNote, got = c.got;
     if (id == null || got == null || !_chats.contains(c)) return;
+    if (!profile.shareDelivered) return;
     transport?.sendNote(c.id, Note(NoteKind.delivered, id, got));
   }
 
@@ -2180,6 +2182,7 @@ class Store extends ChangeNotifier {
         c,
         m,
         secret: c.hidden,
+        nameless: profile.hideNames,
         sound: profile.sounds,
         vibrate: profile.vibration,
       );

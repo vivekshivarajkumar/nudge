@@ -1282,6 +1282,8 @@ void main() {
       'Hear the chime',
       'Seen, typing and online',
       'Ring for hidden chats',
+      'Hide names and messages',
+      'Say when messages arrive',
     ]) {
       expect(find.text(label), findsOneWidget);
     }

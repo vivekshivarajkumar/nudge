@@ -55,16 +55,18 @@ class Alerts {
         ?.requestPermissions(alert: true, sound: true);
   }
 
-  /// [secret] says only that something arrived, not from whom.
+  /// Both [secret] and [nameless] say only that something arrived, not from
+  /// whom. A tap on a [secret] one does not open the chat either.
   Future<void> show(
     Chat chat,
     Message m, {
     required bool secret,
+    required bool nameless,
     required bool sound,
     required bool vibrate,
   }) async {
     final nudge = m.kind == MsgKind.nudge;
-    final (title, body) = secret
+    final (title, body) = secret || nameless
         ? ('Nudge', 'You have a new notification')
         : (
             chat.title,
