@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/cute_icons.dart';
 import 'added.dart';
 import 'pack_tab.dart';
 
@@ -18,6 +19,53 @@ Future<void> editPack(BuildContext context, String id) =>
         child: PackEditor(id),
       ),
     );
+
+/// Asks first. Returns whether the pack is gone.
+Future<bool> deletePack(BuildContext context, String id) async {
+  final store = StoreScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final pack = PackTab.find(store, id);
+  if (pack == null) return false;
+  if (!await confirm(
+    context,
+    pack.added?.loose == true
+        ? 'Delete all your stickers?'
+        : 'Delete ${pack.name}?',
+    pack.classic == null
+        ? 'Messages you already sent keep their stickers.'
+        : 'Messages you already sent keep their stickers. '
+              'You can bring it back from the sticker shop.',
+    'Delete',
+  )) {
+    return false;
+  }
+  try {
+    final now = PackTab.find(store, id);
+    await now?.remove(store, {...now.bodies});
+    return true;
+  } catch (_) {
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Couldn’t delete. Try again.')),
+      );
+    }
+    return false;
+  }
+}
+
+class DeletePackButton extends StatelessWidget {
+  final PackTab pack;
+  final VoidCallback? onGone;
+  const DeletePackButton(this.pack, {super.key, this.onGone});
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Delete ${pack.name}',
+    onPressed: () async {
+      if (await deletePack(context, pack.id)) onGone?.call();
+    },
+    icon: CuteIcon(Cute.trash, size: 20, color: context.skin.muted),
+  );
+}
 
 /// Tap to choose, hold and drag to move. The first sticker is the cover.
 class PackEditor extends StatefulWidget {
@@ -254,6 +302,12 @@ class _PackEditorState extends State<PackEditor> {
                     onPressed: () => _rename(store, pack),
                     icon: Icon(Icons.edit_rounded, color: skin.accent),
                   ),
+                DeletePackButton(
+                  pack,
+                  onGone: () {
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                ),
                 TextButton(
                   onPressed: () => setState(
                     () => all ? _chosen.clear() : _chosen.addAll(pack.bodies),

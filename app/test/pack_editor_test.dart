@@ -166,4 +166,58 @@ void main() {
     expect(PackTab.ordered(copy).any((p) => p.id == first), isFalse);
     expect(t.takeException(), isNull);
   });
+
+  Widget tray() => Scaffold(
+    body: StickerTray(
+      onPick: (_) {},
+      onAdded: (_) {},
+      onLink: (_) {},
+      onEmoji: (_) {},
+      onErase: () {},
+    ),
+  );
+  // One tap on the bin and one to confirm, wherever a pack is shown.
+  for (final (where, page) in [
+    ('the Stickers tab', () => const PacksScreen() as Widget),
+    ('the tray', tray),
+    ('its own page', () => const PacksScreen() as Widget),
+  ]) {
+    testWidgets('a whole pack can be deleted from $where', (t) async {
+      final s = await open();
+      s.myStickers.add(
+        AddedPack('Pets', ['${newId()}|1', '${newId()}|1'], localId: 'pets'),
+      );
+      s.packOrder = [s.myStickers.single.key];
+      s.favorites.add(s.myStickers.single.key);
+      final id = friendsPack.stickers.first.id;
+      s.renameClassic(friendsPack, 'Blobs');
+      await show(t, s, page());
+      for (final name in ['Pets', 'Blobs']) {
+        if (where == 'its own page') {
+          await t.tap(find.text(name));
+          await settle(t);
+        }
+        final bin = find.byTooltip('Delete $name').last;
+        await t.tap(bin);
+        await settle(t);
+        expect(find.text('Delete $name?'), findsOneWidget);
+        await t.tap(find.text('Cancel'));
+        await settle(t);
+        expect(find.byTooltip('Delete $name'), findsWidgets);
+        await t.tap(bin);
+        await settle(t);
+        await t.tap(find.text('Delete'));
+        await settle(t);
+        expect(find.byTooltip('Delete $name'), findsNothing);
+        expect(find.byType(PackEditor), findsNothing);
+      }
+      final copy = await open(fresh: false);
+      for (final x in [s, copy]) {
+        expect(x.myStickers, isEmpty);
+        expect(x.favorites, isEmpty);
+        expect(PackTab.find(x, id), isNull);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
 }

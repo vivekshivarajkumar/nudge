@@ -452,6 +452,7 @@ class _StickerTrayState extends State<StickerTray> {
                 onPressed: () => editPack(context, tab.id),
                 icon: Icon(Icons.edit_rounded, size: 21, color: skin.muted),
               ),
+              DeletePackButton(tab),
             ],
           ),
         ),

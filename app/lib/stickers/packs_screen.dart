@@ -175,18 +175,24 @@ class _PacksScreenState extends State<PacksScreen> {
                             ),
                           ],
                         ),
-                        trailing: ReorderableDragStartListener(
-                          index: i,
-                          child: Semantics(
-                            label: 'Reorder ${p.name}',
-                            child: SizedBox.square(
-                              dimension: 48,
-                              child: Icon(
-                                Icons.drag_handle_rounded,
-                                color: skin.muted,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DeletePackButton(p),
+                            ReorderableDragStartListener(
+                              index: i,
+                              child: Semantics(
+                                label: 'Reorder ${p.name}',
+                                child: SizedBox.square(
+                                  dimension: 48,
+                                  child: Icon(
+                                    Icons.drag_handle_rounded,
+                                    color: skin.muted,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     );
