@@ -66,7 +66,12 @@ class Alerts {
     final nudge = m.kind == MsgKind.nudge;
     final (title, body) = secret
         ? ('Nudge', 'You have a new notification')
-        : (chat.title, describe(m));
+        : (
+            chat.title,
+            chat.request && m.kind == MsgKind.hello
+                ? 'wants to chat'
+                : describe(m),
+          );
     // Android fixes how a channel rings when it is made, so every choice has
     // its own. Only the ones in use are kept.
     String channel(String base, bool s, bool v) =>

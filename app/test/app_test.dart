@@ -18,7 +18,6 @@ import 'package:nudge/stickers/added.dart';
 
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -63,23 +62,29 @@ import 'package:nudge/text/word_art.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import 'store_kit.dart';
+
 final account = Account.fromSeed(
   SodiumSumoInit.init() as SodiumSumo,
   Uint8List(32)..fillRange(0, 32, 7),
 );
-final friendId = encodeId(List.generate(32, (i) => i * 5 % 256));
+final friendId = Account.fromSeed(
+  SodiumSumoInit.init() as SodiumSumo,
+  Uint8List(32)..fillRange(0, 32, 9),
+).id;
 
-Future<Store> makeStore({bool fresh = true, bool samples = true}) async {
-  if (fresh) SharedPreferences.setMockInitialValues({});
-  final s = Store(
-    await SharedPreferences.getInstance(),
-    account,
-    samples: samples,
-  );
-  s.profile.sounds = false;
-  s.sounds.enabled = false;
-  return s;
-}
+Future<Store> makeStore({
+  bool fresh = true,
+  bool samples = true,
+  ChatTransport? line,
+}) async =>
+    await startStore(
+        account,
+        fresh: fresh,
+        samples: samples,
+        line: line == null ? null : (_) => line,
+      )
+      ..profile.sounds = false;
 
 class TestUpdates extends Updates {
   TestUpdates(Account account)
@@ -247,7 +252,8 @@ void main() {
     s.saveProfile((p) => p.name = 'Lini');
     await t.pump(const Duration(seconds: 2));
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('state2'), isNotNull);
+    await prefs.setString('server', 'chat.example.com');
+    expect(s.log.dir.existsSync(), isTrue);
     var again = 0;
     s.restart = () async => again++;
     await t.pumpWidget(
@@ -293,7 +299,8 @@ void main() {
     // Nothing late may write the old account back.
     s.saveProfile((p) => p.name = 'Lini');
     await t.pump(const Duration(seconds: 2));
-    expect(prefs.getString('state2'), isNull);
+    expect(prefs.getKeys(), isEmpty);
+    expect(s.log.dir.existsSync(), isFalse);
   });
 
   group('invites', () {
@@ -345,45 +352,6 @@ void main() {
       },
     );
 
-    test('legacy hidden chats migrate under an independent key', () async {
-      final s = await makeStore(samples: false);
-      final c = s.addFriend(Invite(friendId))!..hidden = true;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'state2',
-        account.sealLocal(
-          jsonEncode({
-            'profile': s.profile.toJson(),
-            'chats': [c.toJson()],
-          }),
-        ),
-      );
-      final updated = await makeStore(fresh: false, samples: false);
-      await Future<void>.delayed(Duration.zero);
-      expect(updated.visibleChats, isEmpty);
-      final state = jsonDecode(account.openLocal(prefs.getString('state2')!));
-      expect(state['chats'], isEmpty);
-      final blob = state['hiddenVault'] as String;
-      expect(() => account.openLocal(blob), throwsA(anything));
-      expect(account.openLocal(blob, hidden: true), contains(friendId));
-      final restored = await makeStore(fresh: false, samples: false);
-      restored.hiddenOpen = true;
-      expect(restored.visibleChats.single.id, friendId);
-    });
-
-    test('hidden chats need the right pattern', () async {
-      final s = await makeStore();
-      final c = s.visibleChats.first;
-      await s.setPattern([0, 1, 2, 5]);
-      s.setHidden(c, true);
-      await s.lock();
-      expect(s.visibleChats, isNot(contains(c)));
-      expect(await s.unlock([0, 1, 2, 4]), isFalse);
-      expect(s.hiddenOpen, isFalse);
-      expect(await s.unlock([0, 1, 2, 5]), isTrue);
-      expect(s.visibleChats, contains(c));
-    });
-
     test(
       'adding a friend twice keeps one chat and never reveals a hidden one',
       () async {
@@ -397,16 +365,6 @@ void main() {
       },
     );
 
-    test('reset deletes hidden chats only', () async {
-      final s = await makeStore();
-      final total = s.visibleChats.length;
-      s.setHidden(s.visibleChats.first, true);
-      await s.setPattern([0, 1, 2, 5]);
-      await s.resetHidden();
-      expect(s.hasPattern, isFalse);
-      expect(s.visibleChats.length, total - 1);
-    });
-
     test(
       'a pending theme survives restart and ignores old or invalid changes',
       () async {
@@ -415,10 +373,10 @@ void main() {
         s.setTheme(c, 1);
         s.setTheme(c, 2);
         final line = FakeLine(false);
-        final restored = Store(
-          await SharedPreferences.getInstance(),
-          account,
-          transport: line,
+        final restored = await makeStore(
+          fresh: false,
+          samples: false,
+          line: line,
         );
         final chat = restored.visibleChats.single;
         expect(chat.themePending, isTrue);
@@ -463,10 +421,10 @@ void main() {
       expect(run.length, 2);
       await s.deleteForBoth(c, run);
       final line = FakeLine(false);
-      final restored = Store(
-        await SharedPreferences.getInstance(),
-        account,
-        transport: line,
+      final restored = await makeStore(
+        fresh: false,
+        samples: false,
+        line: line,
       );
       final chat = restored.visibleChats.single;
       expect(chat.pendingDeletes, run.map((m) => m.id).toSet());
@@ -520,16 +478,6 @@ void main() {
       expect(themeLine(c2.last!, c2), 'You changed the theme to Mint');
       expect(c2.theme, 2);
       expect(again.profile.dark, isTrue);
-    });
-
-    test('chats are not readable in storage', () async {
-      final s = await makeStore();
-      s.send(s.visibleChats.first, MsgKind.text, 'top secret words');
-      await Future.delayed(const Duration(milliseconds: 20));
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getKeys().map((k) => '${prefs.get(k)}').join();
-      expect(raw, isNot(contains('secret')));
-      expect(raw, isNot(contains('Shalini')));
     });
 
     test('hidden chats move the heart, and wait to be read', () async {

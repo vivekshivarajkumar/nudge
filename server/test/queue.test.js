@@ -34,3 +34,19 @@ test('mailbox migration preserves retries and acknowledgement without raw IDs', 
     db.close();
   }
 });
+
+test('made-up senders cannot take the room friends have', () => {
+  const db = openDb(':memory:');
+  try {
+    const queue = new Queue(db.sql, { maxQueue: 100, queueDays: 3 });
+    const fill = (from, n) =>
+      Array.from({ length: n }, (_, i) => queue.add('me', from, `${from}-${i}`, 'x')).filter(Boolean).length;
+    let junk = 0;
+    for (let i = 0; i < 20; i++) junk += fill(`stranger${i}`, 30);
+    assert.equal(junk, 40);
+    assert.equal(fill('invite', 5), 0);
+    assert.equal(fill('friend', 70), 60);
+  } finally {
+    db.close();
+  }
+});

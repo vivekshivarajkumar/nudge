@@ -157,6 +157,22 @@ class Account {
       int.parse(hex.substring(i, i + 2), radix: 16),
   ]);
 
+  /// Whether anything can be encrypted for [id]. Some strings have a good
+  /// checksum and are no key, and some keys can sign and not receive.
+  bool reaches(String id) {
+    final key = keyFromId(id);
+    return key != null && _receives(key);
+  }
+
+  bool _receives(Uint8List key) {
+    try {
+      _na.crypto.sign.pkToCurve25519(key);
+      return true;
+    } on SodiumException {
+      return false;
+    }
+  }
+
   Uint8List encryptFor(String friendId, List<int> plain) {
     final theirs = _na.crypto.sign.pkToCurve25519(keyFromId(friendId)!);
     // Padding hides the length, so a sticker and a short text look the same.
@@ -192,7 +208,8 @@ class Account {
         signature: Uint8List.fromList(all.sublist(cut + 32)),
         publicKey: from,
       );
-      if (!ok) return null;
+      // Nobody can answer such a key, and trying to would break the connection.
+      if (!ok || !_receives(from)) return null;
       final end = body.lastIndexWhere((b) => b != 0);
       if (end < 0 || body[end] != 0x80) return null;
       return (
@@ -355,28 +372,11 @@ class Account {
     );
   }
 
-  String sealLocal(String text, {bool hidden = false}) {
-    final box = _na.crypto.secretBox;
-    final nonce = _na.randombytes.buf(box.nonceBytes);
-    return base64Encode([
-      ...nonce,
-      ...box.easy(
-        message: Uint8List.fromList(utf8.encode(text)),
-        nonce: nonce,
-        key: hidden ? _hidden : _local,
-      ),
-    ]);
-  }
+  /// The same as text, for the preferences.
+  String sealLocal(String text) =>
+      base64Encode(sealRecord(Uint8List.fromList(utf8.encode(text))));
 
-  String openLocal(String sealed, {bool hidden = false}) {
-    final all = base64Decode(sealed);
-    final n = _na.crypto.secretBox.nonceBytes;
-    return utf8.decode(
-      _na.crypto.secretBox.openEasy(
-        cipherText: Uint8List.fromList(all.sublist(n)),
-        nonce: Uint8List.fromList(all.sublist(0, n)),
-        key: hidden ? _hidden : _local,
-      ),
-    );
-  }
+  /// [hidden] is for chats from 1.3.7 and before.
+  String openLocal(String sealed, {bool hidden = false}) =>
+      utf8.decode(openRecord(base64Decode(sealed), hidden: hidden));
 }

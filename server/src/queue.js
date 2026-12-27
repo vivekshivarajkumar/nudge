@@ -66,14 +66,15 @@ export class Queue {
     return same(row.friends) ? FRIEND : same(row.invites) ? INVITE : null;
   }
   /**
-   * Returns the row, or null when there is no room. Safe to retry. One sender
-   * may only fill a fifth of a queue, so a flood cannot block everyone else.
-   * Friends' unsigned mail counts together and may take three fifths. Invite
-   * links get around, so all mail through them shares one fifth.
+   * Returns the row, or null when there is no room. Safe to retry. Three
+   * fifths are only for friends' unsigned mail, which counts together. IDs
+   * cost nothing, so everybody else shares the other two, whoever they say
+   * they are. One sender, or all mail through invite links, gets one fifth.
    */
   add(owner, sender, mid, body) {
     this.make();
-    const share = Math.ceil((this.max * (sender === FRIEND ? 3 : 1)) / 5);
+    const friend = sender === FRIEND, friends = tag(owner, FRIEND);
+    const share = Math.ceil((this.max * (friend ? 3 : 1)) / 5);
     mid = tag(owner, sender, mid);
     sender = tag(owner, sender);
     owner = mailbox(owner);
@@ -81,8 +82,12 @@ export class Queue {
       'SELECT seq FROM queue WHERE owner = ? AND sender = ? AND mid = ?', owner, sender, mid,
     );
     if (old) return { seq: Number(old.seq), sender, mid, body, repeat: true };
-    const [all] = this.sql('SELECT COUNT(*) AS n FROM queue WHERE owner = ?', owner);
-    if (all.n >= this.max) return null;
+    if (!friend) {
+      const [others] = this.sql(
+        'SELECT COUNT(*) AS n FROM queue WHERE owner = ? AND sender <> ?', owner, friends,
+      );
+      if (others.n >= Math.floor((this.max * 2) / 5)) return null;
+    }
     const [own] = this.sql(
       'SELECT COUNT(*) AS n FROM queue WHERE owner = ? AND sender = ?', owner, sender,
     );

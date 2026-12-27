@@ -67,35 +67,17 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _Editable(
-                            p.name,
-                            title: 'Your name',
-                            max: 24,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 25,
-                              letterSpacing: -.4,
-                              fontWeight: FontWeight.w800,
-                            ),
-                            onSaved: (v) =>
-                                store.saveProfile((p) => p.name = v),
-                          ),
-                          _Editable(
-                            p.bio,
-                            title: 'About you',
-                            pencil: false,
-                            max: 80,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            onSaved: (v) => store.saveProfile((p) => p.bio = v),
-                          ),
-                        ],
+                      child: _Editable(
+                        p.name,
+                        title: 'Your name',
+                        max: 24,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 25,
+                          letterSpacing: -.4,
+                          fontWeight: FontWeight.w800,
+                        ),
+                        onSaved: (v) => store.saveProfile((p) => p.name = v),
                       ),
                     ),
                   ],
@@ -456,14 +438,12 @@ class _Editable extends StatelessWidget {
   final int max;
   final TextStyle style;
   final ValueChanged<String> onSaved;
-  final bool pencil;
   const _Editable(
     this.text, {
     required this.title,
     required this.max,
     required this.style,
     required this.onSaved,
-    this.pencil = true,
   });
 
   @override
@@ -479,15 +459,13 @@ class _Editable extends StatelessWidget {
           Flexible(
             child: Text(
               text,
-              maxLines: pencil ? 1 : 2,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: style,
             ),
           ),
-          if (pencil) ...[
-            const SizedBox(width: 6),
-            CuteIcon(Cute.edit, size: 16, color: style.color!),
-          ],
+          const SizedBox(width: 6),
+          CuteIcon(Cute.edit, size: 16, color: style.color!),
         ],
       ),
     ),

@@ -15,6 +15,7 @@ import 'package:xml/xml.dart';
 import 'chat_server.dart';
 import 'crypto.dart';
 import 'doors.dart';
+import 'identity.dart' show newFriend;
 import 'models.dart';
 import 'quantum.dart';
 import 'transport.dart';
@@ -211,7 +212,9 @@ class XmppTransport extends ChatTransport {
         return; // not a key
       }
       if (answer) {
-        final frame = channel.ready ? channel.encrypt('') : null;
+        final frame = channel.ready && isFriend(peer)
+            ? channel.encrypt('')
+            : null;
         await channel.save();
         if (s != _socket || _closed) return;
         if (frame != null) _control(peer, frame);
@@ -219,9 +222,9 @@ class XmppTransport extends ChatTransport {
         onSetupChanged();
       }
     }
-    if (hello.asksKey || hello.asks && isFriend(peer)) {
+    if (isFriend(peer) && (hello.asksKey || hello.asks)) {
       _said.clear();
-      if (hello.asks && isFriend(peer)) await doors.setTold(peer, -1);
+      if (hello.asks) await doors.setTold(peer, -1);
       if (s == _socket && !_closed) await _greet(s, peer, channel);
     }
   }
@@ -305,6 +308,25 @@ class XmppTransport extends ChatTransport {
     }
   }
 
+  /// Friends whose mailbox had no room, and how often in a row.
+  final _full = <String, int>{};
+  final _again = <String, Timer>{};
+
+  /// Tries again, less and less often. Hanging up instead would let one full
+  /// mailbox keep this phone from everybody else.
+  void _noRoom(WebSocket s, String peer) {
+    if (_again.containsKey(peer)) return;
+    final n = _full.update(peer, (n) => n + 1, ifAbsent: () => 0);
+    _again[peer] = Timer(Duration(minutes: min(60, 1 << min(n, 6))), () {
+      _again.remove(peer);
+      if (_closed || s != _socket) return;
+      // The setup may be what was refused, so it is said again as well.
+      _setup.remove(peer)?.cancel();
+      _said.clear();
+      retryPeer(peer);
+    });
+  }
+
   void _forgetUnsure() {
     for (final t in _unsure.values) {
       t.cancel();
@@ -316,6 +338,7 @@ class XmppTransport extends ChatTransport {
   @override
   bool settingUp(String peer) => _setup.containsKey(peer);
   final _setup = <String, Timer>{};
+  final _tries = <String, int>{};
   final _wireIds = <String, String>{};
 
   void _clearSetup() {
@@ -323,6 +346,11 @@ class XmppTransport extends ChatTransport {
       t.cancel();
     }
     _setup.clear();
+    _tries.clear();
+    for (final t in _again.values) {
+      t.cancel();
+    }
+    _again.clear();
     _wireIds.clear();
     _signed.clear();
     _signals.clear();
@@ -466,9 +494,14 @@ class XmppTransport extends ChatTransport {
           final wire = x.getAttribute('id');
           final id = _wireIds.remove(wire);
           if (id != null) {
+            final peer = _signed[id];
             _sure(id);
-            if (name == 'stored') _kept(id);
-            if (name == 'refused') _drop();
+            if (name == 'stored') {
+              _full.remove(peer);
+              _kept(id);
+            } else if (peer != null) {
+              _noRoom(s, peer);
+            }
           }
         } else if (name == 'message') {
           _serial(s, () => _message(s, x));
@@ -494,6 +527,9 @@ class XmppTransport extends ChatTransport {
       final peer = opened.from;
       final hello = seq == null ? null : Hello.decode(opened.plain);
       if (hello != null) await _hello(s, peer, hello);
+      if (seq != null && opened.plain.firstOrNull == _knock) {
+        await _knocked(peer, Uint8List.sublistView(opened.plain, 1), hour);
+      }
       if (s != _socket || _closed) return;
       final channel = OlmChannel(account, peer, prefs);
       if (hello != null && !isKnown(peer) && prefs.containsKey(channel.slot)) {
@@ -514,6 +550,13 @@ class XmppTransport extends ChatTransport {
         await (isKnown(peer) ? _meet(channel.slot) : _stranger(channel.slot));
         if (s != _socket || _closed) return;
         if (channel.quantum.safe != wasSafe) onSetupChanged();
+        // An answer would tell a stranger that this phone is on. What it would
+        // have said is saved, and goes out when they are accepted.
+        if (!isFriend(peer)) {
+          if (result.reply != null && !isKnown(peer)) await _knocked(peer);
+          if (seq != null && s == _socket) _confirm(seq);
+          return;
+        }
         // The public key goes first, so that even the first message is locked.
         await _greet(s, peer, channel);
         if (s != _socket || _closed) return;
@@ -527,7 +570,27 @@ class XmppTransport extends ChatTransport {
     }
     if (seq == null) return;
     // Broken messages are confirmed too, or they would come back for ever.
-    if (s == _socket) _write('<received xmlns="$_e2e" seq="$seq"/>');
+    if (s == _socket) _confirm(seq);
+  }
+
+  void _confirm(int seq) => _write('<received xmlns="$_e2e" seq="$seq"/>');
+
+  /// Says who is asking, before there is an answer to encrypt with. It is
+  /// signed and sealed like all mail, and older apps drop it.
+  static const _knock = 0x85;
+
+  /// Somebody would like to be let in. Older apps do not say their name.
+  Future<void> _knocked(String peer, [Uint8List? plain, int? hour]) async {
+    final e = plain == null
+        ? Envelope(
+            peer,
+            newFriend,
+            Message(MsgKind.hello, '', mine: false, id: Envelope.nameless),
+          )
+        : Envelope.decode(peer, plain, hour: hour);
+    if (e == null || e.message.kind != MsgKind.hello) return;
+    await onMessage(e);
+    if (isKnown(peer)) await doors.keep(peer);
   }
 
   Future<void> _deliver(
@@ -549,8 +612,24 @@ class XmppTransport extends ChatTransport {
   }
 
   @override
-  void send(String friendId, Message m, String myName, String myFace) =>
-      _queue(friendId, m.id, () => Envelope.encode(m, myName, myFace));
+  void send(String friendId, Message m, String myName, String myFace) {
+    final s = _socket;
+    if (m.kind == MsgKind.hello && s != null && online.value) {
+      final plain = Envelope.encode(m, myName, myFace);
+      _serial(s, () async {
+        if (s != _socket || _closed || isBlocked(friendId)) return;
+        final channel = OlmChannel(account, friendId, prefs);
+        if (channel.ready) return;
+        // The door key goes first. Whoever accepts can then answer without
+        // telling the server who they are.
+        await _greet(s, friendId, channel);
+        if (s != _socket || _closed) return;
+        final frame = Uint8List.fromList([_knock, ...plain]);
+        if (_said.add(_setupId(friendId, frame))) _control(friendId, frame);
+      });
+    }
+    _queue(friendId, m.id, () => Envelope.encode(m, myName, myFace));
+  }
 
   @override
   void sendPart(String friendId, Part p) => _queue(friendId, p.id, p.encode);
@@ -607,7 +686,9 @@ class XmppTransport extends ChatTransport {
       await channel.save();
       if (s != _socket || _closed) return;
       _control(peer, frame);
-      _setup[peer] = Timer(const Duration(minutes: 2), () {
+      // They may take days to accept, and every try wakes their phone.
+      final n = _tries.update(peer, (n) => n + 1, ifAbsent: () => 1);
+      _setup[peer] = Timer(Duration(minutes: min(60, 1 << min(n, 6))), () {
         _setup.remove(peer);
         if (!_closed && s == _socket) {
           retryPeer(peer);
@@ -642,6 +723,8 @@ class XmppTransport extends ChatTransport {
   }
 
   void _emit(String peer, String id, Uint8List frame, bool live) {
+    // From a broken invite, added before those were refused.
+    if (!account.reaches(peer)) return;
     // Opaque retry-stable IDs hide file chunk indices from the relay.
     final wire = Hmac(
       sha256,

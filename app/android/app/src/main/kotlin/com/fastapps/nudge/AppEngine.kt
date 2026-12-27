@@ -1,11 +1,14 @@
 package com.fastapps.nudge
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationAttributes
@@ -28,6 +31,7 @@ object AppEngine {
     fun get(context: Context): FlutterEngine = engine ?: start(context.applicationContext)
 
     private fun start(app: Context): FlutterEngine {
+        VoiceRecorder.forget(app)
         val loader = FlutterInjector.instance().flutterLoader()
         loader.startInitialization(app)
         loader.ensureInitializationComplete(app, null)
@@ -49,6 +53,15 @@ object AppEngine {
                             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                             Uri.parse("package:${app.packageName}"),
                         ))
+                        result.success(null)
+                    }
+                    "copySecret" -> {
+                        val clip = ClipData.newPlainText("", call.arguments as String)
+                        // The name of ClipDescription.EXTRA_IS_SENSITIVE, which older ones ignore.
+                        clip.description.extras = PersistableBundle().apply {
+                            putBoolean("android.content.extra.IS_SENSITIVE", true)
+                        }
+                        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
                         result.success(null)
                     }
                     "haptic" -> {

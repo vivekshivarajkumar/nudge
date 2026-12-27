@@ -74,7 +74,7 @@ object StickerImport {
         val packs = mutableListOf<Map<String, Any>>()
         val single = mutableListOf<ByteArray>()
         // Only what other apps offer. Never a path into this app's own files.
-        for (uri in uris.filter { it.scheme == "content" && it.authority?.startsWith(app.packageName) != true }.take(MOST)) {
+        for (uri in uris.filter { foreign(app, it) }.take(MOST)) {
             try {
                 val bytes = app.contentResolver.openInputStream(uri)?.use { limited(it, PICTURE) } ?: continue
                 if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
@@ -89,6 +89,10 @@ object StickerImport {
         if (single.isNotEmpty()) packs += mapOf("name" to "", "files" to single)
         Handler(Looper.getMainLooper()).post { result.success(packs) }
     }
+
+    /** Android also takes `0@name` for a name, so what is before the @ does not count. */
+    fun foreign(app: Context, uri: Uri): Boolean =
+        uri.scheme == "content" && uri.authority?.substringAfterLast('@')?.startsWith(app.packageName) == false
 
     /**
      * A pack from a sticker maker is a zip of pictures with a title. A sound

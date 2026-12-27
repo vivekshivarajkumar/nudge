@@ -4,15 +4,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/chat_server.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/xmpp.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 import 'package:vodozemac/vodozemac.dart' as olm;
+
+import 'store_kit.dart';
 
 final na = SodiumSumoInit.init() as SodiumSumo;
 const port = 5298;
@@ -132,19 +134,15 @@ class Person {
 
   Future<void> start(String name) async {
     await wire.start();
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    store = Store(
-      prefs,
+    store = await startStore(
       account,
-      transport: XmppTransport(
+      line: (prefs) => XmppTransport(
         account,
         Uri.parse('ws://127.0.0.1:${wire._http.port}/ws'),
         'localhost',
         prefs,
       ),
     );
-    store.sounds.enabled = false;
     store.saveProfile(
       (p) => p
         ..name = name
@@ -152,6 +150,12 @@ class Person {
         ..sounds = false,
     );
     await until(() => store.online, '$name online');
+  }
+
+  /// A new transport remembers only what was saved.
+  Future<void> restart() async {
+    store.connect(ChatServer.main!);
+    await until(() => store.online, 'online again');
   }
 
   /// The link as it really travels.
@@ -241,6 +245,18 @@ void main() {
         expect(me.line.lock(other.id), SecondLock.on);
       }
     }
+  });
+
+  test('accepted after a restart, the server is still not told', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    b.store.addFriend(a.invite);
+    await until(() => a.chat(b) != null, 'request');
+    await a.restart();
+    a.store.accept(a.chat(b)!);
+    await until(() => b.chat(a)!.name != newFriend, 'accepted');
+    await talk(a, b, 'hello');
+    expect(a.wire.signed, isEmpty);
+    expect(b.wire.signed, isEmpty);
   });
 
   test('an invite without a key works, and turns unsigned by itself', () async {

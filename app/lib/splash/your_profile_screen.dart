@@ -82,8 +82,7 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
     store.saveProfile(
       (p) => p
         ..name = name
-        ..face = _face
-        ..bio = 'New here. Send me a sticker!',
+        ..face = _face,
     );
     final box = _faceKey.currentContext!.findRenderObject()! as RenderBox;
     Navigator.of(context).pushAndRemoveUntil(

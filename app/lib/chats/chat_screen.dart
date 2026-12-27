@@ -266,7 +266,9 @@ class _ChatScreenState extends State<ChatScreen>
         if (talk) MessageAction(Icons.reply_rounded, 'Reply', () => _answer(m)),
         if (m.kind == MsgKind.text)
           MessageAction(Icons.copy_rounded, 'Copy', () {
-            Clipboard.setData(ClipboardData(text: m.body));
+            chat.hidden
+                ? Phone.copySecret(m.body)
+                : Clipboard.setData(ClipboardData(text: m.body));
           }),
         if (_canSave(m) && !_store.hasSticker(m.body))
           MessageAction(
@@ -504,6 +506,7 @@ class _ChatScreenState extends State<ChatScreen>
               else
                 _Composer(
                   text: _text,
+                  secret: chat.hidden,
                   recorder: _recorder,
                   focus: _focus,
                   trayOpen: _tray,
@@ -640,6 +643,7 @@ class _MessageSearchState extends State<_MessageSearch> {
           autofocus: true,
           autocorrect: false,
           enableSuggestions: false,
+          enableIMEPersonalizedLearning: !chat.hidden,
           textInputAction: TextInputAction.search,
           decoration: const InputDecoration(
             hintText: 'Search messages',
@@ -742,7 +746,11 @@ class _Friend extends StatelessWidget {
                         : chat.request
                         ? 'ID ${shortId(chat.id)}'
                         : store.transport?.settingUp(chat.id) == true
-                        ? 'Waiting for peer • Both need latest app'
+                        ? chat.messages.any(
+                                (m) => m.mine && m.kind == MsgKind.hello,
+                              )
+                              ? 'Waiting for them to accept'
+                              : 'Waiting for them to come online'
                         : store.isTyping(chat)
                         ? 'typing…'
                         : here
@@ -767,7 +775,8 @@ class _Friend extends StatelessWidget {
   }
 }
 
-/// Anyone with your ID can write once, so new people wait for a yes.
+/// New people wait for a yes. Until then this phone does not answer theirs, so
+/// they cannot tell whether it is on.
 class _Request extends StatelessWidget {
   final Chat chat;
   const _Request(this.chat);
@@ -895,11 +904,15 @@ class _Composer extends StatelessWidget {
   final Recorder recorder;
   final FocusNode focus;
   final bool trayOpen;
+
+  /// Asks the keyboard to learn nothing from what is written here.
+  final bool secret;
   final VoidCallback onToggleTray, onSend;
   final ValueChanged<String> onSuggestion, onEmoji;
   final ValueChanged<WordStyle> onWords;
   const _Composer({
     required this.text,
+    required this.secret,
     required this.recorder,
     required this.focus,
     required this.trayOpen,
@@ -1033,6 +1046,7 @@ class _Composer extends StatelessWidget {
                                   TextField(
                                     controller: text,
                                     focusNode: focus,
+                                    enableIMEPersonalizedLearning: !secret,
                                     minLines: 1,
                                     maxLines: 4,
                                     inputFormatters: [

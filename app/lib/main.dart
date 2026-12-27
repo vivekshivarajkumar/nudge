@@ -30,17 +30,13 @@ Future<void> _begin() async {
   final prefs = await SharedPreferences.getInstance();
   final account = await Account.load();
   final folder = await Phone.filesDir;
-  final log = folder == null
-      ? null
-      : await ChatLog.open(Directory('$folder/chats'), account);
+  final log = await ChatLog.open(Directory('$folder/chats'), account);
   final store = Store(prefs, account, log: log)
     ..dial = ((server) => XmppTransport.to(server, account, prefs))
     ..restart = _begin;
   await store.moveToLog();
-  if (folder != null) {
-    store.files = Files(Directory(folder), account);
-    store.tidyFiles();
-  }
+  store.files = Files(Directory(folder), account);
+  store.tidyFiles();
   store.updates = Updates.fromBuild(account);
   store.alerts = Alerts()..start();
   // Nobody is contacted before you have chosen a server.

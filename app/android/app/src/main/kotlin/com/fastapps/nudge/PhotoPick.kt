@@ -46,7 +46,7 @@ object PhotoPick {
         waiting = null
         val uri = data?.data ?: return result.success(null)
         // Only what other apps offer. Never a path into this app's own files.
-        if (uri.scheme != "content" || uri.authority?.startsWith(app.packageName) == true) {
+        if (!StickerImport.foreign(app, uri)) {
             return result.success(null)
         }
         thread {

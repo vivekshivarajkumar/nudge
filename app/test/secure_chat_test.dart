@@ -21,6 +21,8 @@ import 'package:nudge/voice/voice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import 'store_kit.dart';
+
 final na = SodiumSumoInit.init() as SodiumSumo;
 Account person() => Account.fromSeed(na, na.randombytes.buf(32));
 Uint8List bytes(String s) => utf8.encode(s);
@@ -86,18 +88,15 @@ class Server {
 
 final sessionStores = <String, SharedPreferences>{};
 Future<Store> phone(Account a, String name, {int? port}) async {
-  SharedPreferences.setMockInitialValues({});
-  final s = Store(
-    await SharedPreferences.getInstance(),
+  final s = await startStore(
     a,
-    transport: XmppTransport(
+    line: (prefs) => XmppTransport(
       a,
       Uri.parse('ws://127.0.0.1:${port ?? Server.port}/ws'),
       'localhost',
-      sessionStores[a.id] ??= await SharedPreferences.getInstance(),
+      sessionStores[a.id] ??= prefs,
     ),
   );
-  s.sounds.enabled = false;
   s.saveProfile(
     (p) => p
       ..shareSeen = true
@@ -426,14 +425,17 @@ void main() {
       // A photo of your own arrives whole, and is asked for when it got lost.
       final photo = (await pa.savePhoto(sound))!;
       pa.saveProfile((p) => p.face = photo);
-      await until(() => onB.face == photo, 'photo');
-      final ref = PhotoRef.parse(photo)!;
+      await until(() => onB.face.startsWith('photo|'), 'photo');
+      // Under a name of its own, so no other friend can put something there.
+      final theirs = onB.face;
+      expect(theirs, isNot(photo));
+      final ref = PhotoRef.parse(theirs)!;
       expect(await fb.read(ref.file, ref.parts), sound);
       await until(() => onA.toldFace == photo, 'told');
       await fb.remove(ref.file);
       onB.face = 'heart-love';
       pa.send(onA, MsgKind.text, 'new photo');
-      await until(() => onB.face == photo, 'photo again');
+      await until(() => onB.face == theirs, 'photo again');
       expect(await fb.read(ref.file, ref.parts), sound);
       expect(await pa.savePhoto(Uint8List(200000)), isNull, reason: 'too big');
       // Another picture takes the photo off both phones.
@@ -441,7 +443,7 @@ void main() {
       await until(() => onB.face == 'heart-cool~3', 'heart again');
       await Future.delayed(const Duration(milliseconds: 200));
       expect(await fb.part(ref.file, 0), isNull);
-      expect(await fa.part(ref.file, 0), isNull);
+      expect(await fa.part(PhotoRef.parse(photo)!.file, 0), isNull);
 
       await pa.sendVoice(onA, sound, const Duration(seconds: 25), [1, 9, 15]);
       await until(() => onB.last!.kind == MsgKind.voice, 'voice');
@@ -467,30 +469,36 @@ void main() {
       for (var i = 0; i < 2; i++) {
         pa.send(onA, MsgKind.added, own);
         await until(
-          () => onB.messages.where((m) => m.body == own).length == i + 1,
+          () =>
+              onB.messages.where((m) => m.kind == MsgKind.added).length ==
+              i + 1,
           'own sticker ${i + 1}',
         );
-        expect(await got.read(id, parts), sound);
       }
-      pb.keepSticker(own);
-      pb.keepSticker(own);
-      expect(pb.myStickers.single.stickers, [own]);
+      // The same one twice is still one file, under B's own name for it.
+      final copied = onB.last!.body, file = copied.split('|').first;
+      expect(copied, isNot(own));
+      expect(onB.messages.where((m) => m.body == copied).length, 2);
+      expect(await got.read(file, parts), sound);
+      pb.keepSticker(copied);
+      pb.keepSticker(copied);
+      expect(pb.myStickers.single.stickers, [copied]);
       final withdrawn = onA.last!;
       await pa.deleteForBoth(onA, [withdrawn]);
       await until(
         () => onB.message(withdrawn.id) == null && onA.pendingDeletes.isEmpty,
         'withdraw a saved sticker',
       );
-      expect(onB.messages.where((m) => m.body == own).length, 1);
-      expect(await got.read(id, parts), sound);
-      for (final m in [...onB.messages.where((m) => m.body == own)]) {
+      expect(onB.messages.where((m) => m.body == copied).length, 1);
+      expect(await got.read(file, parts), sound);
+      for (final m in [...onB.messages.where((m) => m.body == copied)]) {
         pb.deleteMessage(onB, m);
       }
       await Future.delayed(const Duration(milliseconds: 100));
-      expect(await got.read(id, parts), sound, reason: 'still among yours');
-      await pb.removeStickers(pb.myStickers.single, [own]);
+      expect(await got.read(file, parts), sound, reason: 'still among yours');
+      await pb.removeStickers(pb.myStickers.single, [copied]);
       await Future.delayed(const Duration(milliseconds: 100));
-      expect(await got.read(id, parts), isNull);
+      expect(await got.read(file, parts), isNull);
       await kept2.delete(recursive: true);
 
       // Three nudges each: hearts burst on both phones.
@@ -626,9 +634,10 @@ void main() {
       try {
         await until(() => pa.online && pb.online, 'both online');
         final onA = pa.addFriend(Invite(b.id))!; // its hello is the lost one
-        await until(() => onA.last!.sent, 'confirmed after trying again');
-        expect(lost, greaterThan(1));
         await until(() => chatWith(pb, a) != null, 'arrives');
+        await until(() => lost > 1, 'confirmed after trying again');
+        pb.accept(chatWith(pb, a)!);
+        await until(() => onA.last!.sent, 'sent once accepted');
         await Future.delayed(const Duration(milliseconds: 300));
         expect(chatWith(pb, a)!.messages.length, 1);
       } finally {

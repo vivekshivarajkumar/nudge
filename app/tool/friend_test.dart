@@ -12,10 +12,10 @@ import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
-import 'package:nudge/core/store.dart';
 import 'package:nudge/core/xmpp.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import '../test/store_kit.dart';
 
 void main() {
   setUpAll(
@@ -27,18 +27,15 @@ void main() {
     final env = Platform.environment, out = env['OUT']!;
     final na = await SodiumSumoInit.init();
     final account = Account.fromSeed(na, na.randombytes.buf(32));
-    SharedPreferences.setMockInitialValues({});
-    final s = Store(
-      await SharedPreferences.getInstance(),
+    final s = await startStore(
       account,
-      transport: XmppTransport(
+      line: (prefs) => XmppTransport(
         account,
         Uri.parse(env['SERVER'] ?? 'ws://127.0.0.1:${env['PORT']}/ws'),
         env['DOMAIN'] ?? 'localhost',
-        await SharedPreferences.getInstance(),
+        prefs,
       ),
     );
-    s.sounds.enabled = false;
     s.files = Files(Directory('$out/files'), account);
     s.saveProfile(
       (p) => p
