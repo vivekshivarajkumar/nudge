@@ -39,7 +39,7 @@ class ProfileScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 16, 16),
+                padding: const EdgeInsets.fromLTRB(20, 8, 16, 14),
                 child: Row(
                   children: [
                     DecoratedBox(
@@ -67,18 +67,65 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: _Editable(
-                        p.name,
-                        title: 'Your name',
-                        max: 24,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 25,
-                          letterSpacing: -.4,
-                          fontWeight: FontWeight.w800,
-                        ),
-                        onSaved: (v) => store.saveProfile((p) => p.name = v),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _Editable(
+                            p.name,
+                            title: 'Your name',
+                            max: 24,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 25,
+                              letterSpacing: -.4,
+                              fontWeight: FontWeight.w800,
+                            ),
+                            onSaved: (v) =>
+                                store.saveProfile((p) => p.name = v),
+                          ),
+                          Text(
+                            'ID ${shortId(store.myId)}\nSafe to share',
+                            style: const TextStyle(
+                              color: Color(0xE6FFFFFF),
+                              fontSize: 14.5,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Builder(
+                        builder: (button) => FilledButton(
+                          style: _onSky(context),
+                          onPressed: () => shareInvite(button),
+                          child: const Text(
+                            'Invite friends',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Show my code',
+                      style: _onSky(context),
+                      onPressed: () => scanFriend(context),
+                      icon: const Icon(Icons.qr_code_rounded),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Copy invite link',
+                      style: _onSky(context),
+                      onPressed: () => copyInvite(context),
+                      icon: CuteIcon(Cute.copy, color: skin.strong),
                     ),
                   ],
                 ),
@@ -92,59 +139,6 @@ class ProfileScreen extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                     child: Column(
                       children: [
-                        _Card(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                14,
-                                14,
-                                14,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Your ID', style: skin.rowTitle),
-                                  Text(
-                                    '${shortId(store.myId)}  Safe to share',
-                                    style: skin.rowNote,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Builder(
-                                          builder: (button) => BigButton(
-                                            'Invite friends',
-                                            onPressed: () =>
-                                                shareInvite(button),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      IconButton.filled(
-                                        tooltip: 'Show my code',
-                                        style: _round(skin),
-                                        onPressed: () => scanFriend(context),
-                                        icon: const Icon(Icons.qr_code_rounded),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      IconButton.filled(
-                                        tooltip: 'Copy invite link',
-                                        style: _round(skin),
-                                        onPressed: () => copyInvite(context),
-                                        icon: CuteIcon(
-                                          Cute.copy,
-                                          color: skin.accent,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
                         _Card(
                           title: 'Notifications',
                           children: [
@@ -272,11 +266,14 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
-/// Beside the invite button, and as tall.
-ButtonStyle _round(Skin skin) => IconButton.styleFrom(
-  backgroundColor: skin.page,
-  foregroundColor: skin.accent,
-  fixedSize: const Size.square(54),
+/// White, so that it stands out on every theme.
+ButtonStyle _onSky(BuildContext context) => FilledButton.styleFrom(
+  backgroundColor: Colors.white,
+  foregroundColor: context.skin.strong,
+  minimumSize: const Size.square(50),
+  shape: const StadiumBorder(),
+  textStyle: Theme.of(context).textTheme.titleMedium!
+      .copyWith(fontSize: 16, fontWeight: FontWeight.w600),
 );
 
 class BlockedPeople extends StatelessWidget {
