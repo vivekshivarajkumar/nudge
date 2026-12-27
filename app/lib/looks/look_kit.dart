@@ -89,8 +89,15 @@ abstract class LookKit {
 
   // ── Who it is ────────────────────────────────────────────────────────────
 
+  /// The name of its folder. A look and its opposite share it.
+  String get family;
+
+  /// The opposite of the first look of this [family]: the same shapes, icons
+  /// and lettering, with light and dark changed around.
+  bool get flipped;
+
   /// Saved on phones. Never change it.
-  String get id;
+  String get id => flipped ? '$family-flip' : family;
   String get name;
   LookGroup get group;
 
@@ -186,6 +193,9 @@ abstract class LookKit {
   /// same [seed] always gives the same picture.
   Widget cover(BuildContext context, String seed);
 
+  /// Whether [cover] is dark, for the clock and battery on it.
+  bool get darkCover;
+
   /// Put every tab in a [TabTap].
   Widget tabBar(
     BuildContext context, {
@@ -225,12 +235,68 @@ abstract class LookKit {
     required double size,
   });
 
+  /// One small heart around [at], about [r] in each direction.
+  void heart(Canvas c, Offset at, double r, Color color);
+
+  /// Hearts jump out of a message, which is in the middle of [size], a square
+  /// of 180. [t] goes from 0 to 1 in 1.25 seconds. Draw nothing at 0 and at 1.
+  void burst(Canvas c, Size size, double t);
+
+  /// Hearts all over the chat when a nudge fight ends. [t] goes from 0 to 1 in
+  /// 3.2 seconds. Draw nothing at 0 and at 1. No `saveLayer` per heart.
+  void shower(Canvas c, Size size, double t);
+
+  /// What moves while a friend is typing, about 34 wide and 14 high. [clock]
+  /// goes round every 1.1 seconds.
+  Widget typing(BuildContext context, Animation<double> clock);
+
+  /// A switch in a list of settings, 52 by 32. [ToggleRow] takes the taps.
+  Widget toggle(BuildContext context, {required bool on});
+
   /// Opens the stickers, and the icon in it.
   ButtonStyle stickerButton(Skin s);
   Color stickerInk(Skin s);
 
   /// Around the message box itself.
   Widget field(BuildContext context, Widget child);
+}
+
+/// A setting that is on or off, with the switch of the look.
+class ToggleRow extends StatelessWidget {
+  final Widget leading, title;
+  final Widget? subtitle;
+  final bool value;
+  final EdgeInsetsGeometry? padding;
+  final ValueChanged<bool>? onChanged;
+  const ToggleRow({
+    super.key,
+    required this.leading,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    this.padding,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      toggled: value,
+      child: ListTile(
+        contentPadding: padding,
+        leading: leading,
+        title: title,
+        subtitle: subtitle,
+        enabled: onChanged != null,
+        trailing: ExcludeSemantics(
+          child: IgnorePointer(
+            child: context.skin.kit.toggle(context, on: value),
+          ),
+        ),
+        onTap: () => onChanged?.call(!value),
+      ),
+    ),
+  );
 }
 
 /// One of the characters in Bubble, the look's own mark everywhere else.

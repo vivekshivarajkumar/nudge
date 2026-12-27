@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/chats/friend_page.dart';
+import 'package:nudge/chats/typing_hearts.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
@@ -67,6 +68,18 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       await settle(t);
     },
   ),
+  'hidden': (
+    [],
+    (t, s) async {
+      s.chatById('demo-divya')!.hidden = true;
+      s.hiddenOpen = true;
+      s.saveProfile((_) {});
+      await settle(t);
+      expect(find.text('Lock now'), findsOneWidget);
+      final kit = t.element(find.text('Lock now')).skin.kit;
+      expect(kit.id, s.kit.id, reason: 'hidden mode keeps the look');
+    },
+  ),
   'stickers': (
     ['PacksScreen'],
     (t, s) async {
@@ -87,6 +100,64 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       await _push((s) => ChatScreen(s.chatById('demo-meera')!))(t, s);
       await t.tap(find.byTooltip('Keyboard'));
       FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+    },
+  ),
+  // A friend is typing, and hearts jump out of a message.
+  'love': (
+    [],
+    (t, s) async {
+      final chat = s.chatById('demo-meera')!;
+      s.profile.shareSeen = true;
+      await _push((s) => ChatScreen(chat))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+      s.typed(chat);
+      s.saveProfile((_) {});
+      await settle(t);
+      expect(find.byType(TypingHearts), findsOneWidget);
+      s.heart(chat.messages[3]);
+      await settle(t, 240);
+    },
+  ),
+  // The end of a nudge fight.
+  'fight': (
+    [],
+    (t, s) async {
+      final chat = s.chatById('demo-meera')!;
+      await _push((s) => ChatScreen(chat))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+      s.nudgeFights.value++;
+      await settle(t, 780);
+    },
+  ),
+  // A chat with a wallpaper: the friend's page behind it keeps the look.
+  'friend from a wallpaper': (
+    [],
+    (t, s) async {
+      final chat = s.chatById('demo-meera')!..theme = 1;
+      await _push((s) => ChatScreen(chat))(t, s);
+      await t.tap(find.text('Asha').first);
+      await settle(t);
+      expect(t.element(find.text('Nickname')).skin.kit.id, s.kit.id);
+    },
+  ),
+  // The switches turned on, and the last settings.
+  'profile below': (
+    [],
+    (t, s) async {
+      s.hiddenOpen = true;
+      await t.tap(find.text('Profile').last);
+      await settle(t);
+      expect(
+        t.element(find.text('Vibration')).skin.kit.id,
+        s.kit.id,
+        reason: 'hidden mode keeps the look here too',
+      );
+      await t.drag(find.text('Vibration'), const Offset(0, -900));
       await settle(t);
     },
   ),

@@ -374,7 +374,7 @@ class _ChatScreenState extends State<ChatScreen>
     // A chat with a wallpaper keeps the shapes the wallpapers were made for.
     final skin =
         wallpaper.skin ??
-        (wallpaper.page == null || context.skin.kit is BubbleKit
+        (wallpaper.page == null || context.skin.kit.id == 'bubble'
             ? context.skin
             : Skin.of(_store.look));
     final page = wallpaper.page ?? [skin.page, skin.page];

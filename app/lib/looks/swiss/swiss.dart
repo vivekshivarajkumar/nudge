@@ -8,43 +8,53 @@ import '../../stickers/sticker_view.dart';
 import '../../widgets/cute_icons.dart';
 import '../line_icons.dart';
 import '../look_kit.dart';
+import 'hearts.dart';
+import 'tones.dart';
 
-const _ink = Color(0xFF111111);
-const _red = Color(0xFFD01F16);
-const _grey = Color(0xFFF1F1EF);
-const _shade = Color(0xFFDEDEDB);
-const _line = BorderSide(color: _ink, width: 1.5);
 const _square = RoundedRectangleBorder();
 
 /// White paper, black rules and one red, all of it square. Everything on the
-/// left starts at 16, also the mark.
+/// left starts at 16, also the mark. The opposite is black paper.
 class SwissKit extends LookKit {
-  const SwissKit();
+  const SwissKit({this.flipped = false});
+
+  SwissTones get _tones => flipped ? SwissTones.dark : SwissTones.light;
+  BorderSide get _line => BorderSide(color: _tones.ink, width: 1.5);
 
   @override
-  String get id => 'swiss';
+  String get family => 'swiss';
   @override
-  String get name => 'Swiss';
+  final bool flipped;
+  @override
+  String get name => flipped ? 'Swiss dark' : 'Swiss';
   @override
   LookGroup get group => LookGroup.work;
   @override
   List<Look> get colours => const [];
   @override
-  Skin skin(Look colour) => const Skin(
-    Colors.white,
-    _grey,
-    _ink,
-    Color(0xFF5C5C5C),
-    _red,
-    strong: _ink,
-    // The red is too dark for small letters on black.
-    seen: Color(0xFFFF6B60),
-    onBackdrop: _ink,
-    backdrop: [_grey, _grey],
-    kit: SwissKit(),
-  );
+  Skin skin(Look colour) => flipped ? _dark : _light;
+
+  static final _light = _skin(const SwissKit());
+  static final _dark = _skin(const SwissKit(flipped: true));
+  static Skin _skin(SwissKit kit) {
+    final t = kit._tones;
+    return Skin(
+      t.paper,
+      t.grey,
+      t.ink,
+      t.muted,
+      t.red,
+      strong: t.ink,
+      onStrong: t.paper,
+      seen: t.seen,
+      onBackdrop: t.ink,
+      backdrop: [t.grey, t.grey],
+      kit: kit,
+    );
+  }
+
   @override
-  Color get room => const Color(0xFFC9C9C5);
+  Color get room => _tones.room;
 
   @override
   String get font => 'Archivo';
@@ -113,18 +123,18 @@ class SwissKit extends LookKit {
     required LookPlace place,
     required bool busy,
     required Widget child,
-  }) => ColoredBox(color: _grey, child: child);
+  }) => ColoredBox(color: _tones.grey, child: child);
 
   @override
   Widget mark(BuildContext context, MarkMood mood, double size) =>
-      CustomPaint(size: Size.square(size), painter: _Mark(mood));
+      CustomPaint(size: Size.square(size), painter: _Mark(mood, _tones));
 
   @override
   Widget wordmark(BuildContext context, double width) => Text(
     Brand.name,
     textScaler: TextScaler.noScaling,
     style: TextStyle(
-      color: _ink,
+      color: _tones.ink,
       fontSize: width * .326,
       height: 1.2,
       letterSpacing: width * -.0152,
@@ -139,7 +149,7 @@ class SwissKit extends LookKit {
     required Widget child,
   }) => Material(
     color: context.skin.page,
-    shape: const Border(top: BorderSide(color: _ink, width: 3)),
+    shape: Border(top: BorderSide(color: _tones.ink, width: 3)),
     clipBehavior: Clip.hardEdge,
     child: Padding(padding: const EdgeInsets.only(top: 3), child: child),
   );
@@ -154,22 +164,22 @@ class SwissKit extends LookKit {
       ? child
       : DecoratedBox(
           position: DecorationPosition.foreground,
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: _ink)),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: _tones.ink)),
           ),
           child: child,
         );
 
   @override
   Widget picture(BuildContext context, Person person, double size) {
-    final own = person.picture(size);
+    final own = person.picture(size), t = _tones;
     final (fill, ink) = own != null
-        ? (Colors.white, _ink)
-        : const [
-            (_ink, Colors.white),
-            (Colors.white, _ink),
-            (_shade, _ink),
-            (_red, Colors.white),
+        ? (t.paper, t.ink)
+        : [
+            (t.ink, t.paper),
+            (t.paper, t.ink),
+            (t.shade, t.ink),
+            (SwissTones.block, Colors.white),
           ][person.tint % 4];
     final name = person.name.trim().characters;
     return Container(
@@ -177,7 +187,10 @@ class SwissKit extends LookKit {
       height: size,
       color: fill,
       foregroundDecoration: BoxDecoration(
-        border: Border.all(color: fill == _red ? _red : _ink, width: 1.5),
+        border: Border.all(
+          color: fill == SwissTones.block ? fill : t.ink,
+          width: 1.5,
+        ),
       ),
       alignment: own == null ? Alignment.bottomLeft : Alignment.center,
       padding: own == null
@@ -209,9 +222,12 @@ class SwissKit extends LookKit {
   Widget inviteMark(BuildContext context, double size) => Container(
     width: size,
     height: size,
-    decoration: BoxDecoration(border: Border.all(color: _ink, width: 1.5)),
+    decoration: BoxDecoration(border: Border.fromBorderSide(_line)),
     alignment: Alignment.center,
-    child: const CustomPaint(size: Size.square(24), painter: _AddPerson()),
+    child: CustomPaint(
+      size: const Size.square(24),
+      painter: _AddPerson(_tones.red),
+    ),
   );
 
   @override
@@ -220,7 +236,7 @@ class SwissKit extends LookKit {
   Widget _count(int count, double size, double letters) => Container(
     constraints: BoxConstraints(minWidth: size, minHeight: size),
     padding: const EdgeInsets.symmetric(horizontal: 4),
-    color: _red,
+    color: SwissTones.block,
     child: Center(
       widthFactor: 1,
       heightFactor: 1,
@@ -236,8 +252,10 @@ class SwissKit extends LookKit {
   );
 
   @override
+  bool get darkCover => true;
+  @override
   Widget cover(BuildContext context, String seed) =>
-      CustomPaint(painter: _Poster(seed));
+      CustomPaint(painter: _Poster(seed, _tones));
 
   @override
   Widget tabBar(
@@ -246,9 +264,9 @@ class SwissKit extends LookKit {
     required int on,
     required ValueChanged<int> onTap,
   }) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      border: Border(top: BorderSide(color: _ink)),
+    decoration: BoxDecoration(
+      color: _tones.paper,
+      border: Border(top: BorderSide(color: _tones.ink)),
     ),
     child: SafeArea(
       top: false,
@@ -268,7 +286,9 @@ class SwissKit extends LookKit {
                     decoration: BoxDecoration(
                       border: Border(
                         top: BorderSide(
-                          color: i == on ? _red : Colors.transparent,
+                          color: i == on
+                              ? SwissTones.block
+                              : Colors.transparent,
                           width: 4,
                         ),
                       ),
@@ -316,9 +336,9 @@ class SwissKit extends LookKit {
 
   @override
   Widget chatHeader(BuildContext context, Widget child) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: _grey,
-      border: Border(bottom: BorderSide(color: _ink, width: 3)),
+    decoration: BoxDecoration(
+      color: _tones.grey,
+      border: Border(bottom: BorderSide(color: _tones.ink, width: 3)),
     ),
     child: SafeArea(
       bottom: false,
@@ -344,32 +364,46 @@ class SwissKit extends LookKit {
     required Widget child,
   }) => Container(
     padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
-    color: mine ? _ink : _grey,
+    color: mine ? _tones.ink : _tones.grey,
     child: child,
   );
 
   @override
   Widget reaction(BuildContext context, Widget child) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6),
-    decoration: const BoxDecoration(
-      color: Colors.white,
+    decoration: BoxDecoration(
+      color: _tones.paper,
       border: Border.fromBorderSide(_line),
     ),
     child: child,
   );
 
-  /// A heart on a poster: white on red from you, red on white to you.
+  /// A heart on a poster: white on red from you, red on paper to you.
   @override
   Widget nudge(
     BuildContext context, {
     required bool mine,
     required double size,
-  }) => CustomPaint(size: Size.square(size), painter: _HeartTile(mine));
+  }) => CustomPaint(size: Size.square(size), painter: _HeartTile(mine, _tones));
+
+  @override
+  void heart(Canvas c, Offset at, double r, Color color) =>
+      swissHeart(c, at, r, color);
+  @override
+  void burst(Canvas c, Size size, double t) => swissBurst(c, size, t, _tones);
+  @override
+  void shower(Canvas c, Size size, double t) => swissShower(c, size, t, _tones);
+  @override
+  Widget typing(BuildContext context, Animation<double> clock) =>
+      SwissTyping(clock, _tones);
+  @override
+  Widget toggle(BuildContext context, {required bool on}) =>
+      SwissToggle(on, _tones);
 
   @override
   ButtonStyle stickerButton(Skin s) => IconButton.styleFrom(
     fixedSize: const Size.square(52),
-    backgroundColor: _red,
+    backgroundColor: SwissTones.block,
     shape: _square,
   );
   @override
@@ -379,8 +413,8 @@ class SwissKit extends LookKit {
   Widget field(BuildContext context, Widget child) => Container(
     constraints: const BoxConstraints(minHeight: 52),
     padding: const EdgeInsets.only(left: 16, right: 2),
-    decoration: const BoxDecoration(
-      color: Colors.white,
+    decoration: BoxDecoration(
+      color: _tones.paper,
       border: Border.fromBorderSide(_line),
     ),
     child: child,
@@ -391,7 +425,8 @@ class SwissKit extends LookKit {
 /// the lock is open the N lies on its side.
 class _Mark extends CustomPainter {
   final MarkMood mood;
-  const _Mark(this.mood);
+  final SwissTones tones;
+  const _Mark(this.mood, this.tones);
 
   @override
   void paint(Canvas c, Size size) {
@@ -403,16 +438,16 @@ class _Mark extends CustomPainter {
       box,
       Paint()
         ..color = !mood.waiting
-            ? _red
+            ? SwissTones.block
             : paper
-            ? Colors.white
-            : _ink,
+            ? tones.paper
+            : tones.ink,
     );
     if (paper) {
       c.drawRect(
         box.deflate(1),
         Paint()
-          ..color = _ink
+          ..color = tones.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -434,16 +469,25 @@ class _Mark extends CustomPainter {
         Offset(-4.5, -3),
         Offset(-4.5, 10),
       ], true),
-      Paint()..color = paper ? _red : Colors.white,
+      Paint()
+        ..color = paper
+            ? SwissTones.block
+            : mood.waiting
+            ? tones.paper
+            : Colors.white,
     );
     c.restore();
     if (mood.waiting) {
-      c.drawRect(const Rect.fromLTWH(28, 0, 12, 12), Paint()..color = _red);
+      c.drawRect(
+        const Rect.fromLTWH(28, 0, 12, 12),
+        Paint()..color = SwissTones.block,
+      );
     }
   }
 
   @override
   bool shouldRepaint(_Mark old) =>
+      old.tones != tones ||
       old.mood.waiting != mood.waiting ||
       old.mood.step != mood.step ||
       old.mood.happy != mood.happy ||
@@ -451,12 +495,13 @@ class _Mark extends CustomPainter {
 }
 
 class _AddPerson extends CustomPainter {
-  const _AddPerson();
+  final Color color;
+  const _AddPerson(this.color);
 
   @override
   void paint(Canvas c, Size size) {
     final pen = Paint()
-      ..color = _red
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.7;
     c.drawCircle(const Offset(9.5, 8), 4, pen);
@@ -474,47 +519,49 @@ class _AddPerson extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AddPerson old) => false;
+  bool shouldRepaint(_AddPerson old) => old.color != color;
 }
 
 class _HeartTile extends CustomPainter {
   final bool mine;
-  const _HeartTile(this.mine);
+  final SwissTones tones;
+  const _HeartTile(this.mine, this.tones);
 
   @override
   void paint(Canvas c, Size size) {
     final box = Offset.zero & size;
-    c.drawRect(box, Paint()..color = mine ? _red : Colors.white);
+    c.drawRect(box, Paint()..color = mine ? SwissTones.block : tones.paper);
     if (!mine) {
       c.drawRect(
         box.deflate(.75),
         Paint()
-          ..color = _ink
+          ..color = tones.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5,
       );
     }
     c.drawPath(
       lineHeart(box.deflate(size.width * .22)),
-      Paint()..color = mine ? Colors.white : _red,
+      Paint()..color = mine ? Colors.white : SwissTones.block,
     );
   }
 
   @override
-  bool shouldRepaint(_HeartTile old) => old.mine != mine;
+  bool shouldRepaint(_HeartTile old) => old.mine != mine || old.tones != tones;
 }
 
 /// Blocks on a grid of six by three. The top stays dark, as the time and the
 /// back button on it are white.
 class _Poster extends CustomPainter {
   final String seed;
-  const _Poster(this.seed);
+  final SwissTones tones;
+  const _Poster(this.seed, this.tones);
 
   @override
   void paint(Canvas c, Size size) {
     final r = Random(Person('', seed).tint);
     final w = size.width / 6, h = size.height / 3;
-    c.drawRect(Offset.zero & size, Paint()..color = _ink);
+    c.drawRect(Offset.zero & size, Paint()..color = tones.ground);
     void block(int x, int y, int wide, int high, Color color) => c.drawRect(
       Rect.fromLTWH(x * w, y * h, wide * w, high * h),
       Paint()
@@ -522,17 +569,17 @@ class _Poster extends CustomPainter {
         ..isAntiAlias = false,
     );
     final red = 2 + r.nextInt(3);
-    block(red, 0, 2, 3, _red);
-    block(0, 2, 1 + r.nextInt(red - 1), 1, _shade);
+    block(red, 0, 2, 3, tones.stripe);
+    block(0, 2, 1 + r.nextInt(red - 1), 1, tones.shade);
     block(red - 1, 2, 1, 1, Colors.white);
     if (red < 4) block(5, 1 + r.nextInt(2), 1, 1, Colors.white);
-    // The page below is white too.
+    // Blocks can have the colour of the page below.
     c.drawRect(
       Rect.fromLTRB(0, size.height - 3, size.width, size.height),
-      Paint()..color = _ink,
+      Paint()..color = tones.ink,
     );
   }
 
   @override
-  bool shouldRepaint(_Poster old) => old.seed != seed;
+  bool shouldRepaint(_Poster old) => old.seed != seed || old.tones != tones;
 }

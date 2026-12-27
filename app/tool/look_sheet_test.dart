@@ -2,6 +2,8 @@
 //   flutter test --no-pub --dart-define=LOOK=matrix tool/look_sheet_test.dart
 // They land in build/looks/<look>/<screen>.png, and all together, smaller, in
 // build/looks/<look>/all.png. Without LOOK, every look.
+// build/looks/<look>/hearts.png shows its hearts moving: out of a message
+// above, all over the chat below.
 // With --dart-define=SCREEN=chat, that screen in every look, side by side, is
 // in build/looks/chat/all.png.
 import 'dart:io';
@@ -11,7 +13,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/theme.dart';
 import 'package:nudge/looks/all_looks.dart';
+import 'package:nudge/looks/look_kit.dart';
 
 import '../test/look_screens.dart';
 
@@ -49,6 +53,37 @@ Future<void> _together(String look, List<ui.Image> shots) async {
     ..writeAsBytesSync(png!.buffer.asUint8List());
 }
 
+Future<void> _hearts(LookKit kit) async {
+  const size = Size(300, 460), burst = Size.square(180), steps = 7;
+  final skin = kit.skin(dusk);
+  final recorder = ui.PictureRecorder(), c = Canvas(recorder);
+  c.drawColor(skin.page, BlendMode.src);
+  for (var i = 0; i < steps; i++) {
+    final t = const [.06, .16, .3, .45, .6, .75, .9][i];
+    c.save();
+    c.translate(i * size.width + 60, 10);
+    kit.burst(c, burst, t);
+    c.restore();
+    c.save();
+    c.translate(i * size.width, 200);
+    c.clipRect(Offset.zero & size);
+    kit.shower(c, size, t);
+    c.restore();
+    c.drawRect(
+      Rect.fromLTWH(i * size.width, 0, 1, 660),
+      Paint()..color = skin.muted,
+    );
+  }
+  final image = await recorder.endRecording().toImage(
+    (steps * size.width).round(),
+    660,
+  );
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  File('build/looks/${kit.id}/hearts.png')
+    ..createSync(recursive: true)
+    ..writeAsBytesSync(png!.buffer.asUint8List());
+}
+
 void main() {
   setUpAll(() async {
     await loadLettering();
@@ -68,7 +103,10 @@ void main() {
     }
   });
   for (final kit in allLooks) {
-    if (_look != '' && _look != kit.id) continue;
+    if (_look != '' && _look != kit.id && _look != kit.family) continue;
+    if (_screen == '') {
+      testWidgets('${kit.id} hearts', (t) => t.runAsync(() => _hearts(kit)));
+    }
     for (final MapEntry(key: name, value: screen) in lookScreens.entries) {
       if (_screen != '' && _screen != name) continue;
       testWidgets('${kit.id} $name', (t) async {

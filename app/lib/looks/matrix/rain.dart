@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'tones.dart';
+
 /// Characters that fall down the screen. JetBrains Mono has no Japanese, so
 /// they are drawn here: each stroke is a row of points, x then y, from 0 to 9.
 const _signs = [
@@ -20,8 +22,24 @@ const _signs = [
   '1383,1787', '5258,2585', '5258,2387,8327',
 ];
 
-/// Columns of [_signs] down to [depth], under everything on a header.
+/// The same as lines, about 10 by 11, to put anywhere.
+final signs = [for (final sign in _signs) _lines(sign)];
+
+Path _lines(String sign) {
+  final p = Path();
+  for (final stroke in sign.split(',')) {
+    for (var i = 0; i < stroke.length; i += 2) {
+      final x = int.parse(stroke[i]) * 1.15;
+      final y = int.parse(stroke[i + 1]) * 1.2;
+      i == 0 ? p.moveTo(x, y) : p.lineTo(x, y);
+    }
+  }
+  return p;
+}
+
+/// Columns of [signs] down to [depth], under everything on a header.
 class Rain extends CustomPainter {
+  final Tones tones;
   final double depth;
   final int seed;
 
@@ -30,15 +48,14 @@ class Rain extends CustomPainter {
 
   /// How bright, from 0 to 1. Faint behind a header.
   final double light;
-  const Rain({
+  const Rain(
+    this.tones, {
     required this.depth,
     this.seed = 5,
     this.clear,
     this.light = .32,
   });
 
-  static const dark = Color(0xFF020A04);
-  static const _green = Color(0xFF1FD655), _head = Color(0xFFE6FFEC);
   static const _steps = 6;
 
   /// The strokes by brightness, the heads last. Made once for every size.
@@ -51,19 +68,13 @@ class Rain extends CustomPainter {
       final head = 20 + r.nextDouble() * (depth + 40);
       final long = 6 + r.nextInt(9);
       for (var k = 0; k < long; k++) {
-        final y = head - k * 16, sign = _signs[r.nextInt(_signs.length)];
+        final y = head - k * 16, sign = signs[r.nextInt(signs.length)];
         if (y < 0 || y > depth) continue;
         if (clear?.overlaps(Rect.fromLTWH(x, y - 12, 12, 13)) ?? false) {
           continue;
         }
         final p = paths[k == 0 ? _steps : (_steps * (1 - k / long)).floor()];
-        for (final stroke in sign.split(',')) {
-          for (var i = 0; i < stroke.length; i += 2) {
-            final px = x + int.parse(stroke[i]) * 1.15;
-            final py = y - 11 + int.parse(stroke[i + 1]) * 1.2;
-            i == 0 ? p.moveTo(px, py) : p.lineTo(px, py);
-          }
-        }
+        p.addPath(sign, Offset(x, y - 11));
       }
     }
     return paths;
@@ -71,7 +82,7 @@ class Rain extends CustomPainter {
 
   @override
   void paint(Canvas c, Size size) {
-    c.drawRect(Offset.zero & size, Paint()..color = dark);
+    c.drawRect(Offset.zero & size, Paint()..color = tones.back);
     if (depth <= 0) return;
     if (_made.length > 24) _made.clear();
     final paths = _made[(size.width, depth, seed, clear)] ??= _fall(size.width);
@@ -82,8 +93,8 @@ class Rain extends CustomPainter {
         p,
         Paint()
           ..color = i == _steps
-              ? _head.withValues(alpha: min(1, light * 1.4))
-              : _green.withValues(alpha: light * (.3 + .8 * i / _steps))
+              ? tones.bright.withValues(alpha: min(1, light * 1.4))
+              : tones.rain.withValues(alpha: light * (.3 + .8 * i / _steps))
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2,
       );
@@ -93,6 +104,7 @@ class Rain extends CustomPainter {
 
   @override
   bool shouldRepaint(Rain old) =>
+      old.tones != tones ||
       old.depth != depth ||
       old.seed != seed ||
       old.clear != clear ||

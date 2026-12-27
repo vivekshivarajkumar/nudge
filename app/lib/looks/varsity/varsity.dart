@@ -7,36 +7,49 @@ import '../../widgets/cute_icons.dart';
 import '../line_icons.dart';
 import '../look_kit.dart';
 import 'felt.dart';
+import 'hearts.dart';
 import 'stitches.dart';
-
-const _paper = Color(0xFFFBFAF5), _faint = Color(0x3312284B);
 
 /// A college jacket: navy and crimson wool, felt letters and visible stitches.
 class VarsityKit extends LookKit {
-  const VarsityKit();
+  const VarsityKit({this.flipped = false});
 
   @override
-  String get id => 'varsity';
+  String get family => 'varsity';
   @override
-  String get name => 'Varsity';
+  final bool flipped;
+  Wool get _wool => flipped ? Wool.night : Wool.day;
+  @override
+  String get name => flipped ? 'Varsity dark' : 'Varsity';
   @override
   LookGroup get group => LookGroup.college;
   @override
   List<Look> get colours => const [];
   @override
-  Skin skin(Look colour) => const Skin(
-    _paper,
-    Color(0xFFF1EDDF),
-    navy,
-    Color(0xFF4D5C76),
-    crimson,
-    strong: crimson,
-    backdrop: [navy, navy],
-    seen: Color(0xFFFFD166),
-    kit: VarsityKit(),
-  );
+  Skin skin(Look colour) => flipped ? _night : _day;
+
+  // Made once: a new one would make the whole app fade to its new theme.
+  static final _day = _sew(const VarsityKit());
+  static final _night = _sew(const VarsityKit(flipped: true));
+  static Skin _sew(VarsityKit kit) {
+    final w = kit._wool;
+    return Skin(
+      w.page,
+      w.card,
+      w.ink,
+      w.muted,
+      w.accent,
+      strong: w.strong,
+      onStrong: w.onStrong,
+      onBackdrop: w.onYoke,
+      backdrop: [w.yoke, w.yoke],
+      seen: const Color(0xFFFFD166),
+      kit: kit,
+    );
+  }
+
   @override
-  Color get room => const Color(0xFF0A1830);
+  Color get room => _wool.room;
 
   @override
   String? get font => 'Barlow';
@@ -75,7 +88,7 @@ class VarsityKit extends LookKit {
   double corner(double usual) => usual > 10 ? 10 : usual;
   @override
   OutlinedBorder edge(Skin s, double usual, {required bool raised}) =>
-      SewnBorder(seam: raised ? const Color(0x99A3162E) : _faint);
+      SewnBorder(seam: raised ? _wool.raised : _wool.faint);
 
   @override
   ButtonStyle? button(Skin s) => FilledButton.styleFrom(
@@ -100,7 +113,7 @@ class VarsityKit extends LookKit {
     required bool busy,
     required Widget child,
   }) => ColoredBox(
-    color: navy,
+    color: _wool.yoke,
     // Always there, or the page would lose its state when the lock opens.
     child: CustomPaint(
       painter: !busy || !_roomy(context)
@@ -110,6 +123,7 @@ class VarsityKit extends LookKit {
               MediaQuery.paddingOf(context).top +
                   _header +
                   PatternLock.height(StoreScope.of(context)),
+              _wool,
             ),
       child: child,
     ),
@@ -130,14 +144,10 @@ class VarsityKit extends LookKit {
     painter: FeltLetter(
       'N',
       mood.waiting
-          ? const [
-              Felt(gold, navy, gold),
-              Felt(crimson, gold, navy),
-              Felt(gold, crimson, cream),
-            ][mood.step % 3]
+          ? _wool.waiting[mood.step % 3]
           : mood.happy || mood.open > .5
-          ? const Felt(crimson, gold, crimson)
-          : Felt.mark,
+          ? _wool.happy
+          : _wool.mark,
       star: mood.waiting,
     ),
   );
@@ -155,24 +165,24 @@ class VarsityKit extends LookKit {
     required String title,
     required Widget child,
   }) => Material(
-    color: _paper,
+    color: _wool.page,
     clipBehavior: Clip.hardEdge,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const ColoredBox(color: crimson, child: SizedBox(height: 6)),
+        ColoredBox(color: _wool.stripe, child: const SizedBox(height: 6)),
         Expanded(
           child: Stack(
             fit: StackFit.expand,
             children: [
               child,
-              const Positioned(
+              Positioned(
                 left: 0,
                 right: 0,
                 top: 5,
                 height: 2,
                 child: IgnorePointer(
-                  child: CustomPaint(painter: Seam(Color(0x88A3162E))),
+                  child: CustomPaint(painter: Seam(_wool.below)),
                 ),
               ),
             ],
@@ -193,9 +203,9 @@ class VarsityKit extends LookKit {
       : Column(
           children: [
             child,
-            const CustomPaint(
-              size: Size(double.infinity, 2),
-              painter: Seam(_faint),
+            CustomPaint(
+              size: const Size(double.infinity, 2),
+              painter: Seam(_wool.faint),
             ),
           ],
         );
@@ -208,7 +218,7 @@ class VarsityKit extends LookKit {
         size: Size.square(size),
         painter: FeltLetter(
           person.initial,
-          Felt.people[person.tint % Felt.people.length],
+          _wool.people[person.tint % _wool.people.length],
         ),
       );
     }
@@ -229,15 +239,20 @@ class VarsityKit extends LookKit {
   Widget inviteMark(BuildContext context, double size) => Container(
     width: size,
     height: size,
-    decoration: ShapeDecoration(shape: SewnBorder(seam: crimson, inset: 1)),
-    child: const Center(
-      child: CustomPaint(size: Size.square(24), painter: _PersonAdd()),
+    decoration: ShapeDecoration(
+      shape: SewnBorder(seam: _wool.accent, inset: 1),
+    ),
+    child: Center(
+      child: CustomPaint(
+        size: const Size.square(24),
+        painter: _PersonAdd(_wool.accent),
+      ),
     ),
   );
 
   @override
   Widget badge(BuildContext context, int count) =>
-      _count(count, 28, 14, crimson);
+      _count(count, 28, 14, _wool.count);
   static Widget _count(int count, double height, double text, Color color) =>
       CustomPaint(
         painter: Burst(color),
@@ -262,8 +277,10 @@ class VarsityKit extends LookKit {
       );
 
   @override
+  bool get darkCover => true;
+  @override
   Widget cover(BuildContext context, String seed) =>
-      CustomPaint(painter: SleeveCover(seed));
+      CustomPaint(painter: SleeveCover(seed, _wool.covers));
 
   @override
   Widget tabBar(
@@ -272,7 +289,7 @@ class VarsityKit extends LookKit {
     required int on,
     required ValueChanged<int> onTap,
   }) => ColoredBox(
-    color: navy,
+    color: _wool.yoke,
     child: Row(
       children: [
         for (final (i, tab) in tabs.indexed)
@@ -285,7 +302,7 @@ class VarsityKit extends LookKit {
                 decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
-                      color: i == on ? crimson : navy,
+                      color: i == on ? _wool.line : _wool.yoke,
                       width: 5,
                     ),
                   ),
@@ -303,7 +320,7 @@ class VarsityKit extends LookKit {
   );
 
   Widget _tab(HomeTab tab, bool on) {
-    final ink = on ? Colors.white : const Color(0xFFB9C4D8);
+    final ink = on ? _wool.onYoke : _wool.idle;
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Column(
@@ -332,13 +349,13 @@ class VarsityKit extends LookKit {
 
   @override
   Widget chatPage(BuildContext context, Widget child) =>
-      ColoredBox(color: _paper, child: child);
+      ColoredBox(color: _wool.page, child: child);
 
   @override
   Widget chatHeader(BuildContext context, Widget child) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: navy,
-      border: Border(bottom: BorderSide(color: crimson, width: 6)),
+    decoration: BoxDecoration(
+      color: _wool.yoke,
+      border: Border(bottom: BorderSide(color: _wool.stripe, width: 6)),
     ),
     child: SafeArea(
       bottom: false,
@@ -365,9 +382,9 @@ class VarsityKit extends LookKit {
   }) => Container(
     padding: const EdgeInsets.fromLTRB(15, 11, 15, 11),
     decoration: Patch(
-      color: mine ? crimson : Colors.white,
-      seam: mine ? const Color(0xAAFFFFFF) : const Color(0x8812284B),
-      edge: mine ? null : navy,
+      color: mine ? _wool.strong : _wool.patch,
+      seam: mine ? const Color(0xAAFFFFFF) : _wool.seam,
+      edge: mine ? null : _wool.hem,
     ),
     child: child,
   );
@@ -376,8 +393,8 @@ class VarsityKit extends LookKit {
   Widget reaction(BuildContext context, Widget child) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
-      color: gold,
-      border: Border.all(color: navy, width: 2),
+      color: _wool.reaction,
+      border: Border.all(color: _wool.reactionHem, width: 2),
       borderRadius: BorderRadius.circular(8),
     ),
     child: child,
@@ -390,26 +407,48 @@ class VarsityKit extends LookKit {
     required double size,
   }) => CustomPaint(
     size: Size.square(size),
-    painter: FeltHeart(
-      mine ? const Felt(navy, cream, crimson) : const Felt(navy, gold, crimson),
-    ),
+    painter: FeltHeart(mine ? _wool.mine : _wool.theirs),
   );
+
+  @override
+  void heart(Canvas c, Offset at, double r, Color color) =>
+      feltHeart(c, at, r, color);
+  @override
+  void burst(Canvas c, Size size, double t) => feltBurst(c, size, t, _wool);
+  @override
+  void shower(Canvas c, Size size, double t) => feltShower(c, size, t, _wool);
+  @override
+  Widget typing(BuildContext context, Animation<double> clock) => CustomPaint(
+    size: const Size(34, 14),
+    painter: FeltTyping(clock, _wool.accent, _wool.ink),
+  );
+  @override
+  Widget toggle(BuildContext context, {required bool on}) =>
+      TweenAnimationBuilder(
+        tween: Tween(end: on ? 1.0 : 0.0),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        builder: (_, on, _) => CustomPaint(
+          size: const Size(52, 32),
+          painter: FeltToggle(on, _wool),
+        ),
+      );
 
   @override
   ButtonStyle stickerButton(Skin s) => IconButton.styleFrom(
     fixedSize: const Size.square(54),
-    backgroundColor: navy,
+    backgroundColor: _wool.yoke,
     shape: SewnBorder(seam: const Color(0x66FFFFFF)),
   );
   @override
-  Color stickerInk(Skin s) => Colors.white;
+  Color stickerInk(Skin s) => _wool.onYoke;
 
   @override
   Widget field(BuildContext context, Widget child) => Container(
     padding: const EdgeInsets.fromLTRB(14, 1, 2, 1),
     decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: navy, width: 2),
+      color: _wool.patch,
+      border: Border.all(color: _wool.hem, width: 2),
       borderRadius: BorderRadius.circular(10),
     ),
     child: child,
@@ -417,12 +456,13 @@ class VarsityKit extends LookKit {
 }
 
 class _PersonAdd extends CustomPainter {
-  const _PersonAdd();
+  final Color color;
+  const _PersonAdd(this.color);
 
   @override
   void paint(Canvas canvas, Size size) {
     final pen = Paint()
-      ..color = crimson
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round;
@@ -441,5 +481,5 @@ class _PersonAdd extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PersonAdd old) => false;
+  bool shouldRepaint(_PersonAdd old) => old.color != color;
 }

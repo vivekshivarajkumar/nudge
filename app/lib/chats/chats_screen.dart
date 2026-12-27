@@ -25,7 +25,6 @@ import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
 import 'open_locks.dart';
 import 'friend_page.dart';
-import '../widgets/heart_reveal.dart' show heartPath;
 import 'kylo_invite.dart';
 import 'pattern_lock.dart';
 import 'set_up.dart';
@@ -256,7 +255,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 return false;
               },
               child: CustomPaint(
-                painter: store.hiddenOpen
+                // Only Bubble draws behind its text.
+                painter: store.hiddenOpen && skin.kit is BubbleKit
                     ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
                     : null,
                 child: CustomScrollView(
@@ -269,22 +269,28 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         child: Center(
                           child: Padding(
                             padding: const EdgeInsets.only(top: 10),
-                            child: TextButton.icon(
-                              onPressed: store.lock,
-                              style: TextButton.styleFrom(
-                                foregroundColor: skin.ink,
-                                backgroundColor: skin.card,
-                                shape: skin.pill(40),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                ),
-                              ),
-                              icon: CuteIcon(
-                                Cute.unlock,
-                                size: 22,
-                                color: skin.accent,
-                              ),
-                              label: const Text('Lock now'),
+                            // In the colours of the sheet, not of the page.
+                            child: Builder(
+                              builder: (context) {
+                                final skin = context.skin;
+                                return TextButton.icon(
+                                  onPressed: store.lock,
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: skin.ink,
+                                    backgroundColor: skin.card,
+                                    shape: skin.pill(40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                    ),
+                                  ),
+                                  icon: CuteIcon(
+                                    Cute.unlock,
+                                    size: 22,
+                                    color: skin.accent,
+                                  ),
+                                  label: const Text('Lock now'),
+                                );
+                              },
                             ),
                           ),
                         ),
@@ -464,9 +470,9 @@ class _MascotButtonState extends State<MascotButton>
           final shake = sin(burst * pi * 8) * calm;
           return CustomPaint(
             foregroundPainter: _c.isAnimating
-                ? _FlyingDots(t, context.skin.onBackdrop)
+                ? _FlyingDots(t, context.skin)
                 : _shake.isAnimating
-                ? _FlyingDots(s, context.skin.onBackdrop, hearts: true)
+                ? _FlyingDots(s, context.skin, hearts: true)
                 : null,
             child: Transform.translate(
               offset: Offset(3.5 * shake, 0),
@@ -502,8 +508,8 @@ class _MascotButtonState extends State<MascotButton>
 class _FlyingDots extends CustomPainter {
   final double t;
   final bool hearts;
-  final Color ink;
-  _FlyingDots(this.t, this.ink, {this.hearts = false});
+  final Skin skin;
+  _FlyingDots(this.t, this.skin, {this.hearts = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -519,13 +525,14 @@ class _FlyingDots extends CustomPainter {
       );
       if (k == 0 || k == 1) continue;
       final at = from + Offset(dx, dy) * (.45 + .75 * k);
-      final paint = Paint()
-        ..color = (hearts ? const Color(0xFFFF7FAF) : ink).withValues(
-          alpha: 1 - k * k,
-        );
+      final color =
+          (hearts && skin.kit is BubbleKit
+                  ? const Color(0xFFFF7FAF)
+                  : skin.onBackdrop)
+              .withValues(alpha: 1 - k * k);
       hearts
-          ? canvas.drawPath(heartPath(at, 6), paint)
-          : canvas.drawCircle(at, 4 - 1.5 * k, paint);
+          ? skin.kit.heart(canvas, at, 6, color)
+          : canvas.drawCircle(at, 4 - 1.5 * k, Paint()..color = color);
     }
   }
 
@@ -673,9 +680,10 @@ class _HiddenPicture extends StatelessWidget {
           bottom: -5,
           child: IgnorePointer(
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: skin.accent, width: 2.5),
+              decoration: ShapeDecoration(
+                shape: skin
+                    .pill(64)
+                    .copyWith(side: BorderSide(color: skin.accent, width: 2.5)),
               ),
             ),
           ),
@@ -690,10 +698,11 @@ class _HiddenPicture extends StatelessWidget {
                 width: 25,
                 height: 25,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
+                decoration: ShapeDecoration(
                   color: skin.accent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: skin.page, width: 2),
+                  shape: skin
+                      .pill(25)
+                      .copyWith(side: BorderSide(color: skin.page, width: 2)),
                 ),
                 child: CuteIcon(Cute.lock, size: 16, color: skin.page),
               ),

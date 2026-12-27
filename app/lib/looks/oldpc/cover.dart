@@ -7,7 +7,10 @@ import 'pixels.dart';
 /// Hills under a sky in big squares. The seed picks the hour and the hills.
 class PixelCover extends CustomPainter {
   final String seed;
-  const PixelCover(this.seed);
+
+  /// How much night is mixed into it.
+  final double dusk;
+  const PixelCover(this.seed, this.dusk);
 
   // Sky from top to bottom, sun or moon, far hills, near hills.
   static const _hours = [
@@ -23,7 +26,10 @@ class PixelCover extends CustomPainter {
       seed.codeUnits.fold<int>(11, (a, c) => a * 31 + c & 0xffffff),
     );
     final of = _hours[random.nextInt(_hours.length)];
-    Color color(int i) => Color(of[i]);
+    // The sun or the moon stays as light as it is.
+    Color color(int i) => dusk == 0 || i == 3
+        ? Color(of[i])
+        : Color.lerp(Color(of[i]), const Color(0xFF050920), dusk)!;
     canvas.clipRect(Offset.zero & size);
     final g = PixelGrid(canvas), s = g.wide(6);
     final across = (size.width / s).ceil(), down = (size.height / s).ceil();
@@ -59,5 +65,5 @@ class PixelCover extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PixelCover old) => old.seed != seed;
+  bool shouldRepaint(PixelCover old) => old.seed != seed || old.dusk != dusk;
 }

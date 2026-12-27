@@ -75,26 +75,6 @@ class Edge {
   final bool sunken;
   const Edge(this.light, this.dark, {this.fill, this.sunken = false});
 
-  static const grey = Color(0xFFC9C6BD), shade = Color(0xFF55534C);
-  static const up = Edge(Colors.white, shade, fill: grey);
-  static const down = Edge(
-    Colors.white,
-    shade,
-    fill: Color(0xFFE4E2DB),
-    sunken: true,
-  );
-  static const well = Edge(
-    Color(0xFFF2F0EA),
-    shade,
-    fill: Colors.white,
-    sunken: true,
-  );
-  static const blue = Edge(
-    Color(0xFF5A78E0),
-    Color(0xFF04113F),
-    fill: Color(0xFF0A2A9C),
-  );
-
   /// [top] and [bottom] are false where the next piece of a list follows.
   void paint(Canvas c, Rect r, {bool top = true, bool bottom = true}) {
     c.save();
@@ -109,6 +89,180 @@ class Edge {
     if (top) g.box(0, 0, w, e, first);
     c.restore();
   }
+}
+
+/// Every colour of the look: as it is by day, and at night.
+class Pc {
+  /// Windows, their dark side, and the dots between chats.
+  final Color grey, shade, dots;
+  final Color ink, muted, accent;
+
+  /// Title bars and what you send, always under white.
+  final Color title;
+  final Color desktop, room;
+
+  /// Raised, pressed in, sunken for text, your own messages, a switch that is
+  /// on, and the frame inside a dialog.
+  final Edge up, down, well, own, lit, frame;
+
+  /// Hearts by letter: yours, theirs, and one that lights up.
+  final Map<String, Color> mine, theirs, flash;
+
+  /// The little computer by letter, and its screen.
+  final Map<String, Color> computer;
+  final Color screen, face;
+
+  /// How far the pictures of friends' pages go towards the night.
+  final double dusk;
+  const Pc._({
+    required this.grey,
+    required this.shade,
+    required this.dots,
+    required this.ink,
+    required this.muted,
+    required this.accent,
+    required this.title,
+    required this.desktop,
+    required this.room,
+    required this.up,
+    required this.down,
+    required this.well,
+    required this.own,
+    required this.lit,
+    required this.frame,
+    required this.mine,
+    required this.theirs,
+    required this.flash,
+    required this.computer,
+    required this.screen,
+    required this.face,
+    required this.dusk,
+  });
+
+  /// What a switch slides in. It can be seen on a card too.
+  Edge get groove => Edge(lit.light, down.dark, fill: down.fill, sunken: true);
+
+  static const day = Pc._(
+    grey: Color(0xFFC9C6BD),
+    shade: Color(0xFF55534C),
+    dots: Color(0xFF8B887F),
+    ink: Color(0xFF111111),
+    muted: Color(0xFF3F3F3F),
+    accent: Color(0xFF0A2A9C),
+    title: Color(0xFF0A2A9C),
+    desktop: Color(0xFF0B7D78),
+    room: Color(0xFF064A47),
+    up: Edge(Colors.white, Color(0xFF55534C), fill: Color(0xFFC9C6BD)),
+    down: Edge(
+      Colors.white,
+      Color(0xFF55534C),
+      fill: Color(0xFFE4E2DB),
+      sunken: true,
+    ),
+    well: Edge(
+      Color(0xFFF2F0EA),
+      Color(0xFF55534C),
+      fill: Colors.white,
+      sunken: true,
+    ),
+    own: Edge(Color(0xFF5A78E0), Color(0xFF04113F), fill: Color(0xFF0A2A9C)),
+    lit: Edge(
+      Color(0xFFC9C6BD),
+      Color(0xFF04113F),
+      fill: Color(0xFF0A2A9C),
+      sunken: true,
+    ),
+    frame: Edge(Color(0xFFF2F0EA), Color(0xFF55534C), sunken: true),
+    mine: {
+      'k': Color(0xFF111111),
+      'o': Color(0xFF2448C8),
+      'd': Color(0xFF04113F),
+      'w': Colors.white,
+    },
+    theirs: {
+      'k': Color(0xFF111111),
+      'o': Color(0xFFD0230F),
+      'd': Color(0xFF7A1208),
+      'w': Colors.white,
+    },
+    flash: {
+      'k': Color(0xFFD0230F),
+      'o': Colors.white,
+      'd': Color(0xFFF7B9B0),
+      'w': Colors.white,
+    },
+    computer: {
+      // Not quite white, for it also stands on white cards.
+      'W': Color(0xFFECEAE3),
+      'G': Color(0xFFC9C6BD),
+      'D': Color(0xFF55534C),
+      'M': Color(0xFF8B887F),
+    },
+    screen: Color(0xFF0A2A9C),
+    face: Colors.white,
+    dusk: 0,
+  );
+
+  /// The desktop is as blue as the title bars were, and they are teal.
+  static const night = Pc._(
+    grey: Color(0xFF3A3934),
+    shade: Color(0xFF8B887F),
+    dots: Color(0xFF7D7A71),
+    ink: Color(0xFFF2F0EA),
+    muted: Color(0xFFC4C1B7),
+    accent: Color(0xFF52DDD2),
+    title: Color(0xFF0B7570),
+    desktop: Color(0xFF0A1238),
+    room: Color(0xFF050920),
+    up: Edge(Color(0xFF85827A), Color(0xFF0B0B0A), fill: Color(0xFF3A3934)),
+    down: Edge(
+      Color(0xFF85827A),
+      Color(0xFF0B0B0A),
+      fill: Color(0xFF24231F),
+      sunken: true,
+    ),
+    well: Edge(
+      Color(0xFF6A685F),
+      Color(0xFF050505),
+      fill: Color(0xFF161512),
+      sunken: true,
+    ),
+    own: Edge(Color(0xFF3FB8AF), Color(0xFF032E2C), fill: Color(0xFF0B7570)),
+    lit: Edge(
+      Color(0xFF85827A),
+      Color(0xFF032E2C),
+      fill: Color(0xFF0B7570),
+      sunken: true,
+    ),
+    frame: Edge(Color(0xFF6A685F), Color(0xFF0B0B0A), sunken: true),
+    mine: {
+      'k': Color(0xFFF2F0EA),
+      'o': Color(0xFF17A59C),
+      'd': Color(0xFF075E59),
+      'w': Colors.white,
+    },
+    theirs: {
+      'k': Color(0xFFF2F0EA),
+      'o': Color(0xFFE5341F),
+      'd': Color(0xFF8E1A0D),
+      'w': Colors.white,
+    },
+    flash: {
+      'k': Color(0xFFE5341F),
+      'o': Colors.white,
+      'd': Color(0xFFF7B9B0),
+      'w': Colors.white,
+    },
+    computer: {
+      'W': Color(0xFFA5A298),
+      'G': Color(0xFF5E5C54),
+      'D': Color(0xFF24231F),
+      'M': Color(0xFF45433D),
+    },
+    screen: Color(0xFF04100F),
+    face: Color(0xFF52DDD2),
+    dusk: .45,
+  );
 }
 
 class EdgeBox extends StatelessWidget {
@@ -166,14 +320,15 @@ class _FlatPainter extends CustomPainter {
   bool shouldRepaint(_FlatPainter old) => old.color != color;
 }
 
-/// One row of a sunken white list, with dots under it.
+/// One row of a sunken list, with dots under it.
 class ListPiece extends CustomPainter {
+  final Pc pc;
   final bool first, last;
-  const ListPiece({required this.first, required this.last});
+  const ListPiece(this.pc, {required this.first, required this.last});
 
   @override
   void paint(Canvas canvas, Size size) {
-    Edge.well.paint(canvas, Offset.zero & size, top: first, bottom: last);
+    pc.well.paint(canvas, Offset.zero & size, top: first, bottom: last);
     if (last) return;
     canvas.save();
     final g = PixelGrid(canvas), e = g.wide(2);
@@ -187,7 +342,7 @@ class ListPiece extends CustomPainter {
       PointMode.lines,
       Float32List.fromList(dots),
       Paint()
-        ..color = const Color(0xFF8B887F)
+        ..color = pc.dots
         ..strokeWidth = e
         ..isAntiAlias = false,
     );
@@ -195,7 +350,8 @@ class ListPiece extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(ListPiece old) => old.first != first || old.last != last;
+  bool shouldRepaint(ListPiece old) =>
+      old.pc != pc || old.first != first || old.last != last;
 }
 
 /// The same edges around Material's own buttons and dialogs.
@@ -203,8 +359,8 @@ class EdgeBorder extends OutlinedBorder {
   final Edge edge;
 
   /// With a grey frame, as thick as that of the main window.
-  final bool window;
-  const EdgeBorder(this.edge, {this.window = false});
+  final Pc? window;
+  const EdgeBorder(this.edge, {this.window});
 
   @override
   Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
@@ -215,19 +371,15 @@ class EdgeBorder extends OutlinedBorder {
 
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    if (window) {
+    if (window case final pc?) {
       canvas.drawRect(
         rect.deflate(4),
         Paint()
-          ..color = Edge.grey
+          ..color = pc.grey
           ..style = PaintingStyle.stroke
           ..strokeWidth = 8,
       );
-      const Edge(
-        Color(0xFFF2F0EA),
-        Edge.shade,
-        sunken: true,
-      ).paint(canvas, rect.deflate(6));
+      pc.frame.paint(canvas, rect.deflate(6));
     }
     Edge(edge.light, edge.dark, sunken: edge.sunken).paint(canvas, rect);
   }

@@ -7,6 +7,7 @@ import '../core/haptics.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../looks/all_looks.dart';
+import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
 import '../looks/look_story.dart';
 import '../looks/look_swipe.dart';
@@ -148,7 +149,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(double.infinity, 56),
                           backgroundColor: skin.onBackdrop,
-                          foregroundColor: kit.id == 'bubble'
+                          foregroundColor: kit is BubbleKit
                               ? skin.strong
                               : skin.backdrop.last,
                           shape: skin.pill(56),
