@@ -616,7 +616,9 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         child: Row(
           children: [
-            ProfilePicture(chat.face, chat.title, size: 54),
+            chat.hidden
+                ? _HiddenPicture(chat)
+                : ProfilePicture(chat.face, chat.title, size: 54),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -665,8 +667,6 @@ class _ChatRow extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (chat.hidden)
-                        CuteIcon(Cute.unlock, size: 18, color: skin.accent),
                       if (chat.pinned)
                         CuteIcon(Cute.pin, size: 16, color: skin.muted),
                       if (unread) ...[
@@ -692,6 +692,59 @@ class _ChatRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Only seen while hidden mode is open: says at a glance which chats are gone
+/// again once it is locked.
+class _HiddenPicture extends StatelessWidget {
+  final Chat chat;
+  const _HiddenPicture(this.chat);
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        ProfilePicture(chat.face, chat.title, size: 54),
+        // Around the picture, so it stays as big as the others.
+        Positioned.fill(
+          left: -5,
+          top: -5,
+          right: -5,
+          bottom: -5,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: skin.accent, width: 2.5),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: -7,
+          bottom: -6,
+          child: IgnorePointer(
+            child: Semantics(
+              label: 'Hidden chat',
+              child: Container(
+                width: 25,
+                height: 25,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: skin.accent,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: skin.page, width: 2),
+                ),
+                child: CuteIcon(Cute.lock, size: 16, color: skin.page),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -63,13 +63,22 @@ class Wire {
       _open.add(phone);
       phone.listen((d) {
         if ('$d'.startsWith('<message')) signed.add('$d');
-        if (up.readyState == WebSocket.open) up.add(d); // or just cut
+        pass(up, d);
       }, onDone: up.close);
       up.listen((d) {
-        if (phone.readyState != WebSocket.open) return; // just cut
-        phone.add(old ? '$d'.replaceAll(RegExp('<unsigned[^>]*/>'), '') : d);
+        pass(phone, old ? '$d'.replaceAll(RegExp('<unsigned[^>]*/>'), '') : d);
       }, onDone: phone.close);
     });
+  }
+
+  /// What was on its way when a line was cut is lost, as on a real one.
+  static void pass(WebSocket to, dynamic d) {
+    if (to.readyState != WebSocket.open) return;
+    try {
+      to.add(d);
+    } on StateError {
+      // Closed already, though it does not say so yet.
+    }
   }
 
   Future<void> _post(HttpRequest r) async {

@@ -1920,6 +1920,45 @@ void main() {
     await t.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('hidden chats stand out, and only while they show', (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final s = await makeStore();
+    final c = s.visibleChats.first;
+    await s.setPattern([0, 1, 2, 5]);
+    s.setHidden(c, true);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(Skin.hidden),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    final badge = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == 'Hidden chat',
+    );
+    expect(badge, findsOneWidget);
+    expect(find.text(c.title), findsOneWidget);
+    // The badge does not get in the way of the picture.
+    await t.tapAt(t.getCenter(badge));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(CloseButton), findsOneWidget);
+    await t.tap(find.byType(CloseButton));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+
+    await s.lock();
+    await t.pump(const Duration(seconds: 1));
+    expect(badge, findsNothing);
+    expect(find.text(c.title), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('two taps on a message are a heart, not a nudge', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.625;
