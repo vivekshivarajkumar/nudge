@@ -13,6 +13,8 @@ import 'package:nudge/core/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import 'store_kit.dart';
+
 final na = SodiumSumoInit.init() as SodiumSumo;
 
 void main() {
@@ -182,7 +184,7 @@ void main() {
     final c = s.addFriend(Invite(id))!;
     s.send(c, MsgKind.text, 'top secret words');
     s.setHidden(c, true);
-    await s.log!.save({}, s.log!.saved == null ? [c] : []);
+    await s.log.save({}, s.log.saved == null ? [c] : []);
     final raw = latin1.decode(file().readAsBytesSync());
     for (final word in ['secret', 'Meenakshi', id]) {
       expect(raw, isNot(contains(word)));
@@ -194,17 +196,17 @@ void main() {
     final id = Account.fromSeed(na, na.randombytes.buf(32)).id;
     final c = s.addFriend(Invite(id))!;
     s.send(c, MsgKind.text, 'x' * 5000);
-    await s.log!.save({}, s.friends);
+    await s.log.save({}, s.friends);
     s.deleteMessage(c, c.messages.last);
-    expect(s.log!.untidy, isTrue);
+    expect(s.log.untidy, isTrue);
     s.wentAway();
     await until(() => file().lengthSync() < 3000);
-    expect(s.log!.untidy, isFalse);
+    expect(s.log.untidy, isFalse);
   });
 
   test('chats from 1.3.7 move over, and the old copy goes last', () async {
+    final old = await startStore(me);
     final prefs = await SharedPreferences.getInstance();
-    final old = Store(prefs, me)..sounds.enabled = false; // no log: as before
     final ids = [
       for (var i = 0; i < 3; i++)
         Account.fromSeed(na, na.randombytes.buf(32)).id,
@@ -223,16 +225,26 @@ void main() {
       c.seen.addAll(['s1', 's2']);
     }
     old.setHidden(old.friends.last, true);
-    old.saveProfile((p) => p.bio = 'hi');
-    await Future.delayed(const Duration(milliseconds: 50));
-    expect(prefs.containsKey('state2'), isTrue);
-    final was = prefs.getString('state2');
+    // As 1.3.7 wrote it, with hidden chats under a key of their own.
+    old.hiddenOpen = true;
+    String chats(bool hidden) => jsonEncode([
+      for (final c in old.friends)
+        if (c.hidden == hidden) c.toJson(),
+    ]);
+    final secret = me.sealRecord(utf8.encode(chats(true)), hidden: true);
+    final was = me.sealLocal(
+      jsonEncode({
+        'profile': old.profile.toJson(),
+        'chats': jsonDecode(chats(false)),
+        'hiddenVault': base64Encode(secret),
+      }),
+    );
+    await prefs.setString('state2', was);
 
     final s = await store();
     s.hiddenOpen = true;
     await s.moveToLog();
     expect(prefs.containsKey('state2'), isFalse);
-    old.hiddenOpen = true;
     final next = await store(log: await read())
       ..hiddenOpen = true;
     for (final id in ids) {
@@ -241,12 +253,12 @@ void main() {
         jsonEncode(old.chatById(id)!.toJson()),
       );
     }
-    expect((next.profile.name, next.profile.bio), ('Meena', 'hi'));
+    expect(next.profile.name, 'Meena');
 
     // The app died after writing and before clearing: the log wins.
-    await prefs.setString('state2', was!);
+    await prefs.setString('state2', was);
     next.send(next.chatById(ids[0])!, MsgKind.text, 'newer');
-    await next.log!.close();
+    await next.log.close();
     final last = await store();
     await last.moveToLog();
     last.hiddenOpen = true;

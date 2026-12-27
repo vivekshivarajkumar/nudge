@@ -20,8 +20,9 @@ import 'package:nudge/stickers/added.dart';
 import 'package:nudge/stickers/packs_screen.dart';
 import 'package:nudge/stickers/sticker_data.dart';
 import 'package:nudge/stickers/sticker_shop.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import '../test/store_kit.dart';
 
 void main() {
   testWidgets('screens', (t) async {
@@ -41,14 +42,11 @@ void main() {
       );
       if (icons.existsSync()) await font('MaterialIcons', icons.path);
     });
-    SharedPreferences.setMockInitialValues({});
     final na = SodiumSumoInit.init() as SodiumSumo;
-    final s = Store(
-      await SharedPreferences.getInstance(),
+    final s = await startStore(
       Account.fromSeed(na, Uint8List(32)),
       samples: true,
     );
-    s.sounds.enabled = false;
     s.saveProfile((p) => p..sounds = false);
     final peer = Account.fromSeed(na, Uint8List(32)..fillRange(0, 32, 5));
     final c = s.visibleChats.first;

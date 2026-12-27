@@ -39,7 +39,7 @@ Future<void> copyInvite(BuildContext context) async {
 Future<void> openInvite(BuildContext context, String text) async {
   final store = StoreScope.read(context);
   final invite = Invite.parse(text);
-  if (invite == null) {
+  if (invite == null || !store.account.reaches(invite.id)) {
     return toast(context, 'That invite link is not valid. Ask for a new one.');
   }
   final mine = store.server?.host, theirs = invite.host;

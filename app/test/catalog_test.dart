@@ -11,8 +11,9 @@ import 'package:nudge/core/store.dart';
 import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/added.dart';
 import 'package:nudge/stickers/catalog.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import 'store_kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,8 +24,7 @@ void main() {
       final account = Account.fromSeed(na, na.randombytes.buf(32));
       final dir = Directory.systemTemp.createTempSync('import');
       addTearDown(() => dir.deleteSync(recursive: true));
-      SharedPreferences.setMockInitialValues({});
-      final store = Store(await SharedPreferences.getInstance(), account)
+      final store = await startStore(account)
         ..files = Files(dir, account);
       addTearDown(store.dispose);
       final progress = <StickerProgress?>[];
@@ -78,14 +78,12 @@ void main() {
     addTearDown(() => server.close(force: true));
     final dir = Directory.systemTemp.createTempSync('stickers');
     addTearDown(() => dir.deleteSync(recursive: true));
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
     final updates = Updates(
       account,
       Uri.parse('http://127.0.0.1:${server.port}/'),
       hex,
     );
-    final store = Store(prefs, account)
+    final store = await startStore(account)
       ..updates = updates
       ..files = Files(dir, account);
     addTearDown(store.dispose);
@@ -156,7 +154,7 @@ void main() {
     expect(store.myStickers.single.hash, first.hash);
     zip[0] ^= 1;
     await store.installPack(second);
-    final restored = Store(prefs, account);
+    final restored = await startStore(account, fresh: false);
     addTearDown(restored.dispose);
     expect(restored.myStickers.single.hash, second.hash);
     final ref = AddedRef.parse(restored.myStickers.single.stickers.single)!;
@@ -177,14 +175,12 @@ void main() {
       addTearDown(() => server.close(force: true));
       final dir = Directory.systemTemp.createTempSync('stickers');
       addTearDown(() => dir.deleteSync(recursive: true));
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
       final updates = Updates(
         account,
         Uri.parse('http://127.0.0.1:${server.port}/'),
         key.publicKey.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
       );
-      final store = Store(prefs, account)
+      final store = await startStore(account)
         ..updates = updates
         ..files = Files(dir, account);
       addTearDown(store.dispose);
@@ -263,7 +259,7 @@ void main() {
 
       final next = await publish(5);
       await store.installPack(next);
-      final again = Store(prefs, account);
+      final again = await startStore(account, fresh: false);
       addTearDown(again.dispose);
       for (final s in [store, again]) {
         expect(await shown(s), [2, 1, 3, 4]);

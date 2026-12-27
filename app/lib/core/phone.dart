@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// The Android side: see AppEngine.kt. Every call does nothing on iPhone.
 class Phone {
@@ -54,7 +55,15 @@ class Phone {
   static Future<int> get uptime async =>
       await _ask<int>('uptime') ?? DateTime.now().millisecondsSinceEpoch;
 
-  static Future<String?> get filesDir => _ask<String>('filesDir');
+  /// Copies without showing the words in Android's preview.
+  static Future<void> copySecret(String text) => android
+      ? _ask('copySecret', text)
+      : Clipboard.setData(ClipboardData(text: text));
+
+  /// Where the app keeps its files.
+  static Future<String> get filesDir async =>
+      await _ask<String>('filesDir') ??
+      '${(await getApplicationSupportDirectory()).path}/sealed';
 
   /// `ok`, or `ask` while Android asks for the microphone, `no` when it is
   /// switched off for good, and null when it is in use.

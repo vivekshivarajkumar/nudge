@@ -16,7 +16,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:crypto/crypto.dart' show sha256;
+import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -80,8 +80,7 @@ class Store extends ChangeNotifier {
   /// Voice messages. Null in tests that have no folder.
   Files? get files => _files;
   Files? _files;
-  set files(Files? to) =>
-      _files = to?..vault = () => log == null ? null : _vault;
+  set files(Files? to) => _files = to?..vault = () => _vault;
   final player = VoicePlayer();
 
   /// Set on a real phone; tests run without notifications.
@@ -103,25 +102,22 @@ class Store extends ChangeNotifier {
   /// This phone's public ID, safe to share.
   String get myId => account.id;
 
-  /// Where everything is kept. Null in tests, which use the preferences like
-  /// versions up to 1.3.7 did.
-  final ChatLog? log;
+  /// Where everything is kept.
+  final ChatLog log;
 
   /// [samples] adds made-up friends, for tests only.
   Store(
     this._prefs,
     this.account, {
     this.transport,
-    this.log,
+    required this.log,
     bool samples = false,
   }) {
-    _vault = Vault.load(account, _prefs, log?.dir);
-    final logged = log?.saved;
-    final saved = logged == null ? _load() : null;
-    if (saved == null && logged == null) {
+    _vault = Vault.load(account, _prefs, log.dir);
+    final j = log.saved ?? _fromOldApp();
+    if (j == null) {
       if (samples) _chats = _samples();
     } else {
-      final j = logged ?? jsonDecode(saved!);
       profile = Profile.fromJson(j['profile']);
       _chats = [
         for (final c in j['chats'])
@@ -131,8 +127,6 @@ class Store extends ChangeNotifier {
         final records =
             jsonDecode(account.openLocal(sealed, hidden: true)) as List;
         _chats.addAll(records.map((c) => Chat.fromJson(c)..hidden = true));
-      } else if (_chats.any((c) => c.hidden)) {
-        scheduleMicrotask(_commit);
       }
       for (final s in j['secret'] ?? const []) {
         // Hiding it was cut short: the whole one is still the right one.
@@ -159,6 +153,7 @@ class Store extends ChangeNotifier {
         Map<String, String>.from(j['blockedNames'] ?? const {}),
       );
       _blockedHidden.addAll([...?(j['blockedHidden'] as List?)?.cast()]);
+      _dismissed.addAll(Map<String, int>.from(j['dismissed'] ?? const {}));
     }
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
@@ -252,19 +247,19 @@ class Store extends ChangeNotifier {
     await Account.forget(); // first: without it the rest cannot be read
     await _prefs.clear();
     await _secret?.close();
-    await log?.destroy();
+    await log.destroy();
     await files?.removeAll();
     await restart?.call();
   }
 
   bool get online => transport?.online.value ?? false;
 
-  /// Chats are encrypted on this phone too, with a key from the Keychain.
-  String? _load() {
+  /// What versions up to 1.3.7 saved, see [moveToLog].
+  Map<String, dynamic>? _fromOldApp() {
     final sealed = _prefs.getString('state2');
-    if (sealed == null) return _prefs.getString('state');
+    if (sealed == null) return jsonDecode(_prefs.getString('state') ?? 'null');
     try {
-      return account.openLocal(sealed);
+      return jsonDecode(account.openLocal(sealed));
     } catch (_) {
       // Another phone's backup. Keep the data, but start fresh.
       _prefs.setString('state_unreadable', sealed);
@@ -351,8 +346,10 @@ class Store extends ChangeNotifier {
   }
 
   /// Adds a friend from an invite, or returns the chat they already have.
-  /// Null when that chat is hidden, so an invite can never reveal it.
+  /// Null when that chat is hidden, so an invite can never reveal it, or when
+  /// nobody can be behind that ID.
   Chat? addFriend(Invite invite) {
+    if (!account.reaches(invite.id)) return null;
     for (final c in _chats) {
       if (c.id != invite.id) continue;
       if (c.hidden && !c.unhide && !hiddenOpen) return null;
@@ -361,6 +358,7 @@ class Store extends ChangeNotifier {
       _commit();
       return c;
     }
+    _dismissed.remove(invite.id);
     _blocked.remove(invite.id);
     _blockedNames.remove(invite.id);
     _blockedHidden.remove(invite.id);
@@ -420,9 +418,22 @@ class Store extends ChangeNotifier {
   /// Takes the chat and its messages away. A friend stays a friend, and
   /// search still finds them.
   void deleteChat(Chat c) {
+    if (c.request && !c.hidden) {
+      _dismissed
+        ..removeWhere((id, _) => !_wasDismissed(id))
+        ..[c.id] = DateTime.now().millisecondsSinceEpoch;
+    }
     c.unhide = c.hidden;
     _drop(c);
     _commit();
+  }
+
+  /// Requests thrown away. Their phone keeps asking, so it stays quiet for a
+  /// day before they can show up again.
+  final _dismissed = <String, int>{};
+  bool _wasDismissed(String id) {
+    final ago = DateTime.now().millisecondsSinceEpoch - (_dismissed[id] ?? 0);
+    return ago.abs() < Duration.millisecondsPerDay;
   }
 
   void _drop(Chat c) {
@@ -489,14 +500,14 @@ class Store extends ChangeNotifier {
     c.hidden = hidden;
     c.unhide = false;
     if (hidden) alerts?.clear(c.id); // it would still show the name
-    if (log == null || _vault == null) {
+    if (_vault == null) {
       _commit();
     } else if (_secret == null) {
       notifyListeners();
       _putAway(c);
     } else {
       // Nothing of it may stay readable in the ordinary file.
-      if (hidden) log!.tidyNext();
+      if (hidden) log.tidyNext();
       final saved = _commit();
       _move(() async {
         await saved;
@@ -1299,7 +1310,7 @@ class Store extends ChangeNotifier {
   void wentAway() {
     _outside = true;
     _exits++;
-    if (log case final log? when log.untidy && !_over) {
+    if (log.untidy && !_over) {
       log.tidyNext();
       _commit(notify: false).ignore();
     }
@@ -1400,12 +1411,47 @@ class Store extends ChangeNotifier {
 
   Future<void> _parted(Part p) => _alone(() => _keepPart(p));
 
+  /// The name a friend's file has on this phone. Everybody who got a sticker
+  /// or a photo knows what its owner calls it, so without this one friend could
+  /// send something else under that name first.
+  String _fileOf(String from, String file) => Hmac(sha256, account.sessionKey)
+      .convert(utf8.encode('nudge-file-v1\n$from\n$file'))
+      .toString()
+      .substring(0, 32);
+
+  String _faceOf(String from, String face) => switch (PhotoRef.parse(face)) {
+    final p? => '${PhotoRef(_fileOf(from, p.file), p.parts)}',
+    null => face,
+  };
+
+  Envelope _named(Envelope e) {
+    final m = e.message;
+    final ref = m.kind == MsgKind.added ? AddedRef.parse(m.body) : null;
+    return Envelope(
+      e.from,
+      e.name,
+      ref == null
+          ? m
+          : Message(
+              m.kind,
+              '${AddedRef(_fileOf(e.from, ref.file), ref.parts)}',
+              mine: false,
+              id: m.id,
+              reply: m.reply,
+              at: m.at,
+            ),
+      e.face == null ? null : _faceOf(e.from, e.face!),
+    );
+  }
+
   Future<void> _keepPart(Part p) async {
     final c = _chats.where((c) => c.id == p.from).firstOrNull;
     if (c == null || c.request) return;
-    if (c.sealed) _secretFiles.add(p.file);
+    // A voice message is named after its message, which only the two of you know.
+    final file = p.isVoice ? p.file : _fileOf(p.from, p.file);
+    if (c.sealed) _secretFiles.add(file);
     await files?.savePart(
-      p.file,
+      file,
       p.index,
       p.bytes,
       secret: p.isVoice && _inVault(c),
@@ -1617,7 +1663,13 @@ class Store extends ChangeNotifier {
 
   void _stopTyping(String id) => _typing.remove(id)?.cancel();
 
-  Future<void> _noted(Note n) => _alone(() => _heed(n));
+  Future<void> _noted(Note n) => _alone(
+    () => _heed(
+      n.kind == NoteKind.face
+          ? Note(n.kind, n.id, _faceOf(n.from, n.body), n.from)
+          : n,
+    ),
+  );
 
   Future<void> _heed(Note n) async {
     final c = _chats.where((c) => c.id == n.from).firstOrNull;
@@ -1778,15 +1830,32 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> _receive(Envelope e) => _alone(() => _take(e));
+  Future<void> _receive(Envelope e) => _alone(() => _take(_named(e)));
+
+  /// IDs cost nothing, so one person can pretend to be hundreds.
+  static const _mostRequests = 100, _ringingRequests = 5;
+  int get _requests => _chats.where((c) => c.request).length;
 
   Future<void> _take(Envelope e) async {
     if (_blocked.contains(e.from) || e.from == myId) return;
-    final c =
-        _chats.where((c) => c.id == e.from).firstOrNull ??
-        _newChat(e.from, e.name, request: true);
+    final known = _chats.where((c) => c.id == e.from).firstOrNull;
+    if (known == null && _requests >= _mostRequests) return;
+    final hello = e.message.kind == MsgKind.hello;
+    if (known == null && hello && _wasDismissed(e.from)) return;
+    final c = known ?? _newChat(e.from, e.name, request: true);
     if (c.sealed) return _slip(c, e);
     if (c.seen.contains(e.message.id)) return;
+    if (hello) {
+      // The same hello, now with a name: it was announced already.
+      final i = c.messages.indexWhere((m) => m.id == Envelope.nameless);
+      if (i >= 0) {
+        c.messages[i] = e.message;
+        c.seen.add(e.message.id);
+        _learnName(c, e.name);
+        _tellDelivered(c);
+        return _commit();
+      }
+    }
     c.seen.add(e.message.id);
     if (c.seen.length > 2000) c.seen.removeAt(0);
     // Strangers get a little room, not an endless amount.
@@ -1814,7 +1883,9 @@ class Store extends ChangeNotifier {
     if (!(onScreen && profile.shareSeen)) _tellDelivered(c);
     onScreen ? _tellSeen(c) : c.unread++;
     // Somebody new rings once. After that they wait for a yes.
-    if (!c.request || c.messages.length == 1) _ring(c, m, onScreen: onScreen);
+    if (!c.request || c.messages.length == 1 && _requests <= _ringingRequests) {
+      _ring(c, m, onScreen: onScreen);
+    }
     await _commit();
   }
 
@@ -1958,30 +2029,25 @@ class Store extends ChangeNotifier {
   Future<Uint8List> _makeVault(List<int> dots) async {
     late Uint8List key;
     await _move(() async {
-      final (vault, made) = await Vault.make(account, _prefs, log?.dir, dots);
+      final (vault, made) = await Vault.make(account, _prefs, log.dir, dots);
       key = made;
-      if (log == null) {
+      final secret = await vault.open(key);
+      try {
+        await secret.save(const {}, [
+          for (final c in _chats)
+            if (c.hidden && !c.unhide) c,
+        ]);
         await vault.remember();
-        _vault = vault;
-      } else {
-        final secret = await vault.open(key);
-        try {
-          await secret.save(const {}, [
-            for (final c in _chats)
-              if (c.hidden && !c.unhide) c,
-          ]);
-          await vault.remember();
-        } catch (_) {
-          await secret.close();
-          await vault.destroy();
-          rethrow;
-        }
-        _vault = vault;
-        _secret = secret..tidyNext();
-        log!.tidyNext();
-        await _commit(notify: false);
-        await _settleVoices();
+      } catch (_) {
+        await secret.close();
+        await vault.destroy();
+        rethrow;
       }
+      _vault = vault;
+      _secret = secret..tidyNext();
+      log.tidyNext();
+      await _commit(notify: false);
+      await _settleVoices();
       await _prefs.remove('pattern');
       // A finger could only say yes until now. It has to be given the key.
       if (profile.fingerprint) {
@@ -2034,7 +2100,7 @@ class Store extends ChangeNotifier {
 
   Future<void> _openVault(Uint8List key) async {
     final vault = _vault;
-    if (log == null || vault == null || _secret != null) return;
+    if (vault == null || _secret != null) return;
     await vault.settled;
     final secret = await vault.open(key);
     final waiting = await vault.waiting();
@@ -2094,7 +2160,7 @@ class Store extends ChangeNotifier {
     for (final c in _chats) {
       c.sealed = false;
     }
-    if (strays) log!.tidyNext();
+    if (strays) log.tidyNext();
     try {
       await _commit(notify: false);
       await vault.emptySlot();
@@ -2158,7 +2224,7 @@ class Store extends ChangeNotifier {
     ]);
     final i = _chats.indexOf(c);
     if (i >= 0) _chats[i] = _stub(c);
-    log!.tidyNext();
+    log.tidyNext();
     await _commit(notify: false);
   });
 
@@ -2266,7 +2332,7 @@ class Store extends ChangeNotifier {
     for (final file in files) {
       if (!_filesInUse.contains(file)) await this.files?.remove(file);
     }
-    log?.tidyNext();
+    log.tidyNext();
     await _commit();
   });
 
@@ -2275,10 +2341,9 @@ class Store extends ChangeNotifier {
     'blocked': _blocked.toList(),
     'blockedNames': {
       for (final MapEntry(:key, :value) in _blockedNames.entries)
-        if (_vault == null || log == null || !_blockedHidden.contains(key))
-          key: value,
+        if (_vault == null || !_blockedHidden.contains(key)) key: value,
     },
-    if (log != null && _vault != null) ...{
+    if (_vault != null) ...{
       'secret': [
         for (final c in _chats)
           if (_inVault(c)) c.outside(),
@@ -2286,6 +2351,7 @@ class Store extends ChangeNotifier {
       'secretFiles': [...(_secret == null ? _secretFiles : _filesOfSecrets)],
     },
     'blockedHidden': _blockedHidden.toList(),
+    'dismissed': _dismissed,
     'trayHistory': trayHistory.toJson(),
     'packOrder': packOrder,
     'favoritePacks': favorites.toList(),
@@ -2297,13 +2363,13 @@ class Store extends ChangeNotifier {
 
   Future<void> _commit({bool notify = true}) async {
     if (_over || _emptying) return;
-    final saving = log == null ? _saveAll() : _saveLogs(log!);
+    final saving = _save();
     if (notify) notifyListeners();
     await saving;
   }
 
   /// A chat is written where it goes before it leaves where it was.
-  Future<void> _saveLogs(ChatLog log) async {
+  Future<void> _save() async {
     final secret = _secret;
     if (secret == null) {
       return log.save(_rest, [
@@ -2334,9 +2400,8 @@ class Store extends ChangeNotifier {
   /// Moves everything saved by versions up to 1.3.7 into the log. The old copy
   /// goes only after the new one was read back.
   Future<void> moveToLog() async {
-    final log = this.log;
     final old = ['state2', 'state'].where(_prefs.containsKey).toList();
-    if (log == null || old.isEmpty) return;
+    if (old.isEmpty) return;
     if (log.saved == null) {
       await _commit(notify: false);
       if (!await log.holds(_chats)) return; // tried again next time
@@ -2344,31 +2409,6 @@ class Store extends ChangeNotifier {
     for (final key in old) {
       await _prefs.remove(key);
     }
-  }
-
-  Future<void> _saveAll() async {
-    final saving = _prefs.setString(
-      'state2',
-      account.sealLocal(
-        jsonEncode({
-          ..._rest,
-          'chats': [
-            for (final c in _chats)
-              if (!c.hidden) c.toJson(),
-          ],
-          if (_chats.any((c) => c.hidden))
-            'hiddenVault': account.sealLocal(
-              jsonEncode([
-                for (final c in _chats)
-                  if (c.hidden) c.toJson(),
-              ]),
-              hidden: true,
-            ),
-        }),
-      ),
-    );
-    if (!await saving) throw StateError('chats could not be saved');
-    if (_prefs.containsKey('state')) await _prefs.remove('state');
   }
 
   static List<Chat> _samples() {

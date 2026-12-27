@@ -417,7 +417,7 @@ class Chat {
 }
 
 class Profile {
-  String name, bio, face;
+  String name, face;
   bool sounds, vibration, ringForHidden, dark;
 
   /// Seen ticks and "typing", both ways.
@@ -438,7 +438,6 @@ class Profile {
 
   Profile({
     this.name = '',
-    this.bio = '',
     this.face = Brand.avatar,
     this.sounds = true,
     this.vibration = true,
@@ -455,7 +454,7 @@ class Profile {
 
   Map<String, dynamic> toJson() => {
     'n': name,
-    'b': bio,
+    'b': '', // apps up to 1.3.13 cannot start without it
     'f': face,
     's': sounds,
     'v': vibration,
@@ -470,7 +469,6 @@ class Profile {
   };
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
     name: j['n'],
-    bio: j['b'],
     face: j['f'],
     sounds: j['s'],
     vibration: j['v'] ?? true,

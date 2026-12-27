@@ -21,8 +21,9 @@ import 'package:nudge/stickers/sticker_shop.dart';
 import 'package:nudge/stickers/sticker_tray.dart';
 import 'package:nudge/stickers/sticker_view.dart';
 import 'package:nudge/stickers/tray_history.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import 'store_kit.dart';
 
 final account = Account.fromSeed(
   SodiumSumoInit.init() as SodiumSumo,
@@ -38,13 +39,10 @@ class _Files extends Files {
   Future<void> remove(String id) async {}
 }
 
-Future<Store> open({bool fresh = true}) async {
-  if (fresh) SharedPreferences.setMockInitialValues({});
-  return Store(await SharedPreferences.getInstance(), account)
-    ..profile.sounds = false
-    ..sounds.enabled = false
-    ..files = _Files();
-}
+Future<Store> open({bool fresh = true}) async =>
+    await startStore(account, fresh: fresh)
+      ..profile.sounds = false
+      ..files = _Files();
 
 Future<void> show(WidgetTester t, Store s, Widget page) async {
   t.view.physicalSize = const Size(1080, 2400);

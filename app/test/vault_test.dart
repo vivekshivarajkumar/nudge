@@ -371,7 +371,7 @@ void main() {
     await s.setPattern(dots);
     s.setHidden(c, true);
     await hear(id, 'kept');
-    s.log!.failNext = true;
+    s.log.failNext = true;
     await hear(id, 'newer').then((_) {}, onError: (_) {});
     await s.lock();
     await s.unlock(dots);

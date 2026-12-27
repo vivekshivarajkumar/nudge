@@ -67,6 +67,11 @@ class Doors {
     if (kept) await _save(peer);
   }
 
+  /// A stranger is waiting to be accepted now, so their key is worth saving.
+  Future<void> keep(String peer) async {
+    if (theirs(peer) != null) await _save(peer);
+  }
+
   /// It did not open. Asks for the new one straight away.
   Future<void> refused(String peer, String door) async {
     final r = _of(peer);

@@ -23,6 +23,11 @@ object VoiceRecorder {
             !on.shouldShowRequestPermissionRationale(RECORD_AUDIO)
     }
 
+    /** What a phone that died while recording left behind is not encrypted. */
+    fun forget(app: Context) {
+        File(app.cacheDir, "voice.tmp").delete()
+    }
+
     fun start(app: Context): String? {
         if (app.checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED) {
             if (refused) return "no"

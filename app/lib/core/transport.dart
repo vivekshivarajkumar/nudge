@@ -48,6 +48,9 @@ class Envelope {
         }),
       );
 
+  /// The ID of a hello from an app that does not say who is asking.
+  static const nameless = 'nameless-hello';
+
   /// How far a phone's clock may be off before its date is not believed.
   static const _slack = Duration(minutes: 10);
 

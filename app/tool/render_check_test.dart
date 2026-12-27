@@ -14,8 +14,9 @@ import 'package:nudge/splash/splash_screen.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import '../test/store_kit.dart';
 
 void main() {
   Directory('build/art').createSync(recursive: true);
@@ -32,13 +33,10 @@ void main() {
         );
       await f.load();
     });
-    SharedPreferences.setMockInitialValues({});
-    final s = Store(
-      await SharedPreferences.getInstance(),
+    final s = await startStore(
       Account.fromSeed(SodiumSumoInit.init() as SodiumSumo, Uint8List(32)),
       samples: true,
     );
-    s.sounds.enabled = false;
     s.saveProfile((p) => p..sounds = false);
     final key = GlobalKey();
     final shots = <ui.Image>[];

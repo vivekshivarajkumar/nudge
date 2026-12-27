@@ -7,12 +7,12 @@ import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/picture.dart';
-import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
 import 'package:nudge/stickers/added.dart';
 import 'package:nudge/stickers/sticker_voice.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
+
+import 'store_kit.dart';
 
 /// Looks like an MP3 of [size] bytes.
 Uint8List sound(int size) => Uint8List(size)
@@ -51,12 +51,11 @@ void main() {
   test('importing keeps voices and says which did not fit', () async {
     final dir = Directory.systemTemp.createTempSync('voice');
     addTearDown(() => dir.deleteSync(recursive: true));
-    SharedPreferences.setMockInitialValues({});
     final account = Account.fromSeed(
       await SodiumSumoInit.init(),
       Uint8List(32)..fillRange(0, 32, 9),
     );
-    final s = Store(await SharedPreferences.getInstance(), account)
+    final s = await startStore(account)
       ..files = Files(dir, account);
     addTearDown(s.dispose);
     Uint8List join(Uint8List voice) => Uint8List.fromList([

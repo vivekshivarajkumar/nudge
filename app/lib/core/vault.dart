@@ -27,16 +27,14 @@ class Vault {
   final Account _account;
   final SharedPreferences _prefs;
 
-  /// Null where chats are not kept in files. Then it only checks the pattern.
-  final Directory? dir;
+  final Directory dir;
   final Map<String, dynamic> _about;
   Vault._(this._account, this._prefs, this.dir, this._about);
 
-  static Directory? _in(Directory? chats) =>
-      chats == null ? null : Directory('${chats.path}/hidden');
+  static Directory _in(Directory chats) => Directory('${chats.path}/hidden');
 
   /// Null when no pattern was set.
-  static Vault? load(Account a, SharedPreferences prefs, Directory? chats) {
+  static Vault? load(Account a, SharedPreferences prefs, Directory chats) {
     final saved = prefs.getString(_name);
     if (saved == null) return null;
     return Vault._(a, prefs, _in(chats), jsonDecode(saved));
@@ -46,12 +44,12 @@ class Vault {
   static Future<(Vault, Uint8List)> make(
     Account a,
     SharedPreferences prefs,
-    Directory? chats,
+    Directory chats,
     List<int> dots,
   ) async {
     final dir = _in(chats);
     // Left by an attempt that never finished: the chats are still elsewhere.
-    if (dir != null && await dir.exists()) await dir.delete(recursive: true);
+    if (await dir.exists()) await dir.delete(recursive: true);
     final key = _random(32), salt = _random(16);
     final slot = a.kemPair();
     final v = Vault._(a, prefs, dir, {
@@ -115,11 +113,7 @@ class Vault {
   Uint8List? _opens;
 
   Future<ChatLog> open(Uint8List key) async {
-    final log = await ChatLog.open(
-      dir!,
-      _account,
-      key: Uint8List.fromList(key),
-    );
+    final log = await ChatLog.open(dir, _account, key: Uint8List.fromList(key));
     _opens = _account.unlock(base64Decode(_about['opens']), key);
     return log;
   }
@@ -154,7 +148,7 @@ class Vault {
     }
   }
 
-  File get _waiting => File('${dir!.path}/waiting');
+  File get _waiting => File('${dir.path}/waiting');
   Future<void> _puts = Future.value();
 
   /// Done with everything that was put in so far.
@@ -170,7 +164,7 @@ class Vault {
 
   int? _good;
   Future<void> _append(Uint8List record) async {
-    await dir!.create(recursive: true);
+    await dir.create(recursive: true);
     final good = _good ??= await _waiting.exists()
         ? _frames(await _waiting.readAsBytes()).$2
         : 0;
@@ -224,7 +218,7 @@ class Vault {
     shut();
     await _prefs.remove(_name);
     await _puts;
-    if (dir != null && await dir!.exists()) await dir!.delete(recursive: true);
+    if (await dir.exists()) await dir.delete(recursive: true);
   }
 }
 

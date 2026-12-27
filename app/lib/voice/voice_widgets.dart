@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../emoji/emoji_art.dart' show NudgeEmoji;
 import '../emoji/emoji_view.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
@@ -171,7 +172,7 @@ class RecordBar extends StatelessWidget {
       color: skin.card,
       child: Row(
         children: [
-          const EmojiView.ours('❤️', size: 30, play: true),
+          EmojiView(NudgeEmoji.love.text, size: 36, play: true, kylo: true),
           const SizedBox(width: 4),
           Text(
             minutes(recorder.length),
