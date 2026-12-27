@@ -3,7 +3,8 @@ import '../stickers/tray_history.dart';
 import 'dart:io' show Directory;
 
 import '../stickers/sticker_data.dart'
-    show StickerPack, packs, friendsPack, builtInPacks;
+    show Sticker, StickerPack, packs, friendsPack, builtInPacks;
+import '../stickers/classic_edit.dart';
 import 'phone.dart';
 import '../text/cute_names.dart';
 import '../stickers/added.dart';
@@ -107,6 +108,11 @@ class Store extends ChangeNotifier {
       profile.emojis = [];
       packOrder = List<String>.from(j['packOrder'] ?? []);
       favorites = Set<String>.from(j['favoritePacks'] ?? []);
+      for (final MapEntry(:key, :value) in Map<String, dynamic>.from(
+        j['classicEdits'] ?? {},
+      ).entries) {
+        classicEdits[key] = ClassicEdit.fromJson(value);
+      }
       myStickers = [
         for (final p in j['mine'] ?? const []) AddedPack.fromJson(p),
       ];
@@ -390,16 +396,29 @@ class Store extends ChangeNotifier {
     if (!_chats.contains(c) || !account.matchesContact(c.id, code)) {
       return false;
     }
-    final previous = c.verified;
-    c.verified = true;
+    final (before, at) = (c.verified, c.verifiedAt);
+    c
+      ..verified = true
+      ..verifiedAt = DateTime.now()
+      ..toldVerified = false
+      ..verifyNote = newId();
     try {
       await _commit();
-      return true;
     } catch (_) {
-      c.verified = previous;
+      c
+        ..verified = before
+        ..verifiedAt = at;
       rethrow;
     }
+    _sendVerified(c);
+    return true;
   }
+
+  // Lets their phone say that both of you are done.
+  void _sendVerified(Chat c) => transport?.sendNote(
+    c.id,
+    Note(NoteKind.verified, c.verifyNote ??= newId()),
+  );
 
   void setHidden(Chat c, bool hidden) {
     c.hidden = hidden;
@@ -726,6 +745,7 @@ class Store extends ChangeNotifier {
       throw StateError('Sticker storage unavailable');
     }
     final made = <String>[];
+    final prints = <String, String>{}; // of new and old stickers
     try {
       final pictures = await StickerCatalog(updates!).download(
         pack,
@@ -745,21 +765,43 @@ class Store extends ChangeNotifier {
           throw const FormatException('Unreadable sticker');
         }
         final id = newId();
-        made.add('${AddedRef(id, await into.save(id, picture))}');
+        final body = '${AddedRef(id, await into.save(id, picture))}';
+        made.add(body);
+        prints[body] = '${sha256.convert(picture)}';
+      }
+      for (final body in [...?installedPack(pack.id)?.stickers]) {
+        prints[body] = await _fingerprint(body) ?? '';
       }
       if (_over) throw StateError('Signed out');
       final old = installedPack(pack.id);
+      // Restoring brings everything back. An update respects what was taken
+      // out. Both keep your order, with new stickers last.
+      final removed = old == null || old.hash == pack.hash
+          ? <String>{}
+          : {...old.removed};
+      final order = [for (final s in old?.stickers ?? <String>[]) prints[s]];
+      int place(String body) {
+        final i = order.indexOf(prints[body]);
+        return i < 0 ? order.length : i;
+      }
+
+      final kept = [
+        for (final (i, body) in made.indexed)
+          if (!removed.contains(prints[body])) (place(body), i, body),
+      ]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
       final replacement = AddedPack(
-        pack.name,
-        made,
+        old?.renamed == true ? old!.name : pack.name,
+        kept.isEmpty ? [...made] : [for (final (_, _, body) in kept) body],
         catalogId: pack.id,
         hash: pack.hash,
+        renamed: old?.renamed ?? false,
+        removed: kept.isEmpty ? null : removed,
       );
       final index = old == null ? 0 : myStickers.indexOf(old);
       if (old != null) myStickers.remove(old);
       myStickers.insert(index, replacement);
       final priorItems = [...trayHistory.items];
-      if (old != null) trayHistory.forgetFiles(old.stickers);
+      if (old != null) trayHistory.forget(old.stickers);
       try {
         await _commit(notify: false);
       } catch (_) {
@@ -771,7 +813,7 @@ class Store extends ChangeNotifier {
         rethrow;
       }
       if (!_over) notifyListeners();
-      for (final body in old?.stickers ?? const <String>[]) {
+      for (final body in [...made, ...?old?.stickers]) {
         _forgetFile(Message(MsgKind.added, body, mine: true));
       }
     } catch (_) {
@@ -808,20 +850,108 @@ class Store extends ChangeNotifier {
     }
   }
 
-  /// Takes out [one], or the whole pack.
-  void removeStickers(AddedPack pack, String? one) {
-    final gone = one == null ? [...pack.stickers] : [one];
+  Future<String?> _fingerprint(String body) async {
+    final ref = AddedRef.parse(body);
+    final bytes = ref == null ? null : await files?.read(ref.file, ref.parts);
+    return bytes == null ? null : '${sha256.convert(bytes)}';
+  }
+
+  /// Takes out [some], or the whole pack. The files go only once that is saved.
+  Future<void> removeStickers(AddedPack pack, [Iterable<String>? some]) async {
+    final gone = {...(some ?? pack.stickers)};
+    final prints = <String>{};
+    if (pack.catalogId != null && !gone.containsAll(pack.stickers)) {
+      for (final body in gone) {
+        if (await _fingerprint(body) case final print?) prints.add(print);
+      }
+    }
+    final index = myStickers.indexOf(pack);
+    if (_over || index < 0) return;
+    final before = [...pack.stickers], recent = [...trayHistory.items];
+    final order = [...packOrder], stars = {...favorites};
+    final known = {...pack.removed};
     pack.stickers.removeWhere(gone.contains);
-    trayHistory.forgetFiles(gone);
+    pack.removed.addAll(prints);
+    trayHistory.forget(gone);
     if (pack.stickers.isEmpty) {
-      myStickers.remove(pack);
-      trayHistory.forgetPack(pack.key);
-      favorites.remove(pack.key);
-      packOrder.remove(pack.key);
+      myStickers.removeAt(index);
+      _forgetTab(pack.key);
+    }
+    try {
+      await _commit();
+    } catch (_) {
+      pack.stickers
+        ..clear()
+        ..addAll(before);
+      pack.removed
+        ..clear()
+        ..addAll(known);
+      if (!myStickers.contains(pack)) {
+        myStickers.insert(min(index, myStickers.length), pack);
+      }
+      trayHistory.items
+        ..clear()
+        ..addAll(recent);
+      packOrder = order;
+      favorites = stars;
+      if (!_over) notifyListeners();
+      rethrow;
     }
     for (final s in gone) {
       _forgetFile(Message(MsgKind.added, s, mine: true));
     }
+  }
+
+  void _forgetTab(String key) {
+    trayHistory.forgetPack(key);
+    favorites.remove(key);
+    packOrder.remove(key);
+  }
+
+  void renameStickers(AddedPack pack, String name) {
+    if (pack.loose) return;
+    pack
+      ..name = name
+      ..renamed = true;
+    _commit();
+  }
+
+  /// The first one is the pack's picture.
+  void arrangeStickers(AddedPack pack, List<String> bodies) {
+    final now = {...bodies.where(pack.stickers.contains), ...pack.stickers};
+    pack.stickers
+      ..clear()
+      ..addAll(now);
+    _commit();
+  }
+
+  // Built-in packs, by the ID of their first original sticker.
+  final classicEdits = <String, ClassicEdit>{};
+  ClassicEdit _edit(StickerPack p) =>
+      classicEdits.putIfAbsent(p.stickers.first.id, ClassicEdit.new);
+
+  List<Sticker> stickersIn(StickerPack p) =>
+      classicEdits[p.stickers.first.id]?.of(p) ?? p.stickers;
+
+  void removeClassics(StickerPack pack, Iterable<String> ids) {
+    _edit(pack).removed.addAll(ids);
+    trayHistory.forget(ids);
+    if (stickersIn(pack).isEmpty) _forgetTab(pack.stickers.first.id);
+    _commit();
+  }
+
+  void restoreClassics(StickerPack pack) {
+    _edit(pack).removed.clear();
+    _commit();
+  }
+
+  void renameClassic(StickerPack pack, String name) {
+    _edit(pack).name = name;
+    _commit();
+  }
+
+  void arrangeClassics(StickerPack pack, List<String> ids) {
+    _edit(pack).order = List.of(ids);
     _commit();
   }
 
@@ -1337,6 +1467,11 @@ class Store extends ChangeNotifier {
       await _faced(c, n.body);
       return _commit();
     }
+    if (n.kind == NoteKind.verified) {
+      if (openChatId == c.id && !_away) Haptics.play(Haptic.tap);
+      c.verifiedMe = true;
+      return _commit();
+    }
     if (n.kind == NoteKind.nick) {
       _nicked(c, n.body);
       return _commit();
@@ -1380,6 +1515,7 @@ class Store extends ChangeNotifier {
       _sendDelivered(c);
       if (c.toldFace != profile.face) _tellFace(c);
       if (c.nickNote != null) _sendNick(c);
+      if (c.verified && !c.toldVerified) _sendVerified(c);
       if (c.id == openChatId) _ask(c);
       if (c.telling case final id? when profile.shareSeen) {
         transport?.sendNote(c.id, Note(NoteKind.seen, id, c.told!));
@@ -1410,6 +1546,13 @@ class Store extends ChangeNotifier {
     }
     for (final c in _chats.where((c) => c.telling == id)) {
       c.telling = null;
+      _commit();
+      return;
+    }
+    for (final c in _chats.where((c) => c.verifyNote == id)) {
+      c
+        ..verifyNote = null
+        ..toldVerified = true;
       _commit();
       return;
     }
@@ -1585,6 +1728,7 @@ class Store extends ChangeNotifier {
           'trayHistory': trayHistory.toJson(),
           'packOrder': packOrder,
           'favoritePacks': favorites.toList(),
+          'classicEdits': classicEdits,
           'mine': [for (final p in myStickers) p.toJson()],
         }),
       ),

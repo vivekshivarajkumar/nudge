@@ -369,6 +369,12 @@ void main() {
         'taken back',
       );
 
+      // A scan tells the other phone, which still has to do its own.
+      expect(await pa.verifyContact(onA, b.contactCode(a.id)), isTrue);
+      await until(() => onB.verifiedMe && onA.toldVerified, 'verified note');
+      expect((onA.verified, onA.verifiedMe), (true, false));
+      expect((onB.verified, onB.verifiedMe), (false, true));
+
       // Both see a nickname, and it cannot be mistaken for the real name.
       pa.setNick(onA, 'Chellam');
       await until(() => onB.myNick == 'Chellam', 'nickname');
@@ -479,7 +485,7 @@ void main() {
       }
       await Future.delayed(const Duration(milliseconds: 100));
       expect(await got.read(id, parts), sound, reason: 'still among yours');
-      pb.removeStickers(pb.myStickers.single, own);
+      await pb.removeStickers(pb.myStickers.single, [own]);
       await Future.delayed(const Duration(milliseconds: 100));
       expect(await got.read(id, parts), isNull);
       await kept2.delete(recursive: true);

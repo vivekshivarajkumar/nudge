@@ -12,6 +12,7 @@ import '../widgets/cute_icons.dart';
 import '../widgets/nudge_orb.dart';
 
 import '../core/models.dart';
+import '../widgets/verified_tick.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../widgets/wordmark.dart';
@@ -501,7 +502,7 @@ class _MascotButtonState extends State<MascotButton>
                 scale: 1 + .38 * sin(t * pi * 2).abs() * fade + .14 * wink,
                 child: NudgeOrb(
                   size: 40,
-                  mood: t > 0 && t < .8 ? OrbMood.happy : OrbMood.surprised,
+                  mood: t > 0 && t < .8 ? OrbMood.happy : OrbMood.calm,
                   blink: max(open, min(1, wink * 1.4)),
                 ),
               ),
@@ -587,12 +588,7 @@ class _ChatRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    chat.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: skin.rowTitle,
-                  ),
+                  FriendName(chat, style: skin.rowTitle),
                   const SizedBox(height: 4),
                   Text.rich(
                     TextSpan(children: emojiSpans(text, 20)),

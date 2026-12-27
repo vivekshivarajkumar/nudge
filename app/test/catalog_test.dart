@@ -165,4 +165,122 @@ void main() {
       File('../sticker-packs/bangaram/bangaram_1.webp').readAsBytesSync(),
     );
   });
+
+  test(
+    'an update keeps your name, order and deletions; restore brings all back',
+    () async {
+      HttpOverrides.global = null;
+      final na = await SodiumSumoInit.init();
+      final key = na.crypto.sign.keyPair();
+      final account = Account.fromSeed(na, na.randombytes.buf(32));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final dir = Directory.systemTemp.createTempSync('stickers');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final updates = Updates(
+        account,
+        Uri.parse('http://127.0.0.1:${server.port}/'),
+        key.publicKey.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
+      );
+      final store = Store(prefs, account)
+        ..updates = updates
+        ..files = Files(dir, account);
+      addTearDown(store.dispose);
+      late List<int> zip;
+      late String index;
+      Uint8List art(int i) =>
+          File('../sticker-packs/bangaram/bangaram_$i.webp').readAsBytesSync();
+      Future<CatalogPack> publish(int count) async {
+        final archive = Archive();
+        for (var i = 0; i < count; i++) {
+          archive.addFile(
+            ArchiveFile.bytes('0$i.webp', art(i))
+              ..compression = CompressionType.none,
+          );
+        }
+        archive.addFile(ArchiveFile.string('title.txt', 'Hi'));
+        zip = ZipEncoder().encode(archive);
+        final manifest = jsonEncode({
+          'version': 1,
+          'packs': [
+            {
+              'id': 'hi',
+              'name': 'Hi',
+              'tags': <String>[],
+              'cover': base64Encode(art(0)),
+              'count': count,
+              'size': zip.length,
+              'hash': sha256.convert(zip).toString(),
+            },
+          ],
+        });
+        index = jsonEncode({
+          'manifest': manifest,
+          'sig': base64Encode(
+            na.crypto.sign.detached(
+              message: Uint8List.fromList(
+                utf8.encode('nudge-stickers-v1\n$manifest'),
+              ),
+              secretKey: key.secretKey,
+            ),
+          ),
+        });
+        return (await StickerCatalog(updates).load()).single;
+      }
+
+      server.listen((r) {
+        if (r.uri.path == '/stickers/catalog.json') {
+          r.response.write(index);
+        } else {
+          r.response.add(zip);
+        }
+        r.response.close();
+      });
+      // Which pictures the pack holds, in order.
+      Future<List<int>> shown(Store s) async => [
+        for (final body in s.myStickers.single.stickers)
+          await () async {
+            final ref = AddedRef.parse(body)!;
+            final bytes = await store.files!.read(ref.file, ref.parts);
+            return [for (var i = 0; i < 5; i++) i].firstWhere(
+              (i) => sha256.convert(art(i)) == sha256.convert(bytes!),
+            );
+          }(),
+      ];
+
+      await store.installPack(await publish(4));
+      final pack = store.myStickers.single;
+      expect(await shown(store), [0, 1, 2, 3]);
+      store.arrangeStickers(pack, [pack.stickers[2]]);
+      store.renameStickers(pack, 'Mine');
+      final gone = AddedRef.parse(pack.stickers[1])!;
+      await store.removeStickers(pack, [pack.stickers[1]]);
+      expect(await shown(store), [2, 1, 3]);
+      await Future.delayed(const Duration(milliseconds: 100));
+      expect(await store.files!.read(gone.file, gone.parts), isNull);
+
+      final next = await publish(5);
+      await store.installPack(next);
+      final again = Store(prefs, account);
+      addTearDown(again.dispose);
+      for (final s in [store, again]) {
+        expect(await shown(s), [2, 1, 3, 4]);
+        expect(s.myStickers.single.name, 'Mine');
+      }
+      await store.installPack(next);
+      expect(await shown(store), [2, 1, 3, 4, 0]);
+      expect(store.myStickers.single.name, 'Mine');
+      await Future.delayed(const Duration(milliseconds: 200));
+      expect(
+        dir
+            .listSync()
+            .map((f) => f.uri.pathSegments.last.split('.').first)
+            .toSet(),
+        hasLength(5),
+        reason: 'replaced and skipped pictures are erased',
+      );
+    },
+  );
 }

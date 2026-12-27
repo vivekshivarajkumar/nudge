@@ -10,26 +10,51 @@ class PackTab {
   final String id, name;
   final AddedPack? added;
   final StickerPack? classic;
+
+  /// What can be sent, in order. The first one is the pack's picture.
+  final List<String> bodies;
   PackTab.added(AddedPack p)
     : added = p,
       classic = null,
       id = p.key,
+      bodies = p.stickers,
       name = p.name;
-  PackTab.classic(StickerPack p)
+  PackTab.classic(Store store, StickerPack p)
     : classic = p,
       added = null,
       id = p.stickers.first.id,
-      name = p.name;
-  Widget get icon => added != null
-      ? AddedSticker(added!.stickers.first, size: 36)
-      : StickerView(id, size: 36, caption: false);
+      bodies = [for (final s in store.stickersIn(p)) s.id],
+      name = store.classicEdits[p.stickers.first.id]?.name ?? p.name;
+  Widget cover(double size) => isSticker(bodies.first)
+      ? StickerView(bodies.first, size: size, caption: false)
+      : AddedSticker(bodies.first, size: size);
 
-  int get count => added?.stickers.length ?? classic!.stickers.length;
+  int get count => bodies.length;
+
+  /// As it is now, or null once nothing is left of it.
+  static PackTab? find(Store store, String id) => [
+    for (final p in store.myStickers)
+      if (p.key == id && p.stickers.isNotEmpty) PackTab.added(p),
+    for (final p in store.availablePacks)
+      if (p.stickers.first.id == id) PackTab.classic(store, p),
+  ].where((p) => p.bodies.isNotEmpty).firstOrNull;
+
+  Future<void> remove(Store store, Set<String> some) async => classic == null
+      ? await store.removeStickers(added!, some)
+      : store.removeClassics(classic!, some);
+  void rename(Store store, String name) => classic == null
+      ? store.renameStickers(added!, name)
+      : store.renameClassic(classic!, name);
+  void arrange(Store store, List<String> order) => classic == null
+      ? store.arrangeStickers(added!, order)
+      : store.arrangeClassics(classic!, order);
+
   static List<PackTab> ordered(Store store, {Map<String, int>? scores}) {
     final tabs = [
       for (final pack in store.myStickers)
         if (!pack.loose && pack.stickers.isNotEmpty) PackTab.added(pack),
-      for (final pack in store.availablePacks) PackTab.classic(pack),
+      for (final pack in store.availablePacks)
+        if (store.stickersIn(pack).isNotEmpty) PackTab.classic(store, pack),
     ];
     final byId = {for (final p in tabs) p.id: p};
     final ids = {

@@ -139,7 +139,7 @@ class _FriendsState extends State<_Friends>
                     gaze: direction * (1 - 1.45 * beat),
                     mood: beat > .32 || (_scene != 0 && t == 1)
                         ? mood
-                        : OrbMood.surprised,
+                        : OrbMood.calm,
                   );
                   return Positioned(
                     left: x,

@@ -3,7 +3,9 @@ import 'added.dart';
 import 'added_page.dart';
 import '../links/browser_page.dart';
 import 'tray_history.dart';
+import 'pack_editor.dart';
 import 'pack_tab.dart';
+import '../widgets/common.dart' show confirm;
 
 import 'package:flutter/material.dart';
 
@@ -191,7 +193,13 @@ class _StickerTrayState extends State<StickerTray> {
                                   icon: const Icon(Icons.refresh),
                                   label: const Text('Retry sticker download'),
                                 )
-                              : const Text('Loading sticker packs…'),
+                              : Text(
+                                  store.classicEdits.values.any(
+                                        (e) => e.removed.isNotEmpty,
+                                      )
+                                      ? 'Find packs in the sticker shop'
+                                      : 'Loading sticker packs…',
+                                ),
                         )
                       : _packPage(store, _tabs[page - _firstPack]),
                 ),
@@ -269,7 +277,7 @@ class _StickerTrayState extends State<StickerTray> {
                               Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  p.icon,
+                                  p.cover(36),
                                   if (store.favorites.contains(p.id))
                                     const Positioned(
                                       right: 0,
@@ -439,6 +447,11 @@ class _StickerTrayState extends State<StickerTray> {
                 ),
               ),
               button,
+              IconButton(
+                tooltip: 'Edit ${tab.name}',
+                onPressed: () => editPack(context, tab.id),
+                icon: Icon(Icons.edit_rounded, size: 21, color: skin.muted),
+              ),
             ],
           ),
         ),
@@ -449,10 +462,20 @@ class _StickerTrayState extends State<StickerTray> {
                 .clamp(4, 8),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             children: [
-              for (final s in tab.classic!.stickers)
+              for (final s in store.stickersIn(tab.classic!))
                 InkWell(
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => widget.onPick(s.id),
+                  onLongPress: () async {
+                    if (await confirm(
+                      context,
+                      'Delete this sticker?',
+                      'Messages you already sent keep it.',
+                      'Delete',
+                    )) {
+                      store.removeClassics(tab.classic!, [s.id]);
+                    }
+                  },
                   child: LayoutBuilder(
                     builder: (_, box) => Center(
                       child: StickerView(

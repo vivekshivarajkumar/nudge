@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../core/identity.dart';
 import '../core/models.dart';
+import '../widgets/verified_tick.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import 'chat_themes.dart';
@@ -152,9 +153,9 @@ class FriendPage extends StatelessWidget {
                         const SizedBox(height: 8),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Text(
-                            chat.title,
-                            textAlign: TextAlign.center,
+                          child: FriendName(
+                            chat,
+                            tick: 25,
                             style: type.headlineMedium!.copyWith(
                               color: skin.ink,
                               letterSpacing: -.7,
@@ -294,17 +295,29 @@ class FriendPage extends StatelessWidget {
                               if (Invite.isValidId(chat.id)) ...[
                                 divider(),
                                 ListTile(
-                                  leading: Icon(
-                                    chat.verified
-                                        ? Icons.verified_user_outlined
-                                        : Icons.qr_code_scanner_rounded,
-                                    size: 22,
-                                  ),
+                                  leading: chat.verified
+                                      ? const VerifiedTick(size: 23)
+                                      : const Icon(
+                                          Icons.qr_code_scanner_rounded,
+                                          size: 22,
+                                        ),
                                   title: Text(
                                     chat.verified
-                                        ? 'Identity verified'
+                                        ? 'Verified by you'
                                         : 'Verify identity',
                                   ),
+                                  subtitle: Text(switch ((
+                                    chat.verified,
+                                    chat.verifiedMe,
+                                  )) {
+                                    (true, true) =>
+                                      '${chat.title} verified you too',
+                                    (true, false) =>
+                                      '${chat.title} has not verified you yet',
+                                    (false, true) =>
+                                      '${chat.title} verified you. Now scan them',
+                                    _ => 'Scan their code in person',
+                                  }),
                                   trailing: arrow,
                                   onTap: () => Navigator.push(
                                     context,

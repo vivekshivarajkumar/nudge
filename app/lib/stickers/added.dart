@@ -30,8 +30,13 @@ class AddedRef {
 
 /// Stickers that were added together.
 class AddedPack {
-  final String name;
+  String name;
   final List<String> stickers;
+
+  /// Fingerprints of pictures taken out of a downloaded pack, and whether it
+  /// has your own name. Both outlive updates of the pack.
+  final Set<String> removed;
+  bool renamed;
   final String? catalogId, hash, localId;
   bool get loose => catalogId == null && localId == null && name == 'Yours';
   String get key => catalogId == null ? 'local:$localId' : 'server:$catalogId';
@@ -41,7 +46,9 @@ class AddedPack {
     this.catalogId,
     this.hash,
     this.localId,
-  });
+    this.renamed = false,
+    Set<String>? removed,
+  }) : removed = removed ?? {};
 
   Map<String, dynamic> toJson() => {
     'n': name,
@@ -49,6 +56,8 @@ class AddedPack {
     'catalog': ?catalogId,
     'local': ?localId,
     'hash': ?hash,
+    if (renamed) 'renamed': true,
+    if (removed.isNotEmpty) 'removed': removed.toList(),
   };
   factory AddedPack.fromJson(Map<String, dynamic> j) => AddedPack(
     j['n'],
@@ -60,6 +69,8 @@ class AddedPack {
             ? (j['s'] as List).firstOrNull
             : null),
     hash: j['hash'],
+    renamed: j['renamed'] == true,
+    removed: Set<String>.from(j['removed'] ?? []),
   );
 }
 

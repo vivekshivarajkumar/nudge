@@ -98,6 +98,7 @@ class Note {
   /// theme: revision|catalog index. themeApplied: the accepted change ID.
   /// retract and retracted carry the original message ID.
   /// react: `message id|emoji`, with no emoji to take it back.
+  /// verified: they scanned your code in person.
   /// nick: what they call you, or nothing. face: their profile picture. here: they are in the app, and with
   /// `ask` they would like to know if you are too. gone: they are not, and left
   /// this many seconds ago (now, if empty), or `hide` when they do not share it.
@@ -133,6 +134,7 @@ enum NoteKind {
   retract,
   retracted,
   nick,
+  verified,
   face,
   here,
   gone;

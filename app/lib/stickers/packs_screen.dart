@@ -4,9 +4,9 @@ import '../chats/look_picker.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import 'added.dart';
+import 'pack_editor.dart';
 import 'pack_tab.dart';
 import 'sticker_shop.dart';
-import 'sticker_view.dart';
 
 /// Only packs already on this phone. Loose stickers live in the chat tray.
 class PacksScreen extends StatefulWidget {
@@ -51,44 +51,6 @@ class _PacksScreenState extends State<PacksScreen> {
         MaterialPageRoute(builder: (_) => const StickerShop()),
       );
     }
-  }
-
-  void _preview(PackTab pack) {
-    if (pack.classic case final classic?) {
-      previewPack(context, classic);
-      return;
-    }
-    final added = pack.added!;
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(pack.name, style: sheet.skin.rowTitle),
-            ),
-            Flexible(
-              child: GridView.builder(
-                padding: const EdgeInsets.all(12),
-                shrinkWrap: true,
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 112,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                ),
-                itemCount: pack.count,
-                itemBuilder: (_, i) => TraySticker(added.stickers[i], size: 96),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
@@ -162,7 +124,7 @@ class _PacksScreenState extends State<PacksScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Drag to change the order in your chat tray.',
+                          'Tap a pack to edit it. Drag to change the order in your tray.',
                           style: skin.rowNote,
                         ),
                       ],
@@ -183,13 +145,11 @@ class _PacksScreenState extends State<PacksScreen> {
                       color: skin.card,
                       clipBehavior: Clip.antiAlias,
                       child: ListTile(
-                        onTap: () => _preview(p),
+                        onTap: () => editPack(context, p.id),
                         contentPadding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
                         leading: SizedBox.square(
                           dimension: 56,
-                          child: p.added != null
-                              ? AddedSticker(p.added!.stickers.first, size: 56)
-                              : StickerView(p.id, size: 56, caption: false),
+                          child: p.cover(56),
                         ),
                         title: Text(
                           p.name,

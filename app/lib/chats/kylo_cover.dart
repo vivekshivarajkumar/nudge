@@ -18,7 +18,7 @@ class KyloCover extends CustomPainter {
       (h, c) => (h * 31 + c) & 0x7fffffff,
     );
     final rng = Random(seed);
-    final cast = Orb.values.toList()..shuffle(rng);
+    final cast = Orb.cast.toList()..shuffle(rng);
     final moods = [
       OrbMood.happy,
       OrbMood.wink,
@@ -93,7 +93,9 @@ class KyloCover extends CustomPainter {
       canvas.translate(x, y + rng.nextDouble() * 10 - 5);
       canvas.rotate((rng.nextDouble() - .5) * .55);
       canvas.drawShadow(
-        Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: d / 2)),
+        Orb.body.transform(
+          Matrix4.diagonal3Values(d / 100, d / 100, 1).storage,
+        ),
         const Color(0x990d063f),
         6,
         false,
@@ -138,4 +140,52 @@ class KyloCover extends CustomPainter {
   @override
   bool shouldRepaint(KyloCover old) =>
       old.friendId != friendId || old.night != night;
+}
+
+/// Four friends talking, for the sticker shop.
+class KyloFriends extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(min(size.width / 200, size.height / 161));
+    void friend(Orb orb, OrbMood mood, double x, double y, double tilt) {
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(tilt);
+      canvas.drawShadow(
+        Orb.body.transform(Matrix4.diagonal3Values(.76, .76, 1).storage),
+        const Color(0xCC12063A),
+        5,
+        false,
+      );
+      orb.paint(canvas, 76, mood: mood, gaze: x < 0 ? 1 : -1);
+      canvas.restore();
+    }
+
+    friend(Orb.blue, OrbMood.surprised, -34, -28, -.12);
+    friend(Orb.sunset, OrbMood.happy, 36, -30, .12);
+    friend(Orb.aqua, OrbMood.love, -44, 34, -.05);
+    friend(Orb.mint, OrbMood.laugh, 32, 37, .07);
+    canvas.translate(74, -62);
+    canvas.drawPath(
+      Path()
+        ..addRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTRB(-20, -13, 20, 13),
+            const Radius.circular(13),
+          ),
+        )
+        ..moveTo(-13, 6)
+        ..lineTo(-16, 20)
+        ..lineTo(-2, 11)
+        ..close(),
+      Paint()..color = Colors.white,
+    );
+    canvas.scale(.95);
+    canvas.drawPath(Orb.heart, Paint()..color = const Color(0xFFFF2F66));
+  }
+
+  @override
+  bool shouldRepaint(KyloFriends old) => false;
 }

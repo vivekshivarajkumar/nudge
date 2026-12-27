@@ -1,5 +1,8 @@
 import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/pack_tab.dart';
+import 'package:nudge/stickers/pack_editor.dart';
+import 'package:nudge/chats/verify_contact.dart';
+import 'package:nudge/widgets/verified_tick.dart';
 import 'package:nudge/widgets/update_bar.dart';
 import 'package:nudge/widgets/nudge_orb.dart';
 import 'package:nudge/widgets/cute_icons.dart' show HeartMark;
@@ -855,8 +858,8 @@ void main() {
       expect(find.text('Your stickers'), findsNothing);
       await t.tap(find.text(friendsPack.name));
       await t.pumpAndSettle();
-      expect(find.text('8 stickers in your tray'), findsOneWidget);
-      Navigator.of(t.element(find.text('8 stickers in your tray'))).pop();
+      expect(find.byType(PackEditor), findsOneWidget);
+      Navigator.of(t.element(find.byType(PackEditor))).pop();
       await t.pumpAndSettle();
       await t.tap(find.text('Add'));
       await t.pumpAndSettle();
@@ -883,6 +886,52 @@ void main() {
       copy.dispose();
     },
   );
+
+  testWidgets('a scan answers clearly, and only a good one gives the tick', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    final s = await makeStore(samples: false);
+    final peer = Account.fromSeed(
+      SodiumSumoInit.init() as SodiumSumo,
+      Uint8List(32),
+    );
+    final c = s.addFriend(Invite(peer.id, 'Shalini'))!;
+    final name = c.title;
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(s.skin), home: VerifyContact(c)),
+      ),
+    );
+    final page = t.state<VerifyContactState>(find.byType(VerifyContact));
+    expect(find.text('Not yet'), findsNWidgets(2));
+    await page.check('invalid');
+    await t.pump();
+    expect(find.text('Not verified'), findsOneWidget);
+    expect(find.byType(VerifiedTick), findsNothing);
+    // Their word alone gives no tick.
+    c.verifiedMe = true;
+    await page.check('invalid');
+    await t.pump();
+    expect(find.text('$name verified you'), findsOneWidget);
+    expect(find.byType(VerifiedTick), findsNothing);
+    c.verifiedMe = false;
+    await page.check(peer.contactCode(account.id));
+    await t.pumpAndSettle();
+    expect(find.text('You verified $name'), findsOneWidget);
+    expect(find.text('Not verified'), findsNothing);
+    expect(find.byType(VerifiedTick), findsOneWidget);
+    c.verifiedMe = true;
+    await page.check(peer.contactCode(account.id));
+    await t.pumpAndSettle();
+    expect(find.text('You verified each other'), findsOneWidget);
+    expect(find.text('Done'), findsNWidgets(3));
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
 
   testWidgets('sticker picker preserves the hidden chat for one trip only', (
     t,
@@ -1229,7 +1278,7 @@ void main() {
         ),
         ['mochi_0', 'tamil_0', 'pals_0', 'yaar_0', 'local:sample'],
       );
-      copy.removeStickers(copy.myStickers.single, null);
+      await copy.removeStickers(copy.myStickers.single);
       expect(history.items.length, 3);
       expect(history.scores().containsKey('local:sample'), false);
       copy.clearRecents();
@@ -1884,7 +1933,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Verify identity'));
       await t.pumpAndSettle();
-      expect(find.text('Scan their code'), findsOneWidget);
+      expect(find.byIcon(Icons.qr_code_scanner), findsOneWidget);
       expect(find.byType(BackButtonIcon), findsOneWidget);
       await t.tap(find.byTooltip('Back'));
       await t.pumpAndSettle();

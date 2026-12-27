@@ -143,7 +143,17 @@ class Chat {
   String face; // their profile picture
   final List<Message> messages;
   bool hidden, pinned;
+
+  /// You scanned their code, and when.
   bool verified;
+  DateTime? verifiedAt;
+
+  /// They say they scanned yours. Only ever shown, never trusted.
+  bool verifiedMe;
+
+  /// Whether they were told that you verified them, and the note on its way.
+  bool toldVerified;
+  String? verifyNote;
 
   /// Someone new wrote first. They wait here until you accept.
   bool request;
@@ -203,6 +213,10 @@ class Chat {
     List<Message>? messages,
     this.hidden = false,
     this.verified = false,
+    this.verifiedAt,
+    this.verifiedMe = false,
+    this.toldVerified = false,
+    this.verifyNote,
     this.pinned = false,
     this.request = false,
     List<String>? seen,
@@ -256,6 +270,10 @@ class Chat {
     'f': face,
     'h': hidden,
     'verified': verified,
+    'va': ?verifiedAt?.millisecondsSinceEpoch,
+    if (verifiedMe) 'vm': true,
+    if (toldVerified) 'vt': true,
+    'vn': ?verifyNote,
     'pin': pinned,
     'rq': request,
     'seen': seen,
@@ -288,6 +306,12 @@ class Chat {
     _sampleFaces[j['id']] ?? j['f'],
     hidden: j['h'],
     verified: j['verified'] == true,
+    verifiedAt: j['va'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(j['va']),
+    verifiedMe: j['vm'] == true,
+    toldVerified: j['vt'] == true,
+    verifyNote: j['vn'],
     pinned: j['pin'] ?? false,
     request: j['rq'] ?? false,
     pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),

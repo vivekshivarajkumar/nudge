@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'added.dart';
+import 'pack_editor.dart';
 
 /// The tab with everybody's own stickers.
 class AddedPage extends StatelessWidget {
@@ -17,16 +18,26 @@ class AddedPage extends StatelessWidget {
   Future<void> _remove(
     BuildContext context,
     Store store,
-    String? one,
+    String one,
     AddedPack pack,
   ) async {
-    if (await confirm(
+    final messenger = ScaffoldMessenger.of(context);
+    if (!await confirm(
       context,
-      one == null ? 'Remove ${pack.name}?' : 'Remove this sticker?',
+      'Delete this sticker?',
       'Messages you already sent keep it.',
-      'Remove',
+      'Delete',
     )) {
-      store.removeStickers(pack, one);
+      return;
+    }
+    try {
+      await store.removeStickers(pack, [one]);
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Couldn’t delete. Try again.')),
+        );
+      }
     }
   }
 
@@ -106,9 +117,9 @@ class AddedPage extends StatelessWidget {
                       label: const Text('Add'),
                     ),
                   IconButton(
-                    tooltip: 'Remove ${pack.name}',
-                    onPressed: () => _remove(context, store, null, pack),
-                    icon: CuteIcon(Cute.trash, size: 19, color: skin.muted),
+                    tooltip: 'Edit ${pack.name}',
+                    onPressed: () => editPack(context, pack.key),
+                    icon: Icon(Icons.edit_rounded, size: 21, color: skin.muted),
                   ),
                 ],
               ),

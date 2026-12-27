@@ -55,10 +55,13 @@ enum OrbReply {
     canvas.rotate(tilt);
     final stretch = this == wow ? lift * .1 : jump * .006;
     canvas.scale(1 - stretch, 1 + stretch);
-    canvas.drawCircle(
-      Offset.zero,
-      35,
-      Paint()..color = const Color(0xFFFFFFFF),
+    canvas.drawPath(
+      Orb.body.transform(Matrix4.diagonal3Values(.66, .66, 1).storage),
+      Paint()
+        ..color = const Color(0xFFFFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 4,
     );
     orb.paint(
       canvas,

@@ -23,6 +23,8 @@ A small, sticker-first chat app for Android, with end-to-end encryption and a se
 
 **Kylo & Friends** includes eight animated replies. Open the sticker shop from the tray and search by language, pack or phrase. Tap a pack and choose **Open in chat** to jump to it. Suggestions run on your phone. Flirty packs appear only when browsing. Older messages keep their original artwork. Both people need an app version containing a new sticker to see it.
 
+**Make a pack yours.** In the Stickers tab tap a pack, or tap the pencil in the chat tray. Tap stickers to delete them, or hold and drag to move them. The first one is the cover. The pencil renames the pack. Pack updates keep your name, order and deletions. **Bring back** (built-in packs) or **Restore** in the shop (downloaded packs) returns deleted stickers.
+
 **App colors** are under the Nudge wordmark above your chats. Tap it and swipe to choose Dusk, Breeze or another theme. Tap the chat list to close the picker. New profiles start with Dusk. Existing profiles keep their saved colors.
 
 **Friend artwork** uses the friend’s ID to choose Kylo’s colors and expressions on this phone. The artwork uses no messages. Sticker suggestions match draft words locally. If you enable **Seen, typing and online**, a typing signal goes to your friend without your draft.
@@ -67,7 +69,7 @@ Then open Nudge, choose **Self-hosted** and enter the address. Friends must be o
 
 New messages, attachments and chat signals use the Olm double ratchet through vodozemac. Nudge signs and seals each frame to the other phone with libsodium. After a message key is consumed and discarded, stealing the long-term identity key alone does not reveal that message from recorded traffic. Older traffic and history saved on a phone have different protections.
 
-**Verify a friend in person.** Open their profile from the chat, choose **Verify identity** on both phones and take turns scanning the other screen. Each QR code signs both IDs in a specific order. Each phone saves its own verification result. Verify again if either ID changes. A screenshot can be forwarded, so check the phone in person.
+**Verify a friend in person.** Open their profile from the chat, choose **Verify identity** on both phones and take turns scanning the other screen. Each QR code signs both IDs in a specific order. Each phone saves its own verification result. A blue tick then appears beside that friend's name on your phone. Only your own scan can add it. The page also shows whether they have scanned you, as reported by their phone. Verify again if either ID changes. A screenshot can be forwarded, so check the phone in person.
 
 **On the phone.** Hidden chat records use a separate random key in platform secure storage. The app can load this key for background delivery. The pattern and fingerprint control the screen. They do not prevent an attacker controlling the running app from reading hidden chats. Media has its own key shared across chats. Existing media upgrades when first read.
 

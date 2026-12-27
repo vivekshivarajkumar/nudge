@@ -149,7 +149,7 @@ class _SplashScreenState extends State<SplashScreen>
                             null
                         ? NudgeOrb(
                             size: size,
-                            orb: Orb.values[i % Orb.values.length],
+                            orb: Orb.cast[i % Orb.cast.length],
                           )
                         : StickerView(id, size: size),
                   ),
