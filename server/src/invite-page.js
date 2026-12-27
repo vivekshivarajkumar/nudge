@@ -22,10 +22,10 @@ if(!m)$('get').className='main'}).catch(()=>{});`;
 // still comes from Nudge's.
 const script = (site) => `
 const $=(id)=>document.getElementById(id);
-const m=location.hash.match(/^#([0-9a-f]{72})(?![0-9a-f])/);
+const m=location.hash.match(/^#([0-9a-f]{72})(?![0-9a-f])(?:\\?k=([A-Za-z0-9_-]{22}))?/);
 if(m){$('title').textContent='Your friend wants to chat with you';
 $('text').textContent='Open Nudge to add each other. New here? Get the app, then come back and tap this link again.';
-$('open').href='nudge://add/'+m[1]${site ? "+'?s='+location.host" : ''};$('open').hidden=false}
+$('open').href='nudge://add/'+m[1]${site ? "+'?s='+location.host+(m[2]?'&k='+m[2]:'')" : "+(m[2]?'?k='+m[2]:'')"};$('open').hidden=false}
 ${site ? `$('get').href=${JSON.stringify(site)};$('get').hidden=false;if(!m)$('get').className='main'` : LATEST}`;
 const html = (js) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Nudge</title>

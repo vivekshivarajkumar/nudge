@@ -34,6 +34,7 @@ import '../faces/photo.dart';
 import 'files.dart';
 import 'haptics.dart';
 import 'identity.dart';
+import 'chat_log.dart';
 import 'models.dart';
 import 'sound.dart';
 import 'theme.dart';
@@ -85,13 +86,24 @@ class Store extends ChangeNotifier {
   /// This phone's public ID, safe to share.
   String get myId => account.id;
 
+  /// Where everything is kept. Null in tests, which use the preferences like
+  /// versions up to 1.3.7 did.
+  final ChatLog? log;
+
   /// [samples] adds made-up friends, for tests only.
-  Store(this._prefs, this.account, {this.transport, bool samples = false}) {
-    final saved = _load();
-    if (saved == null) {
+  Store(
+    this._prefs,
+    this.account, {
+    this.transport,
+    this.log,
+    bool samples = false,
+  }) {
+    final logged = log?.saved;
+    final saved = logged == null ? _load() : null;
+    if (saved == null && logged == null) {
       if (samples) _chats = _samples();
     } else {
-      final j = jsonDecode(saved);
+      final j = logged ?? jsonDecode(saved!);
       profile = Profile.fromJson(j['profile']);
       _chats = [
         for (final c in j['chats'])
@@ -133,10 +145,18 @@ class Store extends ChangeNotifier {
       ..onReady = _sendWaiting
       ..retryPeer = _sendWaiting
       ..isBlocked = _blocked.contains
+      ..isFriend = _isFriend
+      ..isKnown = ((id) => _chats.any((c) => c.id == id))
       ..onSetupChanged = notifyListeners
       ..online.addListener(_onlineChanged)
       ..start();
   }
+
+  bool _isFriend(String id) => _chats.any((c) => c.id == id && !c.request);
+  List<String> get _friends => [
+    for (final c in _chats)
+      if (!c.isDemo && !c.request) c.id,
+  ];
 
   void _hangUp() {
     transport?.online.removeListener(_onlineChanged);
@@ -201,6 +221,7 @@ class Store extends ChangeNotifier {
     await Phone.stayConnected(false);
     await Account.forget(); // first: without it the rest cannot be read
     await _prefs.clear();
+    await log?.destroy();
     await files?.removeAll();
     await restart?.call();
   }
@@ -310,6 +331,7 @@ class Store extends ChangeNotifier {
       return c;
     }
     _blocked.remove(invite.id);
+    if (invite.door case final door?) transport?.learnDoor(invite.id, door);
     final c = _newChat(invite.id, newFriend);
     // Tells them who opened their invite, so they get you as well.
     final hello = Message(MsgKind.hello, '', mine: true);
@@ -350,6 +372,9 @@ class Store extends ChangeNotifier {
     _blocked.add(c.id);
     _remove(c);
     _commit();
+    // They had the key to this door, so it gets a new lock.
+    final line = transport;
+    line?.changeDoor().then((_) => line.tellDoor(_friends));
   }
 
   /// Takes the chat and its messages away. A friend stays a friend, and
@@ -1130,6 +1155,10 @@ class Store extends ChangeNotifier {
   /// Left the app: friends who were just told you are here learn it at once.
   void wentAway() {
     _outside = true;
+    if (log case final log? when log.untidy && !_over) {
+      log.tidyNext();
+      _commit(notify: false).ignore();
+    }
     if (!profile.shareSeen) return;
     _prefs.setInt('used', DateTime.now().millisecondsSinceEpoch);
     for (final MapEntry(key: id, value: at) in _answered.entries) {
@@ -1503,6 +1532,7 @@ class Store extends ChangeNotifier {
   }
 
   void _sendWaiting([String? peer]) {
+    if (peer == null) transport?.tellDoor(_friends);
     _photos.removeWhere((_, entry) => peer == null || entry.to.id == peer);
     _faceNotes.removeWhere((_, entry) => peer == null || entry.$1.id == peer);
     for (final c in _chats.where((c) => !c.isDemo && !c.request)) {
@@ -1705,13 +1735,44 @@ class Store extends ChangeNotifier {
     _commit();
   }
 
+  Map<String, Object?> get _rest => {
+    'profile': profile.toJson(),
+    'blocked': _blocked.toList(),
+    'trayHistory': trayHistory.toJson(),
+    'packOrder': packOrder,
+    'favoritePacks': favorites.toList(),
+    'classicEdits': classicEdits,
+    'mine': [for (final p in myStickers) p.toJson()],
+  };
+
   Future<void> _commit({bool notify = true}) async {
     if (_over) return;
+    final saving = log?.save(_rest, _chats) ?? _saveAll();
+    if (notify) notifyListeners();
+    await saving;
+  }
+
+  /// Moves everything saved by versions up to 1.3.7 into the log. The old copy
+  /// goes only after the new one was read back.
+  Future<void> moveToLog() async {
+    final log = this.log;
+    final old = ['state2', 'state'].where(_prefs.containsKey).toList();
+    if (log == null || old.isEmpty) return;
+    if (log.saved == null) {
+      await _commit(notify: false);
+      if (!await log.holds(_chats)) return; // tried again next time
+    }
+    for (final key in old) {
+      await _prefs.remove(key);
+    }
+  }
+
+  Future<void> _saveAll() async {
     final saving = _prefs.setString(
       'state2',
       account.sealLocal(
         jsonEncode({
-          'profile': profile.toJson(),
+          ..._rest,
           'chats': [
             for (final c in _chats)
               if (!c.hidden) c.toJson(),
@@ -1724,16 +1785,9 @@ class Store extends ChangeNotifier {
               ]),
               hidden: true,
             ),
-          'blocked': _blocked.toList(),
-          'trayHistory': trayHistory.toJson(),
-          'packOrder': packOrder,
-          'favoritePacks': favorites.toList(),
-          'classicEdits': classicEdits,
-          'mine': [for (final p in myStickers) p.toJson()],
         }),
       ),
     );
-    if (notify) notifyListeners();
     if (!await saving) throw StateError('chats could not be saved');
     if (_prefs.containsKey('state')) await _prefs.remove('state');
   }

@@ -23,5 +23,8 @@ export function readConfig(env) {
     pingMs: num('PING_MS', 30_000),
     ratePerSec: num('RATE_PER_SEC', 10),
     rateBurst: num('RATE_BURST', 60),
+    // Unsigned mail, per address. Phones on one network share it.
+    mailPerSec: num('MAIL_PER_SEC', 20),
+    mailBurst: num('MAIL_BURST', 300),
   };
 }

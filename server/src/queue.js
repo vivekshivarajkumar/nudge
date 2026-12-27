@@ -1,9 +1,14 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 // Pseudonyms only. Someone who knows the public IDs can still test a pair.
 const tag = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const mailbox = id => tag('mailbox', id);
 const hour = 3600000;
+// Stand in for the sender of mail that does not say who wrote it.
+const FRIEND = 'friend', INVITE = 'invite';
+// Only ever a month, and doors nobody came back to are forgotten.
+const thisMonth = () => Math.floor(Date.now() / (30 * 24 * hour));
+const DOOR_MONTHS = 6;
 
 /**
  * Messages wait here, still encrypted, until the phone confirms them.
@@ -11,15 +16,27 @@ const hour = 3600000;
  */
 export class Queue {
   constructor(sql, { maxQueue, queueDays }) {
-    this.sql = sql;
     this.max = maxQueue;
     this.ttl = queueDays * 86_400_000;
-    sql(`CREATE TABLE IF NOT EXISTS queue (
-      seq INTEGER PRIMARY KEY AUTOINCREMENT,
-      owner TEXT NOT NULL, sender TEXT NOT NULL, mid TEXT NOT NULL,
-      body TEXT NOT NULL, at INTEGER NOT NULL,
-      UNIQUE (owner, sender, mid)
-    )`);
+    const [table] = sql("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'queue'");
+    this.made = false;
+    // Nothing is made on disk for an ID that only gets knocked on.
+    this.sql = (query, ...values) => (this.made ? sql(query, ...values) : []);
+    this.make = () => {
+      if (this.made) return;
+      this.made = true;
+      sql(`CREATE TABLE IF NOT EXISTS queue (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner TEXT NOT NULL, sender TEXT NOT NULL, mid TEXT NOT NULL,
+        body TEXT NOT NULL, at INTEGER NOT NULL,
+        UNIQUE (owner, sender, mid)
+      )`);
+      sql(`CREATE TABLE IF NOT EXISTS door (
+        owner TEXT PRIMARY KEY, friends TEXT NOT NULL, invites TEXT NOT NULL, month INTEGER NOT NULL
+      )`);
+    };
+    if (!table) return;
+    this.make();
     // Migrate existing mailboxes without changing delivery sequence numbers.
     for (;;) {
       const rows = sql('SELECT seq, owner, sender, mid, at FROM queue WHERE length(owner) = 72 LIMIT 100');
@@ -30,11 +47,33 @@ export class Queue {
       }
     }
   }
+  /** SHA-256 of the keys that open this phone's door: for friends, and for invites. */
+  setDoor(owner, friends, invites) {
+    this.make();
+    this.sql(
+      `INSERT INTO door (owner, friends, invites, month) VALUES (?, ?, ?, ?)
+       ON CONFLICT (owner) DO UPDATE SET friends = excluded.friends, invites = excluded.invites, month = excluded.month
+       WHERE friends <> excluded.friends OR invites <> excluded.invites OR month <> excluded.month`,
+      mailbox(owner), friends, invites, thisMonth(),
+    );
+  }
+  /** Whose key it is: FRIEND, INVITE or null. */
+  opens(owner, door) {
+    const [row] = this.sql('SELECT friends, invites FROM door WHERE owner = ?', mailbox(owner));
+    if (!row) return null;
+    const given = createHash('sha256').update(Buffer.from(door, 'base64url')).digest();
+    const same = (hash) => timingSafeEqual(given, Buffer.from(hash, 'hex'));
+    return same(row.friends) ? FRIEND : same(row.invites) ? INVITE : null;
+  }
   /**
    * Returns the row, or null when there is no room. Safe to retry. One sender
    * may only fill a fifth of a queue, so a flood cannot block everyone else.
+   * Friends' unsigned mail counts together and may take three fifths. Invite
+   * links get around, so all mail through them shares one fifth.
    */
   add(owner, sender, mid, body) {
+    this.make();
+    const share = Math.ceil((this.max * (sender === FRIEND ? 3 : 1)) / 5);
     mid = tag(owner, sender, mid);
     sender = tag(owner, sender);
     owner = mailbox(owner);
@@ -47,7 +86,7 @@ export class Queue {
     const [own] = this.sql(
       'SELECT COUNT(*) AS n FROM queue WHERE owner = ? AND sender = ?', owner, sender,
     );
-    if (own.n >= Math.ceil(this.max / 5)) return null;
+    if (own.n >= share) return null;
     const [row] = this.sql(
       'INSERT INTO queue (owner, sender, mid, body, at) VALUES (?, ?, ?, ?, ?) RETURNING seq',
       owner, sender, mid, body, Math.floor(Date.now() / hour) * hour,
@@ -70,6 +109,7 @@ export class Queue {
   }
   sweep() {
     this.sql('DELETE FROM queue WHERE at < ?', Date.now() - this.ttl);
+    this.sql('DELETE FROM door WHERE month < ?', thisMonth() - DOOR_MONTHS);
   }
   get empty() {
     return this.sql('SELECT 1 FROM queue LIMIT 1').length === 0;

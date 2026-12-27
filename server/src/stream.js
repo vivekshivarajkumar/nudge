@@ -14,6 +14,7 @@ export const MECHANISM = 'X-ED25519-CHALLENGE';
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const MID = /^[A-Za-z0-9_-]{8,64}$/;
+const HASH = /^[0-9a-f]{64}$/;
 const WINDOW = 100;
 const el = (name, attrs) => new Element(name, attrs);
 const b64 = (text) => (BASE64.test(text) ? Buffer.from(text, 'base64') : Buffer.alloc(0));
@@ -112,6 +113,8 @@ export class Stream {
           this.state = 'auth';
         } else {
           features.c('bind', { xmlns: BIND });
+          // Tells the phone that POST /send works here.
+          features.c('unsigned', { xmlns: E2E });
           this.state = 'bind';
         }
         return this.#write(features);
@@ -164,6 +167,11 @@ export class Stream {
       this.queue.ack(this.id, seq);
       return this.wake();
     }
+    if (node.is('door', E2E)) {
+      const { friends = '', invites = '' } = node.attrs;
+      if (!HASH.test(friends) || !HASH.test(invites)) return this.end('bad-format');
+      return this.queue.setDoor(this.id, friends, invites);
+    }
     if (node.is('iq', CLIENT)) {
       if (node.attrs.type !== 'get' && node.attrs.type !== 'set') return;
       const reply = el('iq', { xmlns: CLIENT, type: 'error', id: String(node.attrs.id ?? '') });
@@ -192,7 +200,7 @@ export class Stream {
 
   /** Something that is only worth having now. No seq, so nothing to confirm. */
   pass(from, mid, body) {
-    if (this.state === 'ready') this.#write(this.#message(body));
+    if (this.state === 'ready' && !this.wire.busy?.()) this.#write(this.#message(body));
   }
 
   #message(body, seq) {

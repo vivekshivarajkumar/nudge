@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import '../main.dart';
 import '../core/files.dart';
 import '../core/phone.dart';
+import '../core/picture.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../emoji/emoji_view.dart';
@@ -72,7 +73,7 @@ class _PhotoViewState extends State<PhotoView> {
     if (_bytes != null) return;
     final files = StoreScope.read(context).files;
     final read = await files?.read(photo.file, photo.parts);
-    if (read == null) return;
+    if (read == null || !await isSafePicture(read)) return;
     _cache[photo.file] = read;
     if (_cache.length > 60) _cache.remove(_cache.keys.first);
     if (mounted && widget.photo.file == photo.file) {

@@ -1,23 +1,58 @@
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { invitePart } from './invite-page.js';
-import { Counter } from './limits.js';
+import { Bucket, Counter, network } from './limits.js';
 import { openDb } from './node-db.js';
 import { Queue } from './queue.js';
 import { Router } from './router.js';
 import { Stream } from './stream.js';
+import { maxLetter, readLetter, WRONG_DOOR } from './unsigned.js';
+
+// Waiting to go out to one phone. A full window of 100 messages fits.
+const MOST_WAITING = 12_000_000, MOST_LIVE = 256_000;
 
 export async function startServer(config) {
   const db = openDb(config.dbFile);
   const queue = new Queue(db.sql, config);
   const router = new Router(queue);
   const perIp = new Counter(config.maxPerIp);
+  const mail = new Map(); // address -> Bucket
+  const address = (req) => {
+    const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim();
+    return network((config.trustProxy && forwarded) || req.socket.remoteAddress || 'unknown');
+  };
+
+  /** POST /send. Nothing about the caller is stored or logged. */
+  const unsigned = async (req) => {
+    if (req.headers.origin) return 403;
+    const ip = address(req);
+    if (!mail.has(ip)) mail.set(ip, new Bucket(config.mailPerSec, config.mailBurst));
+    if (!mail.get(ip).take()) return 429;
+    const letter = readLetter((name) => req.headers[name]);
+    if (!letter) return 400;
+    if (!queue.opens(letter.to, letter.door)) return WRONG_DOOR;
+    const parts = [];
+    let size = 0;
+    for await (const part of req) {
+      if ((size += part.length) > maxLetter(config)) return 413;
+      parts.push(part);
+    }
+    return size ? router.slip(letter, Buffer.concat(parts).toString('base64')) : 400;
+  };
 
   const page = await invitePart(config.appSite);
 
-  const http = createServer({ headersTimeout: 10_000, requestTimeout: 10_000 }, (req, res) => {
+  const http = createServer({ headersTimeout: 10_000, requestTimeout: 90_000 }, (req, res) => {
     if (req.method === 'GET' && (req.url === '/' || req.url === '/add'))
       return res.writeHead(200, page.headers).end(page.body);
+    if (req.method === 'POST' && req.url === '/send') {
+      const answer = (status) => {
+        // The rest of a refused letter is not read.
+        if (!req.complete) res.setHeader('connection', 'close');
+        res.writeHead(status).end();
+      };
+      return unsigned(req).then(answer, () => (req.socket.destroyed ? res.destroy() : answer(500)));
+    }
     res.writeHead(req.url === '/health' ? 200 : 404).end();
   });
   const wss = new WebSocketServer({
@@ -34,15 +69,20 @@ export async function startServer(config) {
     if (req.url !== '/ws' || !offered.includes('xmpp')) return refuse(socket, '400 Bad Request');
     // Phones send no Origin. Refusing browsers stops other sites connecting.
     if (req.headers.origin) return refuse(socket, '403 Forbidden');
-    const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim();
-    const ip = (config.trustProxy && forwarded) || req.socket.remoteAddress;
+    const ip = address(req);
     if (!perIp.add(ip)) return refuse(socket, '429 Too Many Requests');
     socket.once('close', () => perIp.remove(ip));
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.alive = true;
       ws.on('pong', () => (ws.alive = true));
       const wire = {
-        send: (text) => ws.readyState === 1 && ws.send(text),
+        send(text) {
+          if (ws.readyState !== 1) return;
+          // A phone that signs in and never reads.
+          if (ws.bufferedAmount > MOST_WAITING) return ws.terminate();
+          ws.send(text);
+        },
+        busy: () => ws.bufferedAmount > MOST_LIVE,
         close() {
           ws.close();
           setTimeout(() => ws.terminate(), 2000).unref();
@@ -56,6 +96,7 @@ export async function startServer(config) {
   });
 
   const ping = setInterval(() => {
+    for (const [ip, bucket] of mail) if (bucket.full) mail.delete(ip);
     for (const ws of wss.clients) {
       if (!ws.alive) ws.terminate();
       else {
@@ -75,6 +116,7 @@ export async function startServer(config) {
     port: http.address().port,
     router,
     queue,
+    clients: wss.clients,
     async stop() {
       clearInterval(ping);
       clearInterval(sweep);

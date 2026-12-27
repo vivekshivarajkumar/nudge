@@ -156,6 +156,28 @@ void main() {
       }
     });
 
+    test('invites carry the key to the door, and work without one', () {
+      const door = 'AbCdEfGhIjKlMnOpQrSt_-';
+      final web = Invite(friendId, 'chat.example.com', door).link;
+      expect(web, 'https://chat.example.com/add#$friendId?k=$door');
+      for (final (text, host) in [
+        (web, 'chat.example.com'),
+        ('Add me on Nudge: $web', 'chat.example.com'),
+        (
+          'nudge://add/$friendId?s=chat.example.com&k=$door',
+          'chat.example.com',
+        ),
+        ('nudge://add/$friendId?k=$door', null),
+      ]) {
+        final i = Invite.parse(text)!;
+        expect((i.id, i.door), (friendId, door), reason: text);
+        if (host != null) expect(i.host, host);
+      }
+      expect(Invite.parse(friendId)!.door, isNull);
+      expect(Invite.parse('nudge://add/$friendId?k=short')!.door, isNull);
+      expect(Invite.parse('nudge://add/$friendId?k=${door}x')!.door, isNull);
+    });
+
     test('your own server is kept only once it answers', () async {
       final s = await makeStore(samples: false);
       final prefs = await SharedPreferences.getInstance();

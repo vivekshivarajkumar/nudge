@@ -143,6 +143,9 @@ enum NoteKind {
   bool get live => this == typing || this == here || this == gone;
 }
 
+/// waiting: both apps have the second lock, and still it has not started.
+enum SecondLock { off, waiting, on }
+
 /// The only seam between the app and a server.
 abstract class ChatTransport {
   /// Must finish saving before it completes: only then is the server told to
@@ -160,6 +163,27 @@ abstract class ChatTransport {
   late bool Function(String peer) isBlocked;
   late void Function() onSetupChanged;
   bool settingUp(String peer) => false;
+
+  /// Friends get the key to this phone's door. Strangers do not.
+  late bool Function(String peer) isFriend;
+
+  /// Whether there is a chat with them, also one still to be accepted.
+  late bool Function(String peer) isKnown;
+
+  /// The key to this phone's door, for invite links. Null without a server.
+  String? get door => null;
+
+  /// One that came with an invite.
+  void learnDoor(String peer, String door) {}
+
+  /// After blocking somebody: the old key stops working.
+  Future<void> changeDoor() async {}
+
+  /// Gives [friends] this door's key if they have an old one.
+  void tellDoor(Iterable<String> friends) {}
+
+  /// The second lock on messages with them, see quantum.dart.
+  SecondLock lock(String peer) => SecondLock.off;
 
   final online = ValueNotifier(false);
   void start();
