@@ -1671,6 +1671,39 @@ void main() {
     s.dispose();
   });
 
+  testWidgets('Profile fits a small phone with large text', (t) async {
+    t.view.physicalSize = const Size(320, 640);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await makeStore(samples: false);
+    s.saveProfile((p) => p.name = 'Meenakshi Sundareswaran');
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(s.skin),
+          home: const ProfileScreen(),
+        ),
+      ),
+    );
+    await t.pump(const Duration(milliseconds: 500));
+    // All of it is above the settings, in the same place as the photo.
+    final settings = t.getTopLeft(find.text('Notifications')).dy;
+    for (final f in [
+      find.textContaining('Safe to share'),
+      find.text('Invite friends'),
+      find.byTooltip('Show my code'),
+      find.byTooltip('Copy invite link'),
+    ]) {
+      expect(t.getBottomLeft(f).dy, lessThan(settings));
+    }
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
   test('dark mode is gone, also for whoever had it on', () {
     final old = Profile(name: 'Vk').toJson()
       ..['d'] = true
