@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
@@ -38,30 +36,9 @@ class _TypingHeartsState extends State<TypingHearts>
             color: skin.card,
             borderRadius: context.skin
                 .round(18)
-                .copyWith(bottomLeft: const Radius.circular(4)),
+                .copyWith(bottomLeft: Radius.circular(skin.kit.corner(4))),
           ),
-          child: AnimatedBuilder(
-            animation: _c,
-            builder: (_, _) => Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < 3; i++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Transform.translate(
-                      offset: Offset(
-                        0,
-                        -6 * max(0, sin((_c.value - i * .16) * 2 * pi)),
-                      ),
-                      child: CircleAvatar(
-                        radius: 4,
-                        backgroundColor: skin.accent,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          child: skin.kit.typing(context, _c),
         ),
       ),
     );

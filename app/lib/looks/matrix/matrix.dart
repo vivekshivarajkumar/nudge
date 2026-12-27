@@ -8,43 +8,34 @@ import '../../stickers/sticker_view.dart';
 import '../../widgets/cute_icons.dart';
 import '../line_icons.dart';
 import '../look_kit.dart';
+import 'hearts.dart';
 import 'rain.dart';
+import 'tones.dart';
 
-const _green = Color(0xFF39FF6E);
-const _pale = Color(0xFFE6FFEC);
-const _black = Rain.dark;
-const _onGreen = Color(0xFF021006);
-const _line = BorderSide(color: _green, width: 1.5);
 const _square = RoundedRectangleBorder();
 
-/// A terminal: green on black, one width for every letter.
+/// A terminal: green on black, or printed on paper when [flipped]. One width
+/// for every letter.
 class MatrixKit extends LookKit {
-  const MatrixKit();
+  const MatrixKit({this.flipped = false});
 
   @override
-  String get id => 'matrix';
+  String get family => 'matrix';
   @override
-  String get name => 'Matrix';
+  final bool flipped;
+  @override
+  String get name => flipped ? 'Matrix light' : 'Matrix';
   @override
   LookGroup get group => LookGroup.hackers;
   @override
   List<Look> get colours => const [];
   @override
-  Skin skin(Look colour) => const Skin(
-    Color(0xFF030F07),
-    Color(0xFF06210F),
-    Color(0xFFB6FFC8),
-    Color(0xFF4FBF72),
-    _green,
-    strong: _green,
-    onStrong: _onGreen,
-    seen: Color(0xFF00532A),
-    onBackdrop: _green,
-    backdrop: [_black, _black],
-    kit: MatrixKit(),
-  );
+  Skin skin(Look colour) => _tones.skin;
+  Tones get _tones => Tones.of(flipped);
+  BorderSide get _line => BorderSide(color: _tones.line, width: 1.5);
+
   @override
-  Color get room => const Color(0xFF07170C);
+  Color get room => _tones.room;
 
   @override
   String get font => 'JetBrains Mono';
@@ -56,11 +47,11 @@ class MatrixKit extends LookKit {
     fontWeight: FontWeight.w800,
   );
 
-  /// On its own black, as characters fall behind it.
+  /// On its own ground, as characters fall behind it.
   @override
   TextStyle heading(Skin s, double size) => TextStyle(
     color: s.onBackdrop,
-    backgroundColor: _black,
+    backgroundColor: s.backdrop.first,
     fontSize: size * .88,
     letterSpacing: -.5,
     fontWeight: FontWeight.w800,
@@ -104,7 +95,7 @@ class MatrixKit extends LookKit {
   ButtonStyle headerButton(Skin s) =>
       IconButton.styleFrom(
         fixedSize: const Size.square(44),
-        backgroundColor: _black,
+        backgroundColor: s.backdrop.first,
         shape: _square,
       ).copyWith(
         foregroundBuilder: (context, _, child) => Container(
@@ -114,7 +105,7 @@ class MatrixKit extends LookKit {
           decoration:
               context.findAncestorWidgetOfExactType<_ChatHeader>() != null
               ? null
-              : const BoxDecoration(border: Border.fromBorderSide(_line)),
+              : BoxDecoration(border: Border.fromBorderSide(_line)),
           child: child,
         ),
         padding: const WidgetStatePropertyAll(EdgeInsets.zero),
@@ -137,12 +128,13 @@ class MatrixKit extends LookKit {
       painter: switch (place) {
         // From the mark to the arrow after the name.
         LookPlace.chats => Rain(
+          _tones,
           depth: top + 62,
           clear: Rect.fromLTRB(0, top + 4, 176, top + 62),
         ),
-        LookPlace.stickers => Rain(depth: top + 84),
+        LookPlace.stickers => Rain(_tones, depth: top + 84),
         // Your ID stands on the page there.
-        LookPlace.profile => Rain(depth: top + 14),
+        LookPlace.profile => Rain(_tones, depth: top + 14),
       },
       child: child,
     );
@@ -150,25 +142,25 @@ class MatrixKit extends LookKit {
 
   @override
   Widget mark(BuildContext context, MarkMood mood, double size) =>
-      CustomPaint(size: Size.square(size), painter: _Prompt(mood));
+      CustomPaint(size: Size.square(size), painter: _Prompt(mood, _tones));
 
   @override
   Widget wordmark(BuildContext context, double width) => Container(
-    color: _black,
+    color: _tones.back,
     padding: EdgeInsets.symmetric(horizontal: width * .04),
     child: Text.rich(
-      const TextSpan(
+      TextSpan(
         text: 'nudge',
         children: [
           TextSpan(
             text: '_',
-            style: TextStyle(color: _pale),
+            style: TextStyle(color: _tones.bright),
           ),
         ],
       ),
       textScaler: TextScaler.noScaling,
       style: TextStyle(
-        color: _green,
+        color: _tones.line,
         fontSize: width * .27,
         height: 1.25,
         letterSpacing: width * -.0054,
@@ -184,7 +176,7 @@ class MatrixKit extends LookKit {
     required Widget child,
   }) => Material(
     color: context.skin.page,
-    shape: const Border(top: _line),
+    shape: Border(top: _line),
     clipBehavior: Clip.hardEdge,
     child: Padding(padding: const EdgeInsets.only(top: 1.5), child: child),
   );
@@ -197,10 +189,7 @@ class MatrixKit extends LookKit {
     required Widget child,
   }) => last || index < 0
       ? child
-      : CustomPaint(
-          foregroundPainter: const _Dashes(Color(0xFF1F6B38), 1),
-          child: child,
-        );
+      : CustomPaint(foregroundPainter: _Dashes(_tones.dash, 1), child: child);
 
   @override
   Widget picture(BuildContext context, Person person, double size) {
@@ -208,15 +197,15 @@ class MatrixKit extends LookKit {
     if (own == null) {
       return CustomPaint(
         size: Size.square(size),
-        painter: _Fingerprint(person.tint),
+        painter: _Fingerprint(person.tint, _tones),
       );
     }
     return Container(
       width: size,
       height: size,
-      color: const Color(0xFF04190B),
+      color: _tones.tile,
       foregroundDecoration: BoxDecoration(
-        border: Border.all(color: const Color(0xFF1F8F45), width: 1.5),
+        border: Border.all(color: _tones.tileEdge, width: 1.5),
       ),
       alignment: Alignment.center,
       // Stickers come in a circle, which has no place in a square.
@@ -229,10 +218,13 @@ class MatrixKit extends LookKit {
   @override
   Widget inviteMark(BuildContext context, double size) => SizedBox.square(
     dimension: size,
-    child: const CustomPaint(
-      painter: _Dashes(_green, 1.5, all: true),
+    child: CustomPaint(
+      painter: _Dashes(_tones.line, 1.5, all: true),
       child: Center(
-        child: CustomPaint(size: Size.square(24), painter: _AddPerson()),
+        child: CustomPaint(
+          size: Size.square(24),
+          painter: _AddPerson(_tones.line),
+        ),
       ),
     ),
   );
@@ -241,12 +233,12 @@ class MatrixKit extends LookKit {
   Widget badge(BuildContext context, int count) => _count(count, 13);
 
   Widget _count(int count, double letters) => Container(
-    color: _green,
+    color: _tones.line,
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
     child: Text(
       '[${count > 99 ? '99+' : count}]',
       style: TextStyle(
-        color: _onGreen,
+        color: _tones.skin.onStrong,
         fontSize: letters,
         height: 1.3,
         fontWeight: FontWeight.w800,
@@ -255,9 +247,12 @@ class MatrixKit extends LookKit {
   );
 
   @override
+  bool get darkCover => !flipped;
+  @override
   Widget cover(BuildContext context, String seed) => LayoutBuilder(
     builder: (_, box) => CustomPaint(
       painter: Rain(
+        _tones,
         depth: box.maxHeight,
         seed: Person('', seed).tint,
         light: .62,
@@ -272,8 +267,8 @@ class MatrixKit extends LookKit {
     required int on,
     required ValueChanged<int> onTap,
   }) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: _black,
+    decoration: BoxDecoration(
+      color: _tones.back,
       border: Border(top: _line),
     ),
     child: SafeArea(
@@ -337,7 +332,8 @@ class MatrixKit extends LookKit {
   Widget chatPage(BuildContext context, Widget child) => child;
 
   @override
-  Widget chatHeader(BuildContext context, Widget child) => _ChatHeader(child);
+  Widget chatHeader(BuildContext context, Widget child) =>
+      _ChatHeader(child, _tones);
 
   @override
   Widget chatWall(
@@ -355,10 +351,10 @@ class MatrixKit extends LookKit {
   }) => Container(
     padding: EdgeInsets.fromLTRB(mine ? 16 : 13, 10, 14, 10),
     decoration: BoxDecoration(
-      color: mine ? _green : context.skin.card,
+      color: mine ? _tones.line : context.skin.card,
       border: mine
           ? null
-          : const Border(left: BorderSide(color: _green, width: 3)),
+          : Border(left: BorderSide(color: _tones.line, width: 3)),
     ),
     child: child,
   );
@@ -368,7 +364,7 @@ class MatrixKit extends LookKit {
     padding: const EdgeInsets.symmetric(horizontal: 6),
     decoration: BoxDecoration(
       color: context.skin.page,
-      border: const Border.fromBorderSide(_line),
+      border: Border.fromBorderSide(_line),
     ),
     child: child,
   );
@@ -378,7 +374,26 @@ class MatrixKit extends LookKit {
     BuildContext context, {
     required bool mine,
     required double size,
-  }) => CustomPaint(size: Size.square(size), painter: _PixelHeart(mine));
+  }) =>
+      CustomPaint(size: Size.square(size), painter: _PixelHeart(mine, _tones));
+
+  @override
+  void heart(Canvas c, Offset at, double r, Color color) =>
+      pixelHeart(c, at, r, color);
+  @override
+  void burst(Canvas c, Size size, double t) => codeBurst(c, size, t, _tones);
+  @override
+  void shower(Canvas c, Size size, double t) => codeShower(c, size, t, _tones);
+  @override
+  Widget typing(BuildContext context, Animation<double> clock) => CustomPaint(
+    size: const Size(34, 14),
+    painter: CodeTyping(clock, context.skin.accent),
+  );
+  @override
+  Widget toggle(BuildContext context, {required bool on}) => CustomPaint(
+    size: const Size(52, 32),
+    painter: BitSwitch(context.skin, on),
+  );
 
   @override
   ButtonStyle stickerButton(Skin s) => IconButton.styleFrom(
@@ -393,8 +408,8 @@ class MatrixKit extends LookKit {
   Widget field(BuildContext context, Widget child) => Container(
     constraints: const BoxConstraints(minHeight: 52),
     padding: const EdgeInsets.only(left: 16, right: 2),
-    decoration: const BoxDecoration(
-      color: _black,
+    decoration: BoxDecoration(
+      color: _tones.back,
       border: Border.fromBorderSide(_line),
     ),
     child: child,
@@ -403,13 +418,14 @@ class MatrixKit extends LookKit {
 
 class _ChatHeader extends StatelessWidget {
   final Widget child;
-  const _ChatHeader(this.child);
+  final Tones tones;
+  const _ChatHeader(this.child, this.tones);
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     // Only behind the time: a name can be as wide as the screen.
-    painter: Rain(depth: MediaQuery.paddingOf(context).top + 2, seed: 9),
-    foregroundPainter: const _Under(),
+    painter: Rain(tones, depth: MediaQuery.paddingOf(context).top + 2, seed: 9),
+    foregroundPainter: _Under(tones.line),
     child: SafeArea(
       bottom: false,
       child: Padding(
@@ -421,42 +437,45 @@ class _ChatHeader extends StatelessWidget {
 }
 
 class _Under extends CustomPainter {
-  const _Under();
+  final Color color;
+  const _Under(this.color);
 
   @override
   void paint(Canvas c, Size size) => c.drawRect(
     Rect.fromLTRB(0, size.height - 1.5, size.width, size.height),
-    Paint()..color = _green,
+    Paint()..color = color,
   );
 
   @override
-  bool shouldRepaint(_Under old) => false;
+  bool shouldRepaint(_Under old) => old.color != color;
 }
 
 /// A prompt in a box. Hidden news lights the whole box and shows an "!". The
 /// arrow points down while the lock is open.
 class _Prompt extends CustomPainter {
   final MarkMood mood;
-  const _Prompt(this.mood);
+  final Tones tones;
+  const _Prompt(this.mood, this.tones);
 
   @override
   void paint(Canvas c, Size size) {
     c.scale(size.width / 44);
     const box = Rect.fromLTRB(1.75, 1.75, 42.25, 42.25);
-    final ink = Paint()..color = mood.waiting ? _onGreen : _green;
+    final ink = Paint()
+      ..color = mood.waiting ? tones.skin.onStrong : tones.line;
     c.drawRect(
       box,
       Paint()
         ..color = !mood.waiting
-            ? _black
+            ? tones.back
             : mood.step.isOdd
-            ? _pale
-            : _green,
+            ? tones.bright
+            : tones.line,
     );
     c.drawRect(
       box,
       Paint()
-        ..color = _green
+        ..color = tones.line
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -484,6 +503,7 @@ class _Prompt extends CustomPainter {
 
   @override
   bool shouldRepaint(_Prompt old) =>
+      old.tones != tones ||
       old.mood.waiting != mood.waiting ||
       old.mood.step != mood.step ||
       old.mood.happy != mood.happy ||
@@ -493,17 +513,18 @@ class _Prompt extends CustomPainter {
 /// A small tile made from a name, like the picture of a key.
 class _Fingerprint extends CustomPainter {
   final int tint;
-  const _Fingerprint(this.tint);
+  final Tones tones;
+  const _Fingerprint(this.tint, this.tones);
 
   @override
   void paint(Canvas c, Size size) {
     c.scale(size.width / 53);
     const box = Rect.fromLTRB(.75, .75, 52.25, 52.25);
-    c.drawRect(box, Paint()..color = const Color(0xFF04190B));
+    c.drawRect(box, Paint()..color = tones.tile);
     c.drawRect(
       box,
       Paint()
-        ..color = const Color(0xFF1F8F45)
+        ..color = tones.tileEdge
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -512,7 +533,9 @@ class _Fingerprint extends CustomPainter {
       for (var x = 0; x < 3; x++) {
         if (r.nextDouble() > .58) continue;
         final ink = Paint()
-          ..color = _green.withValues(alpha: const [1.0, .7, .45][r.nextInt(3)])
+          ..color = tones.line.withValues(
+            alpha: const [1.0, .7, .45][r.nextInt(3)],
+          )
           ..isAntiAlias = false;
         for (final at in [x, 5 - x]) {
           c.drawRect(Rect.fromLTWH(at * 7 + 6, y * 7 + 6, 6, 6), ink);
@@ -522,7 +545,8 @@ class _Fingerprint extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Fingerprint old) => old.tint != tint;
+  bool shouldRepaint(_Fingerprint old) =>
+      old.tint != tint || old.tones != tones;
 }
 
 /// A dashed line under a row, or around a box when [all] sides have one.
@@ -570,12 +594,13 @@ class _Dashes extends CustomPainter {
 }
 
 class _AddPerson extends CustomPainter {
-  const _AddPerson();
+  final Color color;
+  const _AddPerson(this.color);
 
   @override
   void paint(Canvas c, Size size) {
     final pen = Paint()
-      ..color = _green
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
     c.drawCircle(const Offset(9.5, 8), 4, pen);
@@ -593,30 +618,20 @@ class _AddPerson extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AddPerson old) => false;
+  bool shouldRepaint(_AddPerson old) => old.color != color;
 }
 
 /// A heart of blocks: lit when it is yours, an outline when it is theirs.
 class _PixelHeart extends CustomPainter {
   final bool mine;
-  const _PixelHeart(this.mine);
-
-  static const _rows = [
-    ' ##   ## ',
-    '#### ####',
-    '#########',
-    '#########',
-    ' ####### ',
-    '  #####  ',
-    '   ###   ',
-    '    #    ',
-  ];
+  final Tones tones;
+  const _PixelHeart(this.mine, this.tones);
 
   @override
   void paint(Canvas c, Size size) {
     final step = size.width / 9;
     bool on(int x, int y) =>
-        y >= 0 && y < 8 && x >= 0 && x < 9 && _rows[y][x] == '#';
+        y >= 0 && y < 8 && x >= 0 && x < 9 && heartRows[y][x] == '#';
     for (var y = 0; y < 8; y++) {
       for (var x = 0; x < 9; x++) {
         if (!on(x, y)) continue;
@@ -624,12 +639,12 @@ class _PixelHeart extends CustomPainter {
             on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1);
         c.drawRect(
           Rect.fromLTWH(x * step, (y + .5) * step, step * .86, step * .86),
-          Paint()..color = mine || !inside ? _green : const Color(0xFF145C2B),
+          Paint()..color = mine || !inside ? tones.line : tones.hollow,
         );
       }
     }
   }
 
   @override
-  bool shouldRepaint(_PixelHeart old) => old.mine != mine;
+  bool shouldRepaint(_PixelHeart old) => old.mine != mine || old.tones != tones;
 }

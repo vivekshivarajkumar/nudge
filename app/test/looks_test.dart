@@ -24,7 +24,9 @@ double contrast(Color a, Color b) {
 
 /// Only these looks, to run the tests in parts: --dart-define=LOOK=matrix
 const _look = String.fromEnvironment('LOOK');
-final _looks = allLooks.where((k) => _look == '' || k.id == _look);
+final _looks = allLooks.where(
+  (k) => _look == '' || k.id == _look || k.family == _look,
+);
 
 Iterable<File> _dart(String folder) =>
     Directory(folder)
@@ -45,7 +47,17 @@ void main() {
         .listSync()
         .whereType<Directory>()
         .map((d) => d.path.split('/').last);
-    expect(folders.toSet(), allLooks.map((k) => k.id).toSet());
+    expect(folders.toSet(), allLooks.map((k) => k.family).toSet());
+    expect(
+      [for (final k in allLooks) (k.family, k.flipped)],
+      [
+        for (final k in allLooks.where((k) => !k.flipped)) ...[
+          (k.family, false),
+          (k.family, true),
+        ],
+      ],
+      reason: 'every look is followed by its opposite',
+    );
   });
 
   test('new screens are tried on every look, or say why not', () {
@@ -118,7 +130,7 @@ void main() {
         for (final colour in colours) {
           final s = kit.skin(colour);
           // Bubble's older colours were made before this check.
-          final note = kit.id == 'bubble' ? 4.3 : 4.5;
+          final note = kit.family == 'bubble' ? 4.3 : 4.5;
           void reads(String what, Color text, Color under, double least) =>
               expect(
                 contrast(text, under),
@@ -126,6 +138,14 @@ void main() {
                 reason: '${kit.id} ${colour.name}: $what',
               );
           expect(s.kit.id, kit.id, reason: 'a skin must carry its look');
+          final other = allLooks.firstWhere(
+            (k) => k.family == kit.family && k.flipped != kit.flipped,
+          );
+          expect(
+            s.isLight,
+            isNot(other.skin(dusk).isLight),
+            reason: 'one of a pair is light and the other dark',
+          );
           reads('text on the page', s.ink, s.page, 7);
           reads('text on a card', s.ink, s.card, 7);
           reads('notes on the page', s.muted, s.page, note);
@@ -134,11 +154,53 @@ void main() {
           reads('links on a card', s.accent, s.card, note);
           reads('buttons and own messages', s.onStrong, s.strong, 4.5);
           reads('seen', s.seen, s.strong, 3);
-          final least = kit.id == 'bubble' ? 2.3 : 4.5;
+          final least = kit.family == 'bubble' ? 2.3 : 4.5;
           for (final b in s.backdrop) {
             reads('the header', s.onBackdrop, b, least);
           }
         }
+      });
+
+      testWidgets('hearts and switches are its own', (t) async {
+        Future<Set<int>> ink(void Function(Canvas c, Size s) paint, Size s) => t
+            .runAsync(() async {
+              final recorder = ui.PictureRecorder();
+              paint(Canvas(recorder), s);
+              final image = await recorder.endRecording().toImage(
+                s.width.round(),
+                s.height.round(),
+              );
+              final bytes = (await image.toByteData())!;
+              return {
+                for (var i = 0; i < bytes.lengthInBytes; i += 4)
+                  if (bytes.getUint8(i + 3) > 60) i,
+              };
+            })
+            .then((v) => v!);
+        const square = Size.square(180), chat = Size(390, 600);
+        for (final (what, paint, size) in [
+          ('burst', kit.burst, square),
+          ('shower', kit.shower, chat),
+        ]) {
+          for (final t in [0.0, 1.0]) {
+            expect(
+              await ink((c, s) => paint(c, s, t), size),
+              isEmpty,
+              reason: '$what at $t leaves something behind',
+            );
+          }
+          final early = await ink((c, s) => paint(c, s, .3), size);
+          final late = await ink((c, s) => paint(c, s, .6), size);
+          expect(early.length, greaterThan(300), reason: what);
+          expect(late.length, greaterThan(300), reason: what);
+          expect(late, isNot(early), reason: '$what stands still');
+        }
+        final small = await ink(
+          (c, s) =>
+              kit.heart(c, const Offset(10, 10), 6, const Color(0xFFFF0000)),
+          const Size.square(20),
+        );
+        expect(small.length, inInclusiveRange(40, 200));
       });
 
       test('a name keeps its letters', () {

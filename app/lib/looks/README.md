@@ -10,13 +10,16 @@ is, or what it does.
     look_swipe.dart    the swiping itself, shared with the first screen
     look_story.dart    the small chat on the first screen, one per group
     line_icons.dart    plain icons that looks can share
+    <id>/hearts.dart   its hearts: small ones, out of a message, all over a chat
     <id>/              one folder per look, with its artwork in assets/looks/<id>
 
 ## Adding a look
 
 1. Make `lib/looks/<id>/<id>.dart` with a class that extends `LookKit`. The
-   folder has the name of its `id`, which is saved on phones and never changes.
-2. Add it to `allLooks`, beside the others of its group.
+   folder has the name of its `family`, which is saved on phones and never
+   changes.
+2. Add it to `allLooks` twice, beside the others of its group: as it is, and
+   `flipped`, its opposite.
 3. Run the pictures and compare them with the design:
    `flutter test --no-pub --dart-define=LOOK=<id> tool/look_sheet_test.dart`,
    then open `build/looks/<id>/all.png`.
@@ -24,7 +27,7 @@ is, or what it does.
    `flutter test --no-pub --dart-define=LOOK=<id> test/looks_test.dart`.
 
 The first screen, the opening and the chooser use the look's own parts, so a
-new look appears there by itself. Scripts that draw artwork go in `tool/look_art`.
+new look appears there by itself. Scripts that draw artwork go in `tool`.
 
 A look touches nothing outside its two folders. If it cannot be done with the
 parts there are, add a part.
@@ -42,6 +45,14 @@ parts there are, add a part.
   `onBackdrop` in place of white, `round(18)` and `pill(44)` in place of fixed
   corners. A test looks for the fixed ones.
 
+## Opposites
+
+Every look comes twice. The opposite has the same shapes, icons, lettering and
+hearts with light and dark changed around, and nothing else. It is the same
+class with `flipped: true`, never a copy. Choose colours in one place, by
+`flipped`, and draw from those. A test checks that one of the pair is light and
+the other dark, and that both can be read.
+
 ## Rules for every look
 
 - The mark beside the name is the door to hidden chats. It stays there, opens
@@ -53,4 +64,4 @@ parts there are, add a part.
   random patterns once. Chats scroll on old phones.
 - Only artwork made for Nudge. Lettering must be free to include, with its
   licence in `assets/fonts/licences`.
-- Hidden mode and chats with a wallpaper always use Bubble.
+- Chats with a wallpaper always use Bubble. Hidden mode keeps the look.

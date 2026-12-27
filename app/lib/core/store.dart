@@ -1647,6 +1647,16 @@ class Store extends ChangeNotifier {
 
   void _stopTyping(String id) => _typing.remove(id)?.cancel();
 
+  /// [c] has just typed something.
+  @visibleForTesting
+  void typed(Chat c) {
+    _stopTyping(c.id);
+    _typing[c.id] = Timer(const Duration(seconds: 6), () {
+      _stopTyping(c.id);
+      notifyListeners();
+    });
+  }
+
   Future<void> _noted(Note n) => _alone(
     () => _heed(
       n.kind == NoteKind.face
@@ -1712,11 +1722,7 @@ class Store extends ChangeNotifier {
     }
     if (n.kind == NoteKind.typing) {
       _isHere(c, asks: false);
-      _stopTyping(c.id);
-      _typing[c.id] = Timer(const Duration(seconds: 6), () {
-        _stopTyping(c.id);
-        notifyListeners();
-      });
+      typed(c);
       return notifyListeners();
     }
     final upTo = c.messages.lastIndexWhere((m) => m.mine && m.id == n.body);

@@ -78,20 +78,8 @@ flutter:
   assets:
     - assets/sounds/
     - assets/fonts/licences/
-    - assets/looks/letter/
   # Lettering of the looks in lib/looks. Licences are in assets/fonts/licences.
   fonts:
-    - family: Caveat
-      fonts:
-        - asset: assets/fonts/Caveat.ttf
-    - family: Newsreader
-      fonts:
-        - asset: assets/fonts/Newsreader.ttf
-        - asset: assets/fonts/Newsreader-Italic.ttf
-          style: italic
-    - family: Pinyon Script
-      fonts:
-        - asset: assets/fonts/PinyonScript.ttf
     - family: Archivo
       fonts:
         - asset: assets/fonts/Archivo.ttf

@@ -1,3 +1,8 @@
+import 'dart:math';
+
+import '../../emoji/emoji_art.dart' show paintHeart;
+import 'hearts.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../chats/kylo_cover.dart';
@@ -10,21 +15,36 @@ import '../../widgets/wordmark.dart';
 import '../look_kit.dart';
 import 'bubble_page.dart';
 
-/// The first look: round, cute, with the characters. Also what hidden mode and
-/// the chat wallpapers use.
+/// The first look: round, cute, with the characters. Also what the chat
+/// wallpapers use.
 class BubbleKit extends LookKit {
-  const BubbleKit();
+  const BubbleKit({this.flipped = false});
 
   @override
-  String get id => 'bubble';
+  String get family => 'bubble';
   @override
-  String get name => 'Bubble';
+  final bool flipped;
+  @override
+  String get name => flipped ? 'Bubble dark' : 'Bubble';
   @override
   LookGroup get group => LookGroup.couples;
   @override
-  List<Look> get colours => shownLooks;
+  List<Look> get colours => flipped ? const [] : shownLooks;
   @override
-  Skin skin(Look colour) => Skin.of(colour);
+  Skin skin(Look colour) => flipped ? _night : Skin.of(colour);
+
+  static const _night = Skin(
+    Color(0xFF17132B),
+    Color(0xFF262042),
+    Color(0xFFF6F3FF),
+    Color(0xFFB9B1D8),
+    Color(0xFFBDA8FF),
+    strong: Color(0xFF6A4BC4),
+    backdrop: [Color(0xFF3B1D4E), Color(0xFF0F1738)],
+    minimal: true,
+    colour: dusk,
+    kit: BubbleKit(flipped: true),
+  );
   @override
   Color get room => const Color(0xFF2A1B4A);
 
@@ -177,6 +197,8 @@ class BubbleKit extends LookKit {
     backgroundColor: context.skin.strong,
   );
 
+  @override
+  bool get darkCover => true;
   @override
   Widget cover(BuildContext context, String seed) =>
       CustomPaint(painter: KyloCover(seed));
@@ -342,6 +364,45 @@ class BubbleKit extends LookKit {
     size: size,
     color: mine ? context.skin.strong : const Color(0xFFFF5C8A),
     face: Colors.white,
+  );
+
+  @override
+  void heart(Canvas c, Offset at, double r, Color color) =>
+      paintHeart(c, at, r, color);
+  @override
+  void burst(Canvas c, Size size, double t) => bubbleBurst(c, size, t);
+  @override
+  void shower(Canvas c, Size size, double t) => bubbleShower(c, size, t);
+  @override
+  Widget typing(BuildContext context, Animation<double> clock) =>
+      AnimatedBuilder(
+        animation: clock,
+        builder: (_, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Transform.translate(
+                  offset: Offset(
+                    0,
+                    -6 * max(0, sin((clock.value - i * .16) * 2 * pi)),
+                  ),
+                  child: CircleAvatar(
+                    radius: 4,
+                    backgroundColor: context.skin.accent,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+  @override
+  Widget toggle(BuildContext context, {required bool on}) => Switch(
+    value: on,
+    activeTrackColor: context.skin.strong,
+    activeThumbColor: context.skin.onStrong,
+    onChanged: (_) {},
   );
 
   @override

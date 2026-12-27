@@ -10,6 +10,8 @@ import '../core/models.dart';
 import '../widgets/verified_tick.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 import 'chat_themes.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
@@ -90,16 +92,24 @@ class FriendPage extends StatelessWidget {
         : const Color(0xffff8a95);
     final height = (MediaQuery.sizeOf(context).width * .51).clamp(152.0, 240.0);
     final type = Theme.of(context).textTheme;
-    final text = type.bodyLarge!.copyWith(
-      color: skin.ink,
-      fontWeight: FontWeight.w500,
-    );
-    final secondary = type.bodyMedium!.copyWith(color: skin.muted);
-    final arrow = Icon(
-      Icons.chevron_right_rounded,
-      color: skin.muted,
-      size: 21,
-    );
+    final text = type.bodyLarge!
+        .merge(skin.rowTitle)
+        .copyWith(color: skin.ink, fontWeight: FontWeight.w500);
+    final secondary = type.bodyMedium!.merge(skin.rowNote);
+    final arrow = CuteIcon(Cute.forward, color: skin.muted, size: 21);
+    // Bubble's page is one quiet list. The others have cards, as on Profile.
+    final flat = skin.kit is BubbleKit;
+    Widget card(List<Widget> rows) => flat
+        ? Column(children: rows)
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Material(
+              color: skin.card,
+              shape: skin.kit.edge(skin, 18, raised: false),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: rows),
+            ),
+          );
     Widget divider() => Divider(
       height: 1,
       indent: 60,
@@ -107,9 +117,11 @@ class FriendPage extends StatelessWidget {
       color: skin.ink.withValues(alpha: .08),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
-      ),
+      value:
+          (skin.kit.darkCover
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
         backgroundColor: skin.page,
         body: SingleChildScrollView(
@@ -131,12 +143,17 @@ class FriendPage extends StatelessWidget {
                     child: IconButton(
                       tooltip: 'Back',
                       onPressed: () => Navigator.maybePop(context),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0x5504152e),
-                      ),
-                      icon: const Icon(
-                        Icons.arrow_back_rounded,
-                        color: Colors.white,
+                      style: flat
+                          ? IconButton.styleFrom(
+                              backgroundColor: const Color(0x5504152e),
+                            )
+                          : IconButton.styleFrom(
+                              backgroundColor: skin.page,
+                              shape: skin.kit.edge(skin, 24, raised: true),
+                            ),
+                      icon: CuteIcon(
+                        Cute.back,
+                        color: flat ? Colors.white : skin.ink,
                         size: 22,
                       ),
                     ),
@@ -169,11 +186,15 @@ class FriendPage extends StatelessWidget {
                           child: FriendName(
                             chat,
                             tick: 25,
-                            style: type.headlineMedium!.copyWith(
-                              color: skin.ink,
-                              letterSpacing: -.7,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: flat
+                                ? type.headlineMedium!.copyWith(
+                                    color: skin.ink,
+                                    letterSpacing: -.7,
+                                    fontWeight: FontWeight.w700,
+                                  )
+                                : skin.kit
+                                      .heading(skin, 28)
+                                      .copyWith(color: skin.ink),
                           ),
                         ),
                         if (chat.nick != null || status != null)
@@ -204,9 +225,10 @@ class FriendPage extends StatelessWidget {
                                         horizontal: 8,
                                       ),
                                     ),
-                                    icon: const Icon(
-                                      Icons.chat_bubble_outline_rounded,
-                                      size: 19,
+                                    icon: CuteIcon(
+                                      Cute.chats,
+                                      color: skin.onStrong,
+                                      size: 21,
                                     ),
                                     onPressed: () => Navigator.pop(
                                       context,
@@ -243,11 +265,12 @@ class FriendPage extends StatelessWidget {
                               ],
                             ),
                           ),
-                        const SizedBox(height: 22),
-                        Divider(
-                          height: 1,
-                          color: skin.ink.withValues(alpha: .09),
-                        ),
+                        SizedBox(height: flat ? 22 : 8),
+                        if (flat)
+                          Divider(
+                            height: 1,
+                            color: skin.ink.withValues(alpha: .09),
+                          ),
                         ListTileTheme(
                           data: ListTileThemeData(
                             contentPadding: const EdgeInsets.symmetric(
@@ -262,120 +285,128 @@ class FriendPage extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              ListTile(
-                                leading: const Icon(
-                                  Icons.edit_outlined,
-                                  size: 22,
+                              card([
+                                ListTile(
+                                  leading: CuteIcon(
+                                    Cute.edit,
+                                    color: skin.ink,
+                                    size: 23,
+                                  ),
+                                  title: const Text('Nickname'),
+                                  subtitle: Text(
+                                    chat.nick ?? 'Visible to both of you',
+                                  ),
+                                  trailing: arrow,
+                                  onTap: () => _change(context),
                                 ),
-                                title: const Text('Nickname'),
-                                subtitle: Text(
-                                  chat.nick ?? 'Visible to both of you',
-                                ),
-                                trailing: arrow,
-                                onTap: () => _change(context),
-                              ),
-                              divider(),
-                              ListTile(
-                                leading: CuteIcon(
-                                  Cute.palette,
-                                  color: skin.ink,
-                                  size: 23,
-                                ),
-                                title: const Text('Chat theme'),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(theme.name, style: secondary),
-                                    const SizedBox(width: 6),
-                                    arrow,
-                                  ],
-                                ),
-                                onTap: () => _theme(context),
-                              ),
-                              divider(),
-                              SwitchListTile(
-                                secondary: CuteIcon(
-                                  Cute.nudge,
-                                  color: skin.ink,
-                                  size: 23,
-                                ),
-                                title: const Text('Merge nudges'),
-                                subtitle: const Text('Show repeats as a count'),
-                                value: chat.mergeNudges,
-                                activeTrackColor: const Color(0xff096fd5),
-                                onChanged: (v) => store.setMerge(chat, v),
-                              ),
-                              if (Invite.isValidId(chat.id)) ...[
                                 divider(),
                                 ListTile(
-                                  leading: chat.verified
-                                      ? const VerifiedTick(size: 23)
-                                      : const Icon(
-                                          Icons.qr_code_scanner_rounded,
-                                          size: 22,
-                                        ),
-                                  title: Text(
-                                    chat.verified
-                                        ? 'Verified by you'
-                                        : 'Verify identity',
+                                  leading: CuteIcon(
+                                    Cute.palette,
+                                    color: skin.ink,
+                                    size: 23,
                                   ),
-                                  subtitle: Text(switch ((
-                                    chat.verified,
-                                    chat.verifiedMe,
-                                  )) {
-                                    (true, true) =>
-                                      '${chat.title} verified you too',
-                                    (true, false) =>
-                                      '${chat.title} has not verified you yet',
-                                    (false, true) =>
-                                      '${chat.title} verified you. Now scan them',
-                                    _ => 'Scan their code in person',
-                                  }),
-                                  trailing: arrow,
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => VerifyContact(chat),
+                                  title: const Text('Chat theme'),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(theme.name, style: secondary),
+                                      const SizedBox(width: 6),
+                                      arrow,
+                                    ],
+                                  ),
+                                  onTap: () => _theme(context),
+                                ),
+                                divider(),
+                                ToggleRow(
+                                  leading: CuteIcon(
+                                    Cute.nudge,
+                                    color: skin.ink,
+                                    size: 23,
+                                  ),
+                                  title: const Text('Merge nudges'),
+                                  subtitle: const Text(
+                                    'Show repeats as a count',
+                                  ),
+                                  value: chat.mergeNudges,
+                                  onChanged: (v) => store.setMerge(chat, v),
+                                ),
+                                if (Invite.isValidId(chat.id)) ...[
+                                  divider(),
+                                  ListTile(
+                                    leading: chat.verified
+                                        ? const VerifiedTick(size: 23)
+                                        : const Icon(
+                                            Icons.qr_code_scanner_rounded,
+                                            size: 22,
+                                          ),
+                                    title: Text(
+                                      chat.verified
+                                          ? 'Verified by you'
+                                          : 'Verify identity',
+                                    ),
+                                    subtitle: Text(switch ((
+                                      chat.verified,
+                                      chat.verifiedMe,
+                                    )) {
+                                      (true, true) =>
+                                        '${chat.title} verified you too',
+                                      (true, false) =>
+                                        '${chat.title} has not verified you yet',
+                                      (false, true) =>
+                                        '${chat.title} verified you. Now scan them',
+                                      _ => 'Scan their code in person',
+                                    }),
+                                    trailing: arrow,
+                                    onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => VerifyContact(chat),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                              if (chat.messages.isNotEmpty) ...[
-                                Divider(
-                                  height: 20,
-                                  color: skin.ink.withValues(alpha: .09),
-                                ),
-                                ListTile(
-                                  leading: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: danger,
-                                    size: 23,
-                                  ),
-                                  title: Text(
-                                    'Clear chat',
-                                    style: text.copyWith(color: danger),
-                                  ),
-                                  onTap: () => _clear(context),
-                                ),
-                              ],
-                              if (!chat.isDemo)
-                                ListTile(
-                                  leading: Icon(
-                                    Icons.block_rounded,
-                                    color: danger,
-                                    size: 23,
-                                  ),
-                                  title: Text(
-                                    'Block ${chat.title}',
-                                    style: text.copyWith(color: danger),
-                                  ),
-                                  onTap: () async {
-                                    final nav = Navigator.of(context);
-                                    if (await askBlock(context, chat)) {
-                                      nav.popUntil((r) => r.isFirst);
-                                    }
-                                  },
-                                ),
+                                ],
+                              ]),
+                              if (chat.messages.isNotEmpty || !chat.isDemo)
+                                card([
+                                  if (chat.messages.isNotEmpty) ...[
+                                    if (flat)
+                                      Divider(
+                                        height: 20,
+                                        color: skin.ink.withValues(alpha: .09),
+                                      ),
+                                    ListTile(
+                                      leading: CuteIcon(
+                                        Cute.trash,
+                                        color: danger,
+                                        size: 23,
+                                      ),
+                                      title: Text(
+                                        'Clear chat',
+                                        style: text.copyWith(color: danger),
+                                      ),
+                                      onTap: () => _clear(context),
+                                    ),
+                                  ],
+                                  if (!chat.isDemo)
+                                    ListTile(
+                                      leading: Icon(
+                                        Icons.block_rounded,
+                                        color: danger,
+                                        size: 23,
+                                      ),
+                                      title: Text(
+                                        'Block ${chat.title}',
+                                        style: text.copyWith(color: danger),
+                                      ),
+                                      onTap: () async {
+                                        final nav = Navigator.of(context);
+                                        if (await askBlock(context, chat)) {
+                                          nav.popUntil((r) => r.isFirst);
+                                        }
+                                      },
+                                    ),
+                                ]),
                             ],
                           ),
                         ),
@@ -443,11 +474,9 @@ class _NamePickerState extends State<_NamePicker> {
                 Text(
                   'What do you call ${widget.chat.name}?',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: context.skin.ink,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: context.skin.kit
+                      .heading(context.skin, 20)
+                      .copyWith(color: context.skin.ink),
                 ),
                 const SizedBox(height: 14),
                 PillField(

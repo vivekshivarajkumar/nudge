@@ -547,14 +547,12 @@ class _Row extends StatelessWidget {
                 : Icon(action, color: skin.accent),
             onTap: onTap,
           )
-        : SwitchListTile(
-            contentPadding: padding,
-            secondary: leading,
+        : ToggleRow(
+            padding: padding,
+            leading: leading,
             title: label,
             subtitle: sub,
             value: value,
-            activeTrackColor: skin.strong,
-            activeThumbColor: skin.onStrong,
             onChanged: onChanged,
           );
   }

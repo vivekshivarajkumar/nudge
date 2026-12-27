@@ -160,7 +160,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final unread = store.visibleChats.where((c) => c.unread > 0).length;
-    final skin = store.hiddenOpen ? Skin.hidden : store.skin;
+    // Hidden mode keeps your look. Bubble turns dark, the others show it by
+    // "Lock now" and by their mark.
+    final skin = store.hiddenOpen && store.kit.id == 'bubble'
+        ? Skin.hidden
+        : store.skin;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: skin.bars.clear,
       child: HeartReveal(
