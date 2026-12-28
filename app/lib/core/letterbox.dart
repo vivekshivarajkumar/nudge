@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'road.dart';
+
 /// Leaves mail in somebody's mailbox. It never says who is writing, and shares
 /// no connection with the ones that sign in.
 class Letterbox {
@@ -12,9 +14,7 @@ class Letterbox {
 
   /// One for each person, so that no connection ties two of them together.
   final _lines = <String, HttpClient>{};
-  HttpClient _line(String peer) => _lines[peer] ??= HttpClient()
-    ..userAgent = null
-    ..connectionTimeout = const Duration(seconds: 10);
+  HttpClient _line(String peer) => _lines[peer] ??= Road.client('to-$peer');
 
   /// The server's answer, or 0 when there was none.
   Future<int> post(
@@ -83,9 +83,7 @@ class Letterbox {
   }
 
   void close() {
-    for (final line in _lines.values) {
-      line.close(force: true);
-    }
+    _lines.values.forEach(Road.done);
     _lines.clear();
   }
 }

@@ -327,7 +327,7 @@ class _ChatScreenState extends State<ChatScreen>
           both && chat.group != null
               ? 'Copies that somebody already saved will remain.'
               : both
-              ? 'Deleting for both requires an updated Nudge on both phones. Copies already saved will remain.'
+              ? 'Copies that they already saved will remain.'
               : 'This removes ${one ? "the message" : "these nudges"} from your phone only.',
         ),
         actions: [
@@ -1196,6 +1196,11 @@ class _Composer extends StatelessWidget {
                                     maxLines: 4,
                                     inputFormatters: [
                                       LengthLimitingTextInputFormatter(4000),
+                                      // One emoji can be many letters.
+                                      TextInputFormatter.withFunction(
+                                        (old, now) =>
+                                            fitsPacket(now.text) ? now : old,
+                                      ),
                                     ],
                                     textCapitalization:
                                         TextCapitalization.sentences,

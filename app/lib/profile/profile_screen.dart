@@ -20,6 +20,9 @@ import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
 import '../widgets/common.dart';
 import '../widgets/nudge_orb.dart';
+import 'licences.dart';
+import '../chats/set_up.dart';
+import '../core/tor.dart';
 import 'log_out.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -243,20 +246,17 @@ class ProfileScreen extends StatelessWidget {
                                 );
                               },
                             ),
-                          if (Phone.android ||
-                              store.hasPattern ||
-                              store.server != null)
-                            _Row(
-                              Cute.profile,
-                              'Advanced settings',
-                              mark: Icons.tune_rounded,
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const _AdvancedSettings(),
-                                ),
+                          _Row(
+                            Cute.profile,
+                            'Advanced settings',
+                            mark: Icons.tune_rounded,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const _AdvancedSettings(),
                               ),
                             ),
+                          ),
                           _Row(
                             Cute.profile,
                             'Log out',
@@ -405,6 +405,15 @@ class _AdvancedSettings extends StatelessWidget {
                       ],
                     ),
                   ),
+                if (Tor.here || store.profile.hideAddress)
+                  _Row(
+                    Cute.lock,
+                    'Hide my IP address',
+                    mark: Icons.public_off_rounded,
+                    note: addressNote(store),
+                    value: store.profile.hideAddress,
+                    onChanged: store.hideAddress,
+                  ),
                 if (Phone.android)
                   _Row(
                     Cute.bell,
@@ -424,6 +433,12 @@ class _AdvancedSettings extends StatelessWidget {
                     note: 'What Nudge used this month. No names, no messages',
                     onTap: () => _shareBattery(store, battery),
                   ),
+                _Row(
+                  Cute.profile,
+                  'Licenses',
+                  mark: Icons.description_outlined,
+                  onTap: () => openLicences(context),
+                ),
               ],
             ),
             if (store.hasPattern)

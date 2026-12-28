@@ -1,35 +1,103 @@
 import 'package:flutter/material.dart';
 
-import '../core/haptics.dart';
 import '../core/phone.dart';
+import '../core/road.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../core/tor.dart';
 import '../looks/look_kit.dart';
-import '../widgets/nudge_orb.dart';
+import '../widgets/cute_icons.dart';
 
-/// One setting that changes how Nudge feels, above the invite in the chat
-/// list. An answer brings the next one. Answered or swiped away, it never
-/// comes back. All of them stay in Profile.
+/// What "Hide my IP address" is doing right now.
+String addressNote(Store store) => !store.profile.hideAddress
+    ? 'Uses Tor. Slower, and may need more battery'
+    : Road.blocked
+    ? 'Tor could not start, so you are offline'
+    : Road.up && store.online
+    ? 'On. The server does not see it'
+    : 'Connecting through Tor';
+
+/// Always right above the invite, as a row of the list and lined up with it.
+class AddressRow extends StatelessWidget {
+  const AddressRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context), on = store.profile.hideAddress;
+    if (!Tor.here && !on) return const SizedBox.shrink();
+    return context.skin.kit.row(
+      context,
+      index: -1,
+      last: false,
+      // In the colours of the row, which may differ from the page's.
+      child: Builder(
+        builder: (row) {
+          final skin = row.skin;
+          return MergeSemantics(
+            child: Semantics(
+              toggled: on,
+              child: InkWell(
+                onTap: () => store.hideAddress(!on),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      skin.kit.inviteMark(
+                        row,
+                        54,
+                        icon: Icon(
+                          Icons.public_off_rounded,
+                          size: 24,
+                          color: skin.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Hide my IP address', style: skin.rowTitle),
+                            const SizedBox(height: 2),
+                            Text(addressNote(store), style: skin.rowNote),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ExcludeSemantics(
+                        child: IgnorePointer(
+                          child: skin.kit.toggle(row, on: on),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Switches worth turning on, in the chat list. Each goes once it is on, or
+/// when it is swiped away. All of them stay in Profile.
 class SetUpCard extends StatefulWidget {
   const SetUpCard({super.key});
   @override
   State<SetUpCard> createState() => _SetUpCardState();
 }
 
-typedef _Step = ({
-  String id,
-  String title,
-  String note,
-  bool on,
-  ValueChanged<bool> set,
-  Orb orb,
-  OrbMood mood,
-});
-
 class _SetUpCardState extends State<SetUpCard> with WidgetsBindingObserver {
   /// Whether Android lets Nudge run while the phone sleeps. Null until known,
-  /// so that no other card flashes by first.
+  /// so that nothing flashes by first.
   bool? _onTime;
+
+  /// Just switched on: stays for a moment, so that one sees it happen.
+  var _justOn = false;
 
   @override
   void initState() {
@@ -55,21 +123,20 @@ class _SetUpCardState extends State<SetUpCard> with WidgetsBindingObserver {
     if (mounted && free != _onTime) setState(() => _onTime = free);
   }
 
-  void _done(Store store, String id) =>
-      store.saveProfile((p) => p.swiped = {...p.swiped, id});
+  static void _swiped(Store store, String id, bool yes) => store.saveProfile(
+    (p) => p.swiped = yes ? {...p.swiped, id} : ({...p.swiped}..remove(id)),
+  );
 
-  void _answer(Store store, _Step step, bool on) {
-    if (step.id == 'time') {
-      // Goes by itself once Android says yes.
-      on ? Phone.askBatteryFree() : _done(store, step.id);
-      return;
-    }
-    if (step.on != on) step.set(on);
-    _done(store, step.id);
+  Future<void> _seen(Store store, bool on) async {
+    setState(() => _justOn = on);
+    _swiped(store, 'seen', on);
+    store.saveProfile((p) => p.shareSeen = on);
+    await Future.delayed(const Duration(milliseconds: 900));
+    if (mounted) setState(() => _justOn = false);
   }
 
   void _swipe(Store store, String id) {
-    _done(store, id);
+    _swiped(store, id, true);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -78,137 +145,73 @@ class _SetUpCardState extends State<SetUpCard> with WidgetsBindingObserver {
           persist: false,
           action: SnackBarAction(
             label: 'Undo',
-            onPressed: () =>
-                store.saveProfile((p) => p.swiped = {...p.swiped}..remove(id)),
+            onPressed: () => _swiped(store, id, false),
           ),
         ),
       );
   }
 
-  _Step? _next(Store store) {
-    final p = store.profile;
-    final List<_Step> steps = [
-      if (_onTime == false)
-        (
-          id: 'time',
-          title: 'Get nudges on time?',
-          note: 'Let them reach you even while your phone sleeps.',
-          on: false,
-          set: (_) {},
-          orb: Orb.blue,
-          mood: OrbMood.sleepy,
-        ),
-      (
-        id: 'seen',
-        title: 'Show seen, typing and online?',
-        note: 'You see theirs, and they see yours.',
-        on: p.shareSeen,
-        set: (v) => store.saveProfile((p) => p.shareSeen = v),
-        orb: Orb.aqua,
-        mood: OrbMood.wink,
-      ),
-      (
-        id: 'sounds',
-        title: 'Hear your nudges?',
-        note: 'A little sound for nudges and new messages.',
-        on: p.sounds,
-        set: (v) => store.saveProfile((p) => p.sounds = v),
-        orb: Orb.sunset,
-        mood: OrbMood.laugh,
-      ),
-      (
-        id: 'vibration',
-        title: 'Feel your nudges?',
-        note: 'Your phone buzzes when somebody nudges you.',
-        on: p.vibration,
-        set: (v) {
-          store.saveProfile((p) => p.vibration = v);
-          if (v) Haptics.play(Haptic.tap);
-        },
-        orb: Orb.mint,
-        mood: OrbMood.surprised,
-      ),
-      (
-        id: 'hidden',
-        title: 'Ring for hidden chats?',
-        note: 'You hear that something came, never from whom.',
-        on: p.ringForHidden,
-        set: (v) => store.saveProfile((p) => p.ringForHidden = v),
-        orb: Orb.blue,
-        mood: OrbMood.wink,
-      ),
-    ];
-    return steps.where((s) => !p.swiped.contains(s.id)).firstOrNull;
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context), skin = context.skin;
-    final step = _onTime == null ? null : _next(store);
+    final p = store.profile;
+    Widget row(
+      String id,
+      Widget icon,
+      String title,
+      String note,
+      bool on,
+      ValueChanged<bool> set,
+    ) => Semantics(
+      key: ValueKey(id),
+      onDismiss: () => _swipe(store, id),
+      child: Dismissible(
+        key: ValueKey(id),
+        onDismissed: (_) => _swipe(store, id),
+        child: ToggleRow(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          leading: icon,
+          title: Text(title, style: skin.rowTitle),
+          subtitle: Text(note, style: skin.rowNote),
+          value: on,
+          onChanged: set,
+        ),
+      ),
+    );
+    final rows = [
+      if (_justOn || !p.shareSeen && !p.swiped.contains('seen'))
+        row(
+          'seen',
+          CuteIcon(Cute.seen, color: skin.accent),
+          'Seen, typing and online',
+          'Share these with each other',
+          p.shareSeen,
+          (v) => _seen(store, v),
+        ),
+      if (_onTime == false && !p.swiped.contains('time'))
+        row(
+          'time',
+          Icon(Icons.battery_saver_rounded, color: skin.accent),
+          'Get nudges on time',
+          'Turns off battery optimization for Nudge',
+          false,
+          // Goes by itself once Android says yes.
+          (_) => Phone.askBatteryFree(),
+        ),
+    ];
     return AnimatedSize(
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
-      child: step == null
+      child: _onTime == null || rows.isEmpty
           ? const SizedBox(width: double.infinity)
           : Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Semantics(
-                onDismiss: () => _swipe(store, step.id),
-                child: Dismissible(
-                  key: ValueKey(step.id),
-                  onDismissed: (_) => _swipe(store, step.id),
-                  child: Material(
-                    color: skin.card,
-                    shape: skin.kit.edge(skin, 24, raised: false),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              LookFigure(
-                                size: 58,
-                                orb: step.orb,
-                                mood: step.mood,
-                                gaze: 1,
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(step.title, style: skin.rowTitle),
-                                    const SizedBox(height: 2),
-                                    Text(step.note, style: skin.rowNote),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextButton(
-                                  onPressed: () => _answer(store, step, false),
-                                  child: Text(step.on ? 'Turn off' : 'Not now'),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: FilledButton(
-                                  onPressed: () => _answer(store, step, true),
-                                  child: Text(step.on ? 'Keep on' : 'Turn on'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              child: Material(
+                color: skin.card,
+                shape: skin.kit.edge(skin, 24, raised: false),
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: rows),
               ),
             ),
     );

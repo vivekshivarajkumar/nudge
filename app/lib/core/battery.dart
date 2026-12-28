@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'crypto.dart';
 import 'phone.dart';
+import 'road.dart';
 
 /// What the connections did since the app was started. No names and no IDs.
 typedef Effort = ({int open, int all, int breaks, int sent, int got});
@@ -30,6 +31,7 @@ class BatteryLog {
     // Only while not charging, and zero when the phone does not say.
     'cpu_battery_ms', 'radio_ms',
     'cpu_uah', 'wifi_uah', 'mobile_uah',
+    'tor', // now
   ];
 
   List<List<Object?>> _rows = [];
@@ -100,6 +102,7 @@ class BatteryLog {
         more('cpuPower') ~/ 3600,
         more('wifiPower') ~/ 3600,
         more('mobilePower') ~/ 3600,
+        Road.hidden ? 1 : 0,
       ];
       _open.reset();
       // The first time there is nothing to compare with.

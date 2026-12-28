@@ -11,6 +11,8 @@ One post-quantum double ratchet for every pair of phones, and a separate ID and 
 
 As of 28 December 2026. It is live: the server is updated, and Nudge 2.1.1 is offered to everybody as an update. In it, **people removed from a group always stay out, and invite links end after 24 hours**.
 
+**The next version is described here.** It has one form of everything and no exceptions for older versions, so everybody has to update before they can write to each other again. Friends and chats stay. What is new in it is marked "not released yet".
+
 **Built, and its tests pass**
 
 | Part | What the tests try | Tests |
@@ -23,23 +25,27 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.1.1 is of
 | Disappearing messages | [24 hours, 7 days or never](../app/lib/core/ageing.dart) for each chat, only admins in groups, a changed clock, restarts | [in here](../app/test/ageing_test.dart) |
 | ["Nudge is starting fresh"](../app/lib/splash/fresh_start_screen.dart) | nothing is deleted before you tap; name, picture, theme and packs stay; a phone that dies halfway | [5](../app/test/fresh_start_test.dart) |
 | [Server](../server/src) | who gets in, what it stores, limits, sleeping phones | 35 on Node, 25 on local Cloudflare |
-| Equal sizes (2.0.1) | texts, reactions, receipts, theme, name and time changes, group messages and lists: all exactly 4,096 bytes; voice of any length in equal pieces; the change from 2.0.0, with the original code of 2.0.0 on one side | [in here](../app/test/hidden_sender_test.dart) and [here](../app/test/ratchet_test.dart) |
+| Equal sizes (2.0.1) | texts, reactions, receipts, theme, name and time changes, group messages and lists: all exactly 4,096 bytes; voice of any length in equal pieces; what is too long is refused | [in here](../app/test/hidden_sender_test.dart) and [here](../app/test/ratchet_test.dart) |
 | Two switches (2.0.1) | "Delivered" off: everything else goes on as before, also expiry, reconnecting and "seen"; names and messages hidden in notifications | [in here](../app/test/hidden_sender_test.dart), and on the emulator |
 | Names per friend (2.1.0) | a friend or group with its own name and picture never hears the usual one, also after a profile change; the dice; the screens in every theme | [names](../app/test/names_test.dart), [screens](../app/test/name_screens_test.dart) |
 | Privacy checks (2.1.0) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
 | Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
-| Removed stays removed (2.1.1) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists; together with phones that still have 2.1.0 | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_keeper_test.dart) |
-| Who starts in a group (**not released yet**) | somebody with a member's identity key gets nowhere; leaving and removing while the other phone is off; restarts; phones that still have 2.1.1; the note on the screen | [group chat](../app/test/group_chat_test.dart), [ratchet](../app/test/ratchet_test.dart), [screen](../app/test/group_screens_test.dart) |
+| Removed stays removed (2.1.1) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_keeper_test.dart) |
+| Who starts in a group (**not released yet**) | somebody with a member's identity key gets nowhere; leaving and removing while the other phone is off; restarts; the note on the screen | [group chat](../app/test/group_chat_test.dart), [ratchet](../app/test/ratchet_test.dart), [screen](../app/test/group_screens_test.dart) |
 | Links end after 24 hours (2.1.1) | opened in time while this phone was off, opened too late, the app left open, a code on the screen | [7](../app/test/link_expiry_test.dart) |
+| What the chat notices (**not released yet**) | a server that throws messages away; a copied phone that writes; different texts for different members; an admin who gives out false keys; a new waiting key every week; no false alarms after restarts and lost connections | [missing](../app/test/missing_test.dart), [group chat](../app/test/group_chat_test.dart), [rules](../app/test/groups_test.dart) |
+| [Hide my IP address](../app/lib/core/road.dart) (**not released yet**) | with the switch on, every connection comes out of Tor, and each mailbox and friend has a path of its own; without Tor nothing leaves the phone; quick switching; other apps cannot use the tunnel | [6](../app/test/road_test.dart), and on the emulator |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 737 tests, and all of them pass. They run on a computer, with a real server and real connections.
+The whole app suite is 770 tests, and all of them pass. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
+- "Hide my IP address" with the real Tor and the live server, in the next version: a link, a new friend and messages both ways; the network off and on again; a restart; off again. While it was on, the phone had connections to Tor only, and none to the server.
 - Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
 - Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
 - Making a group, joining it, writing both ways.
+- The next version over 2.1.1, with a test server, before the forms for older versions were taken out: chats, a group and a waiting message stayed. A message that the server threw away was noticed, both phones showed the same group code, and a copied phone that wrote set off the notice.
 - 2.1.1 installed over the released 2.1.0, with the live server: the chat and the group stayed, and both went on writing in each.
 - 2.1.0 installed over the released 2.0.1, with the live server: the chat stayed, a message that waited arrived, and both went on writing in it. A friend who was added with a rolled name sees only that name. The group sees another one.
 - 2.0.1 with 2.0.0, over the live server: the published 2.0.0 with an updated friend (texts, a voice, a reaction, a group), then updating it while mail was waiting, and an updated phone adding a friend who still has 2.0.0. Nothing was lost, and chats, friends and the group stayed.
@@ -55,7 +61,7 @@ The whole app suite is 737 tests, and all of them pass. They run on a computer, 
 | Doing nothing, in the background | a third of that: the connection is checked once a minute. After a silent break of the network it can take up to two minutes to notice |
 | A day of doing nothing, with the headers of the network | about 3 MB, worked out from the above. 1.5.0 needs about 1 MB |
 
-Battery has not been measured. Each phone now notes every half hour what Nudge used, by Android's own count: processor, mobile radio, data, connections, and how full the battery is. It keeps a month. Nothing is sent by itself. **Profile, Advanced settings, Send battery report** makes a file to share. It has the kind of phone in it and counts of connections and packets, and no names, IDs, messages or dates.
+Battery has not been measured. Each phone now notes every half hour what Nudge used, by Android's own count: processor, mobile radio, data, connections, how full the battery is, and in the next version whether Tor was on. It keeps a month. Nothing is sent by itself. **Profile, Advanced settings, Send battery report** makes a file to share. It has the kind of phone in it and counts of connections and packets, and no names, IDs, messages or dates.
 
 **Missing**
 
@@ -63,7 +69,6 @@ Battery has not been measured. Each phone now notes every half hour what Nudge u
 | --- | --- |
 | A run on a real Android phone | not done |
 | Battery | the report is built in, the numbers from real phones are missing |
-| Equal sizes between everybody | from 12 January 2027. Until then, friends who still have 2.0.0 get packets they can read, see [below](#known-limits) |
 | Trial with a few people before the release | skipped: 2.0.0 went to everybody on 28 December 2026 |
 
 **Found on the way and fixed**
@@ -106,8 +111,6 @@ Nothing is signed. Your friend knows a message is from you because only the two 
 
 Together that is exactly 4,096 bytes for nearly everything. What does not fit takes 8,192 or 16,384 instead. Every piece of a voice message, photo or sticker takes 45,056, also the last one. So the server sees how many pieces there are, and not how long a text is or whether it is a text at all.
 
-**Friends who still have 2.0.0** cannot read these lengths. They would lose the message without a word. So 2.0.1 writes to them in a form they can read, 4,050 bytes and 4,098 for the first packets, until the first word from their updated phone shows that they can. From 12 January 2027 everybody gets 4,096, and whoever still has 2.0.0 then misses messages from updated friends.
-
 ## A mailbox for each friend
 
 Every invite link makes a new ID with a mailbox of its own. The phone that opens the link makes one too, and so does everybody in every group.
@@ -130,7 +133,7 @@ A group message is the same message sent to each member through the ratchet the 
 - **Who starts (not released yet):** when two members write to each other for the first time, the phone that answers checks the other one with the quantum-safe key that the member list has for it. Until that is done, a message shows "Not confirmed yet" in front of its time, and goodbyes, lists, reactions and deletions wait. A phone that leaves or removes somebody stays reachable until the check is answered, for four days at most.
 - **Comparing the group (not released yet):** an admin with a changed app could give two members false keys for each other and sit between them. "Compare the group" on the group page has a code to scan and 60 digits to read out. They are the same on two phones only if both have the same people with the same keys.
 - **Different texts (not released yet):** every group message carries short fingerprints of the last six messages its writer got from others. If yours is different, the chat says who wrote it and who has another version. It cannot say which of the two is wrong. Members learn from this what others have received.
-- **The key that others start with (not released yet):** from 1 February 2027 every phone makes a new one each week, tells the members through their ratchets, and deletes the old one four days later.
+- **The key that others start with (not released yet):** every phone makes a new one each week, tells the members through their ratchets, and deletes the old one four days later.
 - **Admins among each other (not released yet):** an admin can only change or remove another admin who came after them. So two of them can never do it to each other at the same moment. The one who made the group stays an admin until they leave.
 - **Who wrote it:** every message ID is bound to its writer. A member cannot write, edit or delete as somebody else.
 - **Cost:** a text to 9 others is about 36 KB, and a picture goes out 9 times. The limit is 32 people.
@@ -139,11 +142,10 @@ A group message is the same message sent to each member through the ratchet the 
 
 These come with the design. They are not on the list of missing parts.
 
-- **Network addresses.** The server sees them, and when each mailbox is used. From that it can guess which mailboxes are one phone and who is talking. It is only never told.
+- **Network addresses.** The server sees them, and when each mailbox is used. From that it can guess which mailboxes are one phone and who is talking. It is only never told. In the next version **Hide my IP address** sends everything through Tor, and the server sees another address for each mailbox. It is off until you turn it on. It does not hide when a mailbox is used, so mailboxes that come and go together can still be guessed to be one phone. Whoever runs your network can see that you use Tor. Web pages and videos open without it, and Nudge asks first. Messages take about half a second, sometimes a few, and battery is not measured.
 - **Size.** A short text is 4 KB, of which 2.4 KB are keys and the rest is filling. A voice message of a second is 45 KB, as much as one that fills a whole piece.
-- **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
+- **What sizes still say.** Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
 - **Groups can be guessed.** The server is not told about them, but a group's mailbox has 32 keys where a friend's has one or two, and one phone sends to several mailboxes at once.
-- **Groups up to 2.1.0:** if the admin who has been there longest misses a removal, their phone brings that person back into the group. 2.1.1 fixes this. Between two phones that both still have an older version it can happen until they update.
 - **An admin can miss that somebody left.** If no other admin knows of it, that admin still sees them in the group. In the next version their phone asks: "Meena says that Ravi is out. Remove?" Nobody is removed only because a member says so.
 - **Roles can stay different** if an admin loses the role at the moment they take it from somebody else. The admin who has been there longest can settle it by changing that role again.
 - **"Delivered"** answers most messages within a second, and that helps the server to guess who is talking. It can be turned off in Privacy.
@@ -154,11 +156,10 @@ These come with the design. They are not on the list of missing parts.
 - **Three days.** The server keeps mail that long.
 - **Disappearing messages** go from both phones, but a friend can take a screenshot or use a changed app. Hidden chats that are locked are cleaned when you open them next.
 - **Groups:**
-  - Phones with 2.1.1 or older cannot answer the check, and are let in without it until 1 February 2027. From then on they cannot start with members they have not written with before.
   - Somebody with a quantum computer who starts first in a member's name can keep that member from reaching you. Their messages stay marked, and they cannot read yours.
   - A friend's link has no such check. Whoever has a quantum computer and your link can use it, as anybody with the link can.
   - Joining waits until the phone of the person who made the link is on.
-  - The key that others start with stays the same until 1 February 2027, and from then on for up to 11 days. Somebody who steals it in that time, with your phone's other keys, can open what a new member wrote before your phone first answered.
+  - The key that others start with waits for up to 11 days. Somebody who steals it in that time, with your phone's other keys, can open what a new member wrote before your phone first answered.
   - A member with a changed app can still send different texts to different people. It only shows once one of them writes something, and not for what is inside photos, stickers and voice messages.
   - If two admins change the same thing at once, the later change counts. When that is a tie, removing somebody wins.
   - No typing, online or seen marks. Photos as profile pictures show as a drawn face.
@@ -203,4 +204,4 @@ How much a design does with how few parts. Two points for each question. We chos
 
 Session gets its points for being simple, and pays for it in the scenarios. Nudge loses one for the 4 KB of each message, and one because its link has grown to 128 characters.
 
-SimpleX's keys take about as much, but it fills every message up to about 16 KB. That hides how long a text is. Nudge fills every ordinary message up to 4 KB, for the same reason. 2.0.0 still rounds to steps of 160 bytes, so there the server sees roughly how long a text is. Signal sends its quantum-safe keys in small pieces over many messages, so its messages stay smallest.
+SimpleX's keys take about as much, but it fills every message up to about 16 KB. That hides how long a text is. Nudge fills every ordinary message up to 4 KB, for the same reason. Signal sends its quantum-safe keys in small pieces over many messages, so its messages stay smallest.

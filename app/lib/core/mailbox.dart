@@ -103,11 +103,8 @@ class Mailbox {
   bool renew(int now) {
     final had = past.length;
     past.removeWhere((p) => p.until < now);
-    // From here on nobody has a version that keeps to the first key.
-    final old = offer, on = Ratchet.checked.millisecondsSinceEpoch;
-    if (old == null ||
-        now < on ||
-        now - (offerAt ?? made) < keyLife.inMilliseconds) {
+    final old = offer;
+    if (old == null || now - (offerAt ?? made) < keyLife.inMilliseconds) {
       return past.length != had;
     }
     past.insert(0, (

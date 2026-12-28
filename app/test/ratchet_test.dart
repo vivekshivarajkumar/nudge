@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/ratchet.dart';
+import 'package:nudge/core/transport.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 final na = SodiumSumoInit.init() as SodiumSumo;
@@ -303,9 +304,6 @@ void main() {
   });
 
   test('every packet has one of four lengths', () {
-    final day = Ratchet.together;
-    addTearDown(() => Ratchet.together = day);
-    Ratchet.together = DateTime(2000);
     final (a, b) = meet();
     int sealed(Uint8List packet) => a.me.sealFor(a.peer, packet).length;
     // The first packets carry a name as well, and are no longer for it.
@@ -326,20 +324,26 @@ void main() {
     }
   });
 
-  test('a friend with 2.0.0 gets what it can read, until they update', () {
+  test('the longest text that can be written fits every packet', () {
+    // Room for the door key, and for what goes around a text.
+    final least = Ratchet.lengths.last - Ratchet.overhead - Ratchet.checkBytes;
+    expect(36000 + 16 + 4096, lessThan(least - 49));
+    expect(fitsPacket('अ' * 4000), isTrue);
+    expect(fitsPacket('अ' * 12001), isFalse);
+    expect(fitsPacket('👨‍👩‍👧‍👦' * 4000), isFalse);
+  });
+
+  test('what is too long is refused, and costs nothing', () {
     final (a, b) = meet();
-    // As 2.0.0 fills them: up to the next multiple of 160.
-    bool readable(Uint8List p, int more) =>
-        (p.length - Ratchet.overhead - more) % 160 == 0;
-    expect(a.ratchet.knowsLengths, isFalse);
-    expect(readable(a.say('hello'), 48), isTrue);
-    // [b] has seen that [a] is new, and says so with its first word.
-    expect(b.ratchet.knowsLengths, isTrue);
-    final word = b.say('hi');
-    expect(readable(word, 0), isFalse);
-    a.hear(word);
-    expect(a.ratchet.knowsLengths, isTrue);
-    expect(readable(a.say('good'), 0), isFalse);
+    for (final first in [true, false]) {
+      final most = Ratchet.lengths.last - Ratchet.overhead - 49;
+      final before = a.state;
+      expect(() => a.say('x' * (most + 1)), throwsArgumentError);
+      expect(a.state, before);
+      final longest = 'x' * (first ? most - 48 : most);
+      expect(b.hear(a.say(longest)), longest);
+      a.hear(b.say('good'));
+    }
   });
 
   test('all pieces of a file are equally long, and come back whole', () {

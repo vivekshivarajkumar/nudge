@@ -39,8 +39,14 @@ import 'models.dart';
   return name.isEmpty ? null : (invite, name);
 }
 
+/// Whether a text can go out in one piece, with all that goes around it.
+bool fitsPacket(String text) =>
+    text.length <= Envelope.longest && utf8.encode(text).length <= 36000;
+
 /// What travels inside the encryption.
 class Envelope {
+  static const longest = 16000;
+
   final String from; // proven by the ratchet
   final String name; // what the sender calls themself
   final Message message;
@@ -158,7 +164,7 @@ class Envelope {
       final kind = MsgKind.values.asNameMap()[j['k']];
       if (j['v'] != 1 || kind == null || kind.localOnly) return null;
       final reply = j['q'] as String?;
-      if (id.length > 64 || body.length > 16000) return null;
+      if (id.length > 64 || body.length > longest) return null;
       if (reply != null && reply.length > 64) return null;
       final life = j['x'] as int?;
       if (life == 0 || life != null && !lifetimes.contains(life)) return null;

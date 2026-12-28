@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/road.dart';
 import '../core/updates.dart';
 
 /// Metadata is trusted only after the whole index passes signature verification.
@@ -94,22 +95,23 @@ class StickerCatalog {
     int limit, {
     ValueChanged<int>? onDownload,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 10);
+    final client = Road.client('packs');
     try {
       final request = await client.getUrl(
         releases.server.resolve('/stickers/$file'),
       );
       request.followRedirects = false;
       final response = await request.close().timeout(
-        const Duration(seconds: 15),
+        Road.patience(const Duration(seconds: 15)),
       );
       if (response.statusCode != 200 || response.contentLength > limit) {
         throw const HttpException('Sticker download unavailable');
       }
       final bytes = BytesBuilder(copy: false);
       var last = -1;
-      await for (final chunk in response.timeout(const Duration(seconds: 15))) {
+      await for (final chunk in response.timeout(
+        Road.patience(const Duration(seconds: 15)),
+      )) {
         if (bytes.length + chunk.length > limit) {
           throw const FormatException('Download too large');
         }
@@ -122,7 +124,7 @@ class StickerCatalog {
       }
       return bytes.takeBytes();
     } finally {
-      client.close(force: true);
+      Road.done(client);
     }
   }
 }

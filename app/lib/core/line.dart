@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:xml/xml.dart';
 
 import 'mailbox.dart';
+import 'road.dart';
 
 enum _Step { open, auth, reopen, bind, ready }
 
@@ -71,6 +72,7 @@ class Line {
     if (_closed || _connecting || _socket != null) return;
     _retry?.cancel();
     _connecting = true;
+    final way = Road.client('box-${box.id}');
     try {
       final s = await WebSocket.connect(
         server.toString(),
@@ -78,7 +80,8 @@ class Line {
         // Finds the mailbox. Signing in still proves whose it is.
         headers: {'x-nudge-id': box.id},
         compression: CompressionOptions.compressionOff,
-      ).timeout(const Duration(seconds: 10));
+        customClient: way,
+      ).timeout(Road.patience(const Duration(seconds: 10)));
       if (_closed) return unawaited(s.close());
       s.pingInterval = _ping;
       _socket = s;
@@ -95,6 +98,8 @@ class Line {
       _later();
       changed(this);
     } finally {
+      // The connection has left it by now. One that is late must not stay.
+      Road.done(way);
       _connecting = false;
     }
   }

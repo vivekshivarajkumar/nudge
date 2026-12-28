@@ -236,19 +236,22 @@ class VarsityKit extends LookKit {
   }
 
   @override
-  Widget inviteMark(BuildContext context, double size) => Container(
-    width: size,
-    height: size,
-    decoration: ShapeDecoration(
-      shape: SewnBorder(seam: _wool.accent, inset: 1),
-    ),
-    child: Center(
-      child: CustomPaint(
-        size: const Size.square(24),
-        painter: _PersonAdd(_wool.accent),
-      ),
-    ),
-  );
+  Widget inviteMark(BuildContext context, double size, {Widget? icon}) =>
+      Container(
+        width: size,
+        height: size,
+        decoration: ShapeDecoration(
+          shape: SewnBorder(seam: _wool.accent, inset: 1),
+        ),
+        child: Center(
+          child:
+              icon ??
+              CustomPaint(
+                size: const Size.square(24),
+                painter: _PersonAdd(_wool.accent),
+              ),
+        ),
+      );
 
   @override
   Widget badge(BuildContext context, int count) =>

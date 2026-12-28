@@ -108,10 +108,9 @@ void main() {
 
   test('the server cannot tell from the length what something is', () async {
     final a = await person('Asha'), b = await person('Ravi');
-    // Only the first packets to somebody who might still have 2.0.0 differ.
     Wire.sizes.clear();
     await befriend(a, b);
-    expect(Wire.sizes.toSet(), {4098, 4096});
+    expect(Wire.sizes.toSet(), {4096});
     Wire.sizes.clear();
     await talk(a, b, 'k');
     await talk(b, a, 'a much longer text, ' * 50);

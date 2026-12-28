@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'browser_page.dart';
+import 'site_data.dart';
 import 'video_link.dart';
 
 /// Stands in for a video in the chat. Nothing is loaded until it is tapped, so
@@ -21,12 +22,16 @@ class VideoCard extends StatelessWidget {
     label: 'Play ${link.title}',
     excludeSemantics: true,
     child: GestureDetector(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => VideoPage(link),
-        ),
-      ),
+      onTap: () async {
+        final who = link.youtube ? 'YouTube' : 'Instagram';
+        if (!await maySeeAddress(context, who) || !context.mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => VideoPage(link),
+          ),
+        );
+      },
       child: Container(
         width: link.upright ? 176 : 252,
         height: link.upright ? 268 : 150,
@@ -91,6 +96,7 @@ class VideoPage extends StatefulWidget {
 
 class _VideoPageState extends State<VideoPage> {
   late final WebViewController _web;
+  static const home = 'https://com.fastapps.nudge/';
   var _loading = true, _failed = false;
 
   @override
@@ -104,7 +110,6 @@ class _VideoPageState extends State<VideoPage> {
           )
         : const PlatformWebViewControllerCreationParams();
     // YouTube refuses to play unless the page says which app it is in.
-    const home = 'https://com.fastapps.nudge/';
     _web = WebViewController.fromPlatformCreationParams(params)
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
@@ -136,8 +141,21 @@ class _VideoPageState extends State<VideoPage> {
     if (_web.platform case final AndroidWebViewController android) {
       android.setMediaPlaybackRequiresUserGesture(false);
     }
+    _load();
+  }
+
+  @override
+  void dispose() {
+    SiteData.close(_web);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final link = widget.link;
+    await SiteData.open(_web);
+    if (!mounted) return;
     if (link.youtube) {
-      _web.loadHtmlString(
+      await _web.loadHtmlString(
         '''
 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -146,7 +164,7 @@ class _VideoPageState extends State<VideoPage> {
         baseUrl: home,
       );
     } else {
-      _web.loadRequest(link.embed);
+      await _web.loadRequest(link.embed);
     }
   }
 

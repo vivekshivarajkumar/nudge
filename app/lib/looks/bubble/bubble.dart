@@ -176,15 +176,18 @@ class BubbleKit extends LookKit {
       Face(person.face, size: size);
 
   @override
-  Widget inviteMark(BuildContext context, double size) => CircleAvatar(
-    radius: size / 2,
-    backgroundColor: context.skin.accent.withValues(alpha: .09),
-    child: Icon(
-      Icons.person_add_alt_1_rounded,
-      color: context.skin.accent,
-      size: 24,
-    ),
-  );
+  Widget inviteMark(BuildContext context, double size, {Widget? icon}) =>
+      CircleAvatar(
+        radius: size / 2,
+        backgroundColor: context.skin.accent.withValues(alpha: .09),
+        child:
+            icon ??
+            Icon(
+              Icons.person_add_alt_1_rounded,
+              color: context.skin.accent,
+              size: 24,
+            ),
+      );
 
   @override
   Widget badge(BuildContext context, int count) => Badge.count(

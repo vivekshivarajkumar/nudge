@@ -221,19 +221,22 @@ class FrontRowKit extends LookKit {
       _Tile(person, size);
 
   @override
-  Widget inviteMark(BuildContext context, double size) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: context.skin.card,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Icon(
-      Icons.person_add_alt_1_outlined,
-      color: context.skin.accent,
-      size: 25,
-    ),
-  );
+  Widget inviteMark(BuildContext context, double size, {Widget? icon}) =>
+      Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: context.skin.card,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child:
+            icon ??
+            Icon(
+              Icons.person_add_alt_1_outlined,
+              color: context.skin.accent,
+              size: 25,
+            ),
+      );
 
   @override
   Widget badge(BuildContext context, int count) => Container(

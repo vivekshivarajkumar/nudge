@@ -1,3 +1,5 @@
+import 'package:nudge/chats/set_up.dart';
+import 'package:nudge/core/tor.dart';
 import 'package:nudge/core/vault.dart';
 import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/pack_tab.dart';
@@ -1197,6 +1199,87 @@ void main() {
     },
   );
 
+  testWidgets('Tor and the battery stay right above the invite', (t) async {
+    final s = await makeStore();
+    Tor.here = true;
+    Phone.android = true;
+    var free = false, asked = 0;
+    const phone = MethodChannel('nudge/android');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, (c) async {
+      if (c.method == 'askBatteryFree') asked++;
+      return c.method == 'batteryFree' ? free : null;
+    });
+    addTearDown(() {
+      Tor.here = false;
+      Phone.android = false;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(phone, null);
+    });
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: buildTheme(StoreScope.of(context).skin),
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                child: Column(children: [SetUpCard(), AddressRow()]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1)); // it slides open
+    final tor = find.text('Hide my IP address');
+    final time = find.text('Get nudges on time');
+    final seen = find.text('Seen, typing and online');
+    Future<void> press(Finder row) async {
+      await t.tap(row);
+      await t.pump(const Duration(milliseconds: 400));
+    }
+
+    expect(seen, findsOneWidget);
+    expect(tor, findsOneWidget);
+    expect(s.profile.hideAddress, isFalse, reason: 'off until asked');
+    await press(tor);
+    expect(s.profile.hideAddress, isTrue);
+    expect(Profile.fromJson(s.profile.toJson()).hideAddress, isTrue);
+    expect(find.text('Connecting through Tor'), findsOneWidget);
+    await press(tor);
+    expect(s.profile.hideAddress, isFalse);
+    await press(time);
+    expect(asked, 1);
+    expect(time, findsOneWidget, reason: 'Android has not said yes');
+    free = true;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump(const Duration(seconds: 1));
+    expect(time, findsNothing);
+    // Android could take it back. Swiped away, it stays away.
+    free = false;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    await t.drag(time, const Offset(700, 0));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 150));
+    }
+    expect(time, findsNothing);
+    await t.drag(tor, const Offset(700, 0));
+    await t.pump(const Duration(seconds: 1));
+    expect(tor, findsOneWidget, reason: 'this one cannot be swiped away');
+    expect(t.getTopLeft(tor).dy, greaterThan(t.getTopLeft(seen).dy));
+    await press(seen);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(seen, findsNothing);
+    expect(tor, findsOneWidget, reason: 'this one always stays');
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('first run: splash, welcome, profile, chats', (t) async {
     final s = await makeStore();
     WelcomeScreen.pick = (_) => 0;
@@ -1225,41 +1308,29 @@ void main() {
     await t.pump(const Duration(seconds: 2));
     expect(s.profile.name, 'Lini');
     expect(find.text('Shalini'), findsOneWidget);
-    // One setting at a time above the invite. An answer brings the next.
+    // A switch above the invite, until it is on or swiped away.
     Future<void> next(Future<void> Function() act) async {
       await act();
-      for (var i = 0; i < 8; i++) {
+      for (var i = 0; i < 10; i++) {
         await t.pump(const Duration(milliseconds: 150));
       }
     }
 
-    expect(find.text('Show seen, typing and online?'), findsOneWidget);
-    expect(find.text('Hear your nudges?'), findsNothing);
+    final seen = find.text('Seen, typing and online');
+    expect(seen, findsOneWidget);
     expect(s.profile.shareSeen, isFalse);
-    await next(() => t.tap(find.text('Turn on')));
-    expect(s.profile.shareSeen, isTrue);
-    expect(find.text('Show seen, typing and online?'), findsNothing);
-    final sounds = s.profile.sounds;
-    final hear = find.text('Hear your nudges?');
-    await next(() => t.drag(hear, const Offset(700, 0)));
-    expect(hear, findsNothing);
-    expect(s.profile.sounds, sounds, reason: 'swiping changes no setting');
+    await next(() => t.drag(seen, const Offset(700, 0)));
+    expect(seen, findsNothing);
+    expect(s.profile.shareSeen, isFalse, reason: 'swiping changes no setting');
     await next(() => t.tap(find.text('Undo')));
-    expect(hear, findsOneWidget);
-    await next(() => t.drag(hear, const Offset(700, 0)));
-    expect(find.text('Feel your nudges?'), findsOneWidget);
-    await next(() => t.tap(find.text('Turn off')));
-    expect(s.profile.vibration, isFalse);
-    s.saveProfile((p) => p.vibration = true);
-    await next(() => t.tap(find.text('Keep on')));
-    expect(s.profile.ringForHidden, isTrue);
-    expect(find.text('Keep on'), findsNothing, reason: 'none left');
-    expect(Profile.fromJson(s.profile.toJson()).swiped, {
-      'seen',
-      'sounds',
-      'vibration',
-      'hidden',
-    });
+    expect(seen, findsOneWidget);
+    await t.tap(seen);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(seen, findsOneWidget, reason: 'one sees it switch');
+    await next(() async {});
+    expect(s.profile.shareSeen, isTrue);
+    expect(seen, findsNothing);
+    expect(Profile.fromJson(s.profile.toJson()).swiped, {'seen'});
     await t.pump(const Duration(seconds: 6));
     await t.pump(const Duration(seconds: 1));
     await t.tap(find.text('Profile'));
@@ -1306,6 +1377,7 @@ void main() {
     expect(label.dy, closeTo(server.dy, 2));
     // Only Android tells an app what it uses.
     expect(find.text('Send battery report'), findsNothing);
+    expect(find.text('Licenses'), findsOneWidget);
     await t.pageBack();
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));

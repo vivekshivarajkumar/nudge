@@ -43,6 +43,7 @@ import 'identity.dart';
 import 'battery.dart';
 import 'chat_log.dart';
 import 'models.dart';
+import 'road.dart';
 import 'sound.dart';
 import 'theme.dart';
 import 'transport.dart';
@@ -356,6 +357,38 @@ class Store extends ChangeNotifier {
     }
     await alerts?.clearAll();
   });
+
+  /// Where Tor keeps its files. Null in tests that have no folder.
+  String? torFolder;
+  Future<void> _road = Future.value();
+
+  /// Goes through Tor from now on, or directly again. What is open is cut off
+  /// first, and nothing goes out until the new way is there.
+  Future<void> hideAddress(bool on) {
+    _hangUp();
+    saveProfile((p) => p.hideAddress = on);
+    return takeRoad();
+  }
+
+  /// Goes online the way that was chosen.
+  Future<void> takeRoad() {
+    final hide = profile.hideAddress, folder = torFolder;
+    if (folder == null) return Future.value();
+    final ready = Road.hide(hide, folder);
+    return _road = _road.then((_) async {
+      await ready;
+      if (_over || hide != profile.hideAddress) return;
+      if (transport == null) goOnline();
+      notifyListeners();
+      if (hide) {
+        unawaited(
+          Road.arrive().then((there) {
+            if (there && !_over) notifyListeners();
+          }),
+        );
+      }
+    });
+  }
 
   /// Connects to the server that was chosen, if there was one.
   void goOnline() {
@@ -1578,6 +1611,7 @@ class Store extends ChangeNotifier {
     battery?.front(true);
     if (_minutes != null) expire();
     transport?.wake();
+    if (Road.blocked) unawaited(takeRoad());
     alerts?.clearSecret();
     final c = chatById(openChatId ?? '');
     if (c == null) return;

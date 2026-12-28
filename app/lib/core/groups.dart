@@ -380,8 +380,7 @@ class Group {
   }
 
   /// What admins send. [settle] is for the [keeper], when no other way is left
-  /// to agree. Phones up to 2.1.0 only know 1, and let it undo what is newer
-  /// than the list. They read 2 like any other list.
+  /// to agree.
   Map<String, dynamic> list({bool settle = false}) => {
     'o': 'list',
     'n': name,
@@ -400,7 +399,7 @@ class Group {
               .take(_mostGone))
         m.toJson(),
     ],
-    if (settle) 'x': 2,
+    if (settle) 'x': 1,
   };
 
   void change(Member m, Role role) {
@@ -431,7 +430,7 @@ class Group {
     final settle = !first && list['x'] != null && from == keeper?.id;
     if (all.length > most * 20 || title.isEmpty || rev < 1) return false;
     if (first) {
-      // Phones up to 2.0.1 still name them.
+      // Nobody new has to hear who they were.
       for (final m in all.where((m) => !m.isIn)) {
         m.name = newFriend;
       }

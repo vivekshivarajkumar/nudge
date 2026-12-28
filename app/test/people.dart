@@ -197,6 +197,9 @@ class SlowSaving extends InMemorySharedPreferencesStore {
 class Person {
   final Account account;
   final wire = Wire();
+
+  /// Another address in front of [wire], which is on the port it is given.
+  Future<Uri> Function(int port)? front;
   late final Store store;
   static var port = 0;
 
@@ -207,14 +210,11 @@ class Person {
 
   Future<void> start(String name) async {
     await wire.start();
+    final port = wire._http.port;
+    final to = await front?.call(port) ?? Uri.parse('ws://127.0.0.1:$port/ws');
     store = await startStore(
       account,
-      line: (prefs) => XmppTransport(
-        account,
-        Uri.parse('ws://127.0.0.1:${wire._http.port}/ws'),
-        'localhost',
-        prefs,
-      ),
+      line: (prefs) => XmppTransport(account, to, 'localhost', prefs),
     );
     final fast = SharedPreferencesStorePlatform.instance;
     SharedPreferencesStorePlatform.instance = SlowSaving(await fast.getAll());

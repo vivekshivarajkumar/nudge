@@ -315,6 +315,10 @@ class _StickerTrayState extends State<StickerTray> {
                         color: skin.accent,
                       ),
                       onPressed: () async {
+                        if (!await maySeeAddress(context, 'GIPHY') ||
+                            !context.mounted) {
+                          return;
+                        }
                         final link = await Navigator.of(context).push<Uri>(
                           MaterialPageRoute(
                             builder: (_) => BrowserPage(

@@ -154,13 +154,8 @@ void main() {
         'the group is quiet',
       );
       final sizes = {...Wire.sizes};
-      // 4,098 and 4,050 only go to somebody who may still have 2.0.0.
       // A list with a first answer, which has a check, takes the second length.
-      expect(
-        {4096, 4098, 4050, 8192}.containsAll(sizes),
-        isTrue,
-        reason: '$sizes',
-      );
+      expect({4096, 8192}.containsAll(sizes), isTrue, reason: '$sizes');
 
       // A voice, long or short, is pieces of one length.
       Wire.sizes.clear();

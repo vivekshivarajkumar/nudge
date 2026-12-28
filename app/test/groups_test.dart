@@ -85,10 +85,10 @@ void main() {
     final saved = Group.fromJson(wire(there.toJson()));
     expect(saved.members[c]!.name, 'P2');
     // Somebody new knows that they are out, and nothing brings them back.
-    for (final old in [false, true]) {
+    for (final said in [false, true]) {
       final j = wire(admin.list());
-      // Phones up to 2.0.1 still say the name.
-      if (old) {
+      // Somebody may have a changed app that says the name.
+      if (said) {
         (j['m'] as List).firstWhere((m) => m['id'] == c)['n'] = 'P2';
       }
       final late = Group(me: d, joining: a);
@@ -144,8 +144,7 @@ void main() {
     newer.change(newer.members[c]!, Role.gone);
     newer.rekey(fresh);
     final phone = group(d)..take(b, wire(newer.list()));
-    // 1 is what phones up to 2.1.0 send.
-    for (final x in [null, 1, 2]) {
+    for (final x in [null, 1]) {
       for (final g in [newer, phone]) {
         g.take(a, {...wire(group(a).list()), 'x': ?x});
         expect(g.members[c]!.isIn, isFalse);

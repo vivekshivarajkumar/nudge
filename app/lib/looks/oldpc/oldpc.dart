@@ -247,13 +247,16 @@ class OldPcKit extends LookKit {
       );
 
   @override
-  Widget inviteMark(BuildContext context, double size) => SizedBox.square(
-    dimension: size,
-    child: EdgeBox(
-      _pc.up,
-      child: Center(child: PixelArt(personAdd, size: 24, color: _pc.accent)),
-    ),
-  );
+  Widget inviteMark(BuildContext context, double size, {Widget? icon}) =>
+      SizedBox.square(
+        dimension: size,
+        child: EdgeBox(
+          _pc.up,
+          child: Center(
+            child: icon ?? PixelArt(personAdd, size: 24, color: _pc.accent),
+          ),
+        ),
+      );
 
   @override
   Widget badge(BuildContext context, int count) => _count(count, 24, 20);

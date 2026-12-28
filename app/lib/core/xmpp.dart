@@ -18,6 +18,7 @@ import 'mailbox.dart';
 import 'models.dart';
 import 'ratchet.dart';
 import 'ratchets.dart';
+import 'road.dart';
 import 'transport.dart';
 
 /// Ties mailboxes, ratchets and the server together. Mail comes in over one
@@ -45,6 +46,7 @@ class XmppTransport extends ChatTransport {
 
   /// How long to wait for the server.
   static var patience = const Duration(seconds: 10);
+  Duration get _wait => Road.patience(patience);
 
   @override
   Account? mine(String peer) => boxes.of(peer)?.account;
@@ -127,10 +129,10 @@ class XmppTransport extends ChatTransport {
       _breaks++;
       // Did only this one break, or all of them?
       for (final l in up) {
-        l.ping = const Duration(seconds: 5);
+        l.ping = Road.patience(const Duration(seconds: 5));
       }
       _check?.cancel();
-      _check = Timer(const Duration(seconds: 15), _calm);
+      _check = Timer(Road.patience(const Duration(seconds: 15)), _calm);
     }
     if (_check?.isActive != true) _calm();
     _count();
@@ -240,7 +242,7 @@ class XmppTransport extends ChatTransport {
 
   /// A link only works once the server knows its key.
   Future<Invite?> _ready(Mailbox box) async {
-    if (await _listen(box).settle(patience) && box.offer != null) {
+    if (await _listen(box).settle(_wait) && box.offer != null) {
       return Invite(
         box.id,
         box.openKey,
@@ -287,7 +289,7 @@ class XmppTransport extends ChatTransport {
   void locksChanged(String peer) {
     final box = boxes.of(peer);
     if (box == null) return;
-    unawaited(_lines[box.id]?.settle(patience));
+    unawaited(_lines[box.id]?.settle(_wait));
     _lanes[_pair(box, peer)]?.kick();
   }
 
@@ -310,7 +312,7 @@ class XmppTransport extends ChatTransport {
     }
     final line = _lines[box.id];
     // Nothing was ever told about it when it has no line.
-    if (line != null && !await line.end(patience)) return; // later
+    if (line != null && !await line.end(_wait)) return; // later
     if (_closed) return;
     _lines.remove(box.id)?.close();
     await boxes.forget(box);
@@ -457,7 +459,7 @@ class XmppTransport extends ChatTransport {
     unawaited(() async {
       var got = (code: 403, key: null as Uint8List?);
       for (final door in doors) {
-        got = await _letterbox.offer(peer, door, patience: patience);
+        got = await _letterbox.offer(peer, door, patience: _wait);
         if (got.code != 403) break;
       }
       _starting.remove(pair);
@@ -701,7 +703,7 @@ class XmppTransport extends ChatTransport {
     if (news || first || spent || close || held != c.held.length) {
       await boxes.save(box);
     }
-    if (first || close) unawaited(mail.line.settle(patience));
+    if (first || close) unawaited(mail.line.settle(_wait));
     if (news) _lanes[_pair(box, peer)]?.kick();
     if (box.group case final chat? when !box.link) {
       // They are in, so what let them in is done.
@@ -868,7 +870,7 @@ class XmppTransport extends ChatTransport {
           letter.wire,
           letter.sealed,
           live: true,
-          patience: patience,
+          patience: _wait,
         ),
       );
       return;
@@ -899,7 +901,7 @@ class XmppTransport extends ChatTransport {
     while (letters.isNotEmpty && _lives(box, peer) && !isBlocked(peer)) {
       final door = box.people[peer]!.door;
       // Their answer comes to a key that the server has to know first.
-      if (!await (_lines[box.id]?.settle(patience) ?? Future.value(false)) ||
+      if (!await (_lines[box.id]?.settle(_wait) ?? Future.value(false)) ||
           door == null) {
         await rest(Duration(seconds: 1 << min(tries++, 5)));
         continue;
@@ -911,7 +913,7 @@ class XmppTransport extends ChatTransport {
         door,
         letter.wire,
         letter.sealed,
-        patience: patience * (1 + letter.sealed.length / 12000),
+        patience: _wait * (1 + letter.sealed.length / 12000),
       );
       if (_closed) return;
       if (code == 204) {
@@ -979,8 +981,7 @@ class XmppTransport extends ChatTransport {
       for (final box in ours)
         // Nobody hears of it before it can be fetched.
         if (box.offer case final offer?
-            when await (_lines[box.id]?.settle(patience) ??
-                Future.value(false)))
+            when await (_lines[box.id]?.settle(_wait) ?? Future.value(false)))
           box.group!: Ratchet.fingerprint(offer.public),
     };
   }
@@ -1053,7 +1054,7 @@ class XmppTransport extends ChatTransport {
     for (final peer in gone) {
       await ratchets.forget(box, peer);
     }
-    unawaited(_lines[box.id]?.settle(patience));
+    unawaited(_lines[box.id]?.settle(_wait));
     for (final (cipher, m) in early) {
       _serial(() => _message(m.line, cipher, m.seq, m.hour));
     }

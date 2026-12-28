@@ -216,18 +216,21 @@ class MatrixKit extends LookKit {
   }
 
   @override
-  Widget inviteMark(BuildContext context, double size) => SizedBox.square(
-    dimension: size,
-    child: CustomPaint(
-      painter: _Dashes(_tones.line, 1.5, all: true),
-      child: Center(
+  Widget inviteMark(BuildContext context, double size, {Widget? icon}) =>
+      SizedBox.square(
+        dimension: size,
         child: CustomPaint(
-          size: Size.square(24),
-          painter: _AddPerson(_tones.line),
+          painter: _Dashes(_tones.line, 1.5, all: true),
+          child: Center(
+            child:
+                icon ??
+                CustomPaint(
+                  size: Size.square(24),
+                  painter: _AddPerson(_tones.line),
+                ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   @override
   Widget badge(BuildContext context, int count) => _count(count, 13);

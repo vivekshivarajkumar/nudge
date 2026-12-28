@@ -12,3 +12,5 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+# Built by tool/build-tor.sh.
+/app/src/main/jniLibs/

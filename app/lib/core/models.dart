@@ -553,6 +553,9 @@ class Profile {
   /// Notifications say that something came, not what or from whom.
   bool hideNames;
 
+  /// Everything goes through Tor, see road.dart.
+  bool hideAddress;
+
   /// A fingerprint opens hidden chats, besides the pattern.
   bool fingerprint;
 
@@ -565,7 +568,7 @@ class Profile {
   /// Last used first.
   List<String> emojis;
 
-  /// Setting cards above the invite that you answered or swiped away.
+  /// Switches above the invite that you turned on or swiped away.
   Set<String> swiped;
 
   Profile({
@@ -577,6 +580,7 @@ class Profile {
     this.shareSeen = false,
     this.shareDelivered = true,
     this.hideNames = false,
+    this.hideAddress = false,
     this.fingerprint = false,
     int? look,
     this.style = 'bubble',
@@ -587,7 +591,6 @@ class Profile {
 
   Map<String, dynamic> toJson() => {
     'n': name,
-    'b': '', // apps up to 1.3.13 cannot start without it
     'f': face,
     's': sounds,
     'v': vibration,
@@ -595,6 +598,7 @@ class Profile {
     'ss': shareSeen,
     'sd': shareDelivered,
     'hn': hideNames,
+    'ha': hideAddress,
     'fp': fingerprint,
     'l': look,
     'k': style,
@@ -610,6 +614,7 @@ class Profile {
     shareSeen: j['ss'] ?? false,
     shareDelivered: j['sd'] ?? true,
     hideNames: j['hn'] ?? false,
+    hideAddress: j['ha'] ?? false,
     fingerprint: j['fp'] ?? false,
     look: j['l'],
     style: j['k'] ?? 'bubble',

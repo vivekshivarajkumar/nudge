@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'chat_server.dart';
 import 'crypto.dart';
 import 'phone.dart';
+import 'road.dart';
 
 /// A newer APK, announced and signed by whoever holds the release key.
 class Update {
@@ -172,8 +173,7 @@ class Updates extends ChangeNotifier {
     if (file.existsSync() && await _matches(file, u)) return file;
     if (dir.existsSync()) dir.deleteSync(recursive: true);
     dir.createSync(recursive: true);
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
+    final client = Road.client('updates');
     try {
       final request = await client.getUrl(
         server.resolve('update/apk/${u.code}'),
@@ -183,7 +183,9 @@ class Updates extends ChangeNotifier {
       final out = file.openWrite();
       var got = 0;
       try {
-        await for (final bytes in answer.timeout(const Duration(seconds: 30))) {
+        await for (final bytes in answer.timeout(
+          Road.patience(const Duration(seconds: 30)),
+        )) {
           got += bytes.length;
           if (got > u.size) throw const HttpException('wrong size');
           out.add(bytes);
@@ -201,7 +203,7 @@ class Updates extends ChangeNotifier {
         throw const HttpException('damaged download');
       }
     } finally {
-      client.close(force: true);
+      Road.done(client);
     }
     return file;
   }
@@ -211,13 +213,14 @@ class Updates extends ChangeNotifier {
       '${await sha256.bind(file.openRead()).first}' == u.sha256;
 
   Future<Uint8List?> _get(Uri uri, int max) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 10);
+    final client = Road.client('updates');
     try {
       final answer = await (await client.getUrl(uri)).close();
       if (answer.statusCode != 200) return null;
       final all = BytesBuilder();
-      await for (final part in answer.timeout(const Duration(seconds: 10))) {
+      await for (final part in answer.timeout(
+        Road.patience(const Duration(seconds: 10)),
+      )) {
         all.add(part);
         if (all.length > max) return null;
       }
@@ -225,7 +228,7 @@ class Updates extends ChangeNotifier {
     } on Exception {
       return null; // Offline. It will ask again next time.
     } finally {
-      client.close(force: true);
+      Road.done(client);
     }
   }
 }

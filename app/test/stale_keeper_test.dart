@@ -1,6 +1,5 @@
 // A keeper who missed a removal must not undo it with an exact list.
-// Found with the ProVerif work in proverif/README.md. 'x': 1 is how phones up
-// to 2.1.0 send one.
+// Found with the ProVerif work in proverif/README.md.
 import 'dart:convert';
 import 'dart:typed_data';
 

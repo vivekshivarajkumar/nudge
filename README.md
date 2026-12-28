@@ -175,6 +175,13 @@ cd app && flutter pub get && flutter test
 
 ## Licence
 
-[MIT](LICENSE). Some sticker packs use generated artwork ([prompts](app/tool/sticker-prompts.md)). Lettering in the Kylo packs is Rubik (SIL Open Font License).
+The code and the sticker packs in this repository are under the [MIT licence](LICENSE). These are not:
+
+- **The name and the logo.** The licence gives no right to call your own version "Nudge" or to use its logo.
+- **Fonts.** They keep the SIL Open Font License, see [app/assets/fonts/licences](app/assets/fonts/licences). Lettering in the Kylo packs is Rubik, under the same licence.
+- **Libraries.** Each keeps its own licence. The app lists them under Profile → Advanced settings → Licenses.
+- **The code scanner on Android** is Google ML Kit. It is not open source and has [Google's terms](https://developers.google.com/ml-kit/terms).
+
+Some sticker packs use generated artwork ([prompts](app/tool/sticker-prompts.md)).
 
 To add or publish sticker packs, see [CONTRIBUTING.md](CONTRIBUTING.md#sticker-packs).

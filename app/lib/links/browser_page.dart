@@ -3,20 +3,32 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../core/road.dart';
 import '../core/theme.dart';
 import 'giphy.dart';
+import 'site_data.dart';
 import '../main.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 
-/// Opens a link without leaving Nudge.
-Future<void> openPage(BuildContext context, Uri uri) => Navigator.of(context)
-    .push(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => BrowserPage(uri),
-      ),
+/// Android shows web pages itself, and not through Tor. So with "Hide my IP
+/// address" on, whoever opens one is asked first.
+Future<bool> maySeeAddress(BuildContext context, String who) async =>
+    !Road.hidden ||
+    await confirm(
+      context,
+      'Show your IP address?',
+      '$who opens without Tor, so it will see your IP address.',
+      'Open',
     );
+
+/// Opens a link without leaving Nudge.
+Future<void> openPage(BuildContext context, Uri uri) async {
+  if (!await maySeeAddress(context, uri.host) || !context.mounted) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute(fullscreenDialog: true, builder: (_) => BrowserPage(uri)),
+  );
+}
 
 /// Only ordinary, encrypted web pages: never app links or files on the phone.
 bool isWebPage(Uri? uri) =>
@@ -84,8 +96,19 @@ class _BrowserPageState extends State<BrowserPage> {
             return NavigationDecision.prevent;
           },
         ),
-      )
-      ..loadRequest(widget.uri);
+      );
+    _load();
+  }
+
+  Future<void> _load() async {
+    await SiteData.open(_web);
+    if (mounted) await _web.loadRequest(widget.uri);
+  }
+
+  @override
+  void dispose() {
+    SiteData.close(_web);
+    super.dispose();
   }
 
   /// Back goes to the page before, then back to the chat.

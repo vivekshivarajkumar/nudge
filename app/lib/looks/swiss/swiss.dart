@@ -219,16 +219,19 @@ class SwissKit extends LookKit {
   }
 
   @override
-  Widget inviteMark(BuildContext context, double size) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(border: Border.fromBorderSide(_line)),
-    alignment: Alignment.center,
-    child: CustomPaint(
-      size: const Size.square(24),
-      painter: _AddPerson(_tones.red),
-    ),
-  );
+  Widget inviteMark(BuildContext context, double size, {Widget? icon}) =>
+      Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(border: Border.fromBorderSide(_line)),
+        alignment: Alignment.center,
+        child:
+            icon ??
+            CustomPaint(
+              size: const Size.square(24),
+              painter: _AddPerson(_tones.red),
+            ),
+      );
 
   @override
   Widget badge(BuildContext context, int count) => _count(count, 22, 13);

@@ -192,8 +192,9 @@ abstract class LookKit {
   });
   Widget picture(BuildContext context, Person person, double size);
 
-  /// In place of a picture beside "Invite your people".
-  Widget inviteMark(BuildContext context, double size);
+  /// In place of a picture beside "Invite your people", and with another
+  /// [icon] in the row above it.
+  Widget inviteMark(BuildContext context, double size, {Widget? icon});
   Widget badge(BuildContext context, int count);
 
   /// The wide picture at the top of a friend's page, which fills its box. The

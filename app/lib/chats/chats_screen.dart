@@ -305,7 +305,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ),
                       ),
                     if (chats.isEmpty && !store.hiddenOpen)
-                      const SliverToBoxAdapter(child: SetUpCard()),
+                      const SliverToBoxAdapter(
+                        child: Column(children: [SetUpCard(), AddressRow()]),
+                      ),
                     if (chats.isEmpty)
                       SliverFillRemaining(hasScrollBody: false, child: _Empty())
                     else ...[
@@ -329,6 +331,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ),
                       if (!store.hiddenOpen) ...const [
                         SliverToBoxAdapter(child: SetUpCard()),
+                        SliverToBoxAdapter(child: AddressRow()),
                         SliverToBoxAdapter(child: _InviteRow()),
                       ],
                     ],

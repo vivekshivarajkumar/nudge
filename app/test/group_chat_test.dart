@@ -57,7 +57,7 @@ void main() {
     expect(slips, isEmpty, reason: 'sent under another ID');
     expect(
       // A list with the first answer, which has a check, takes the second.
-      {4096, 4050, 4098, 8192}.containsAll(Wire.sizes),
+      {4096, 8192}.containsAll(Wire.sizes),
       isTrue,
       reason: 'lengths ${Wire.sizes.toSet()}',
     );
@@ -911,12 +911,9 @@ void main() {
   });
 
   test('another key waits every week, and newcomers get the new one', () async {
-    final on = Ratchet.checked;
-    Ratchet.checked = DateTime.utc(2000);
     var now = DateTime.now();
     Mailboxes.clock = () => now;
     addTearDown(() {
-      Ratchet.checked = on;
       Mailboxes.clock = DateTime.now;
     });
     final a = await person('Asha');
@@ -1003,12 +1000,9 @@ void main() {
   });
 
   test('what was started with the key from before still opens', () async {
-    final on = Ratchet.checked;
-    Ratchet.checked = DateTime.utc(2000);
     var now = DateTime.now();
     Mailboxes.clock = () => now;
     addTearDown(() {
-      Ratchet.checked = on;
       Mailboxes.clock = DateTime.now;
     });
     final a = await person('Asha'), b = await person('Ravi');

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'core/phone.dart';
@@ -11,6 +12,7 @@ import 'core/alerts.dart';
 import 'core/battery.dart';
 import 'core/chat_log.dart';
 import 'core/crypto.dart';
+import 'core/road.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
 import 'core/updates.dart';
@@ -19,6 +21,7 @@ import 'splash/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Road.lay();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await _begin();
 }
@@ -38,8 +41,14 @@ Future<void> _begin() async {
   store.alerts = Alerts()..start();
   store.battery = BatteryLog(File('$folder/power/log'), account);
   await store.startAgeing();
-  // Nobody is contacted before you have chosen a server.
-  store.goOnline();
+  store.torFolder = '$folder/tor';
+  // Nobody is contacted before you have chosen a server. With Tor it takes a
+  // moment, and the app does not wait for it.
+  if (store.profile.hideAddress || Road.hidden) {
+    unawaited(store.takeRoad());
+  } else {
+    store.goOnline();
+  }
   runApp(ChatApp(store, key: UniqueKey()));
 }
 

@@ -56,20 +56,6 @@ class Ratchet {
   static const lengths = [4096, 8192, 16384, 45056];
   static const _seal = 48;
 
-  /// 2.0.0 throws away what is not filled up to a multiple of 160. This is for
-  /// friends who may still have it, until [together].
-  static const _rooms200 = [1600, 4800, 14400, 41600];
-
-  /// From here on everybody is taken to have a newer one.
-  static DateTime together = DateTime.utc(2027, 1, 12);
-
-  /// From here on every start in a group is checked. Before that, only those
-  /// from phones that say they can answer: 2.1.1 cannot.
-  static DateTime checked = DateTime.utc(2027, 2, 1);
-
-  /// Whether the friend has shown that they can read [lengths].
-  bool get knowsLengths => _s.lengths;
-
   /// Typing hearts for a phone that is off are never kept, so gaps are normal.
   /// Only the friend can make one, as the header is checked first.
   static const mostSkipped = 100000;
@@ -176,9 +162,7 @@ class Ratchet {
       );
       final plain = r.open(packet);
       if (plain == null) return null;
-      if (among && (r._s.able || !DateTime.now().isBefore(checked))) {
-        r._s.start = startOf(answer);
-      }
+      if (among) r._s.start = startOf(answer);
       return (peer: peer, ratchet: r, plain: plain);
     } catch (_) {
       return null;
@@ -235,9 +219,7 @@ class Ratchet {
     final s = _s.copy();
     if (s.sendChain == null) _turn(s);
     final counts = ByteData(_counts)
-      // There is no chain before the first one, so 1 has a meaning of its own:
-      // this phone can answer a check.
-      ..setUint32(0, s.opening ? 1 : s.before)
+      ..setUint32(0, s.before)
       ..setUint32(4, s.sent);
     final front = Uint8List.fromList([
       version,
@@ -271,18 +253,14 @@ class Ratchet {
     ]);
   }
 
-  /// What a message is filled up to, when [around] more goes with it.
-  int _room(int length, int around) {
-    final rooms =
-        _s.lengths || _s.start != null || !DateTime.now().isBefore(together)
-        ? [for (final n in lengths) n - around]
-        : _rooms200;
-    return rooms.firstWhere(
-      (n) => n > length,
-      // Nothing is this long, and the server would not take it.
-      orElse: () => (length ~/ 160 + 1) * 160,
-    );
-  }
+  /// What a message is filled up to, when [around] more goes with it. Nothing
+  /// changes when it is too long, as no key was used yet.
+  static int _room(int length, int around) => lengths
+      .map((n) => n - around)
+      .firstWhere(
+        (n) => n > length,
+        orElse: () => throw ArgumentError('Too long for a packet: $length'),
+      );
 
   /// Whether the header opens, so that this packet is from them. Only for
   /// packets after the first ones.
@@ -340,8 +318,6 @@ class Ratchet {
       );
       final end = padded.lastIndexWhere((b) => b != 0);
       if (end < 0 || padded[end] != 0x80) return null;
-      // 2.0.0 never fills up more than it has to.
-      if (padded.length != (end ~/ 160 + 1) * 160) s.lengths = true;
       _s = s;
       return Uint8List.fromList(Uint8List.sublistView(padded, 0, end));
     } catch (_) {
@@ -369,7 +345,6 @@ class Ratchet {
       if (_read(head, now) case final h?) {
         // The very first packet also brings their public key.
         s.theirs ??= h.public;
-        if (first && h.before == 1) s.able = true;
         return _skipTo(s, h.n);
       }
     }
@@ -614,11 +589,9 @@ class _State {
   Uint8List? other;
   var asked = false;
 
-  /// Whether they can answer a check. Only known while accepting.
-  var able = false;
   bool get ready => theirKey != null;
   var sent = 0, before = 0, read = 0;
-  var opening = false, lengths = false;
+  var opening = false;
   var late = <_Late>[];
 
   _State();
@@ -641,12 +614,10 @@ class _State {
     ..was = was
     ..other = other
     ..asked = asked
-    ..able = able
     ..sent = sent
     ..before = before
     ..read = read
     ..opening = opening
-    ..lengths = lengths
     ..late = [...late];
 
   Map<String, dynamic> toJson() => {
@@ -673,7 +644,6 @@ class _State {
     'counts': [sent, before, read],
     if (opening) 'opening': true,
     if (asked) 'asked': true,
-    if (lengths) 'lengths': true,
     if (late.isNotEmpty)
       'late': [
         for (final k in late)
@@ -708,7 +678,6 @@ class _State {
       ..before = before
       ..read = read
       ..opening = j['opening'] == true
-      ..lengths = j['lengths'] == true
       ..late = [
         for (final k in (j['late'] as List? ?? const []))
           _Late(base64Decode(k[0]), k[1], base64Decode(k[2]), k[3]),
