@@ -92,7 +92,7 @@ void main() {
             }
           default:
             final m = Message(MsgKind.text, 't$step', mine: r.nextBool());
-            c.messages.add(m);
+            c.put(m);
             if (!m.mine) c.seen.add(m.id);
         }
         final saving = log.save({'step': step}, chats);
@@ -215,6 +215,10 @@ void main() {
       final c = old.addFriend(inviteOf(id))!;
       for (var i = 0; i < 50; i++) {
         old.send(c, MsgKind.text, 'வணக்கம் $i 💕');
+      }
+      // What left stands above what waits.
+      for (final m in c.messages.take(3)) {
+        m.sent = true;
       }
       c.messages[3]
         ..sent = true

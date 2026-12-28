@@ -171,7 +171,8 @@ void main() {
         for (final m in back.messages)
           if (m.kind == MsgKind.text) m.body,
       ],
-      ['the secret garden', 'my secret answer', 'arrived in the dark'],
+      // The answer has not left yet.
+      ['the secret garden', 'arrived in the dark', 'my secret answer'],
     );
     expect(back.unread, 2);
   });
@@ -324,6 +325,35 @@ void main() {
     s.setHidden(s.chatById(id)!, false);
     await s.lock(); // at once
     expect(await s.files!.read(during, 1), sound, reason: 'shown again');
+  });
+
+  test('a locked chat keeps the order in which things left', () async {
+    final s = await start();
+    final id = person(), c = s.addFriend(inviteOf(id))!;
+    await s.setPattern(dots);
+    s.setHidden(c, true);
+    s.send(c, MsgKind.text, 'stuck');
+    final stuck = c.message(line.sent.last.id)!.id;
+    await calm();
+    await s.lock();
+    await hear(id, 'one');
+    await Future.delayed(const Duration(milliseconds: 5));
+    await hear(id, 'two');
+    await Future.delayed(const Duration(milliseconds: 5));
+    line.onReady();
+    line.sent.lastWhere((m) => m.id == stuck).leave();
+    line.onStored(stuck);
+    await calm();
+    await Future.delayed(const Duration(milliseconds: 5));
+    await hear(id, 'three');
+    expect(await s.unlock(dots), isTrue);
+    expect(
+      [
+        for (final m in s.chatById(id)!.messages)
+          if (m.kind == MsgKind.text) m.body,
+      ],
+      ['one', 'two', 'stuck', 'three'],
+    );
   });
 
   test('messages waiting to go out leave while it is locked', () async {

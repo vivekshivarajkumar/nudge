@@ -112,6 +112,19 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       await settle(t);
     },
   ),
+  // Something came above what was read already.
+  'late': (
+    [],
+    (t, s) async {
+      final chat = s.chatById('demo-meera')!;
+      chat.messages.firstWhere((m) => !m.mine && !m.isLine).late = Late.shown;
+      await _push((s) => ChatScreen(chat))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+      expect(find.text('A message came late'), findsOneWidget);
+    },
+  ),
   // A friend is typing, and hearts jump out of a message.
   'love': (
     [],

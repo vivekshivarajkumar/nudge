@@ -27,7 +27,7 @@ class BubbleKit extends LookKit {
   @override
   String get name => flipped ? 'Bubble dark' : 'Bubble';
   @override
-  LookGroup get group => LookGroup.couples;
+  LookGroup get group => LookGroup.social;
   @override
   List<Look> get colours => flipped ? const [] : shownLooks;
   @override

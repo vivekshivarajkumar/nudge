@@ -19,33 +19,12 @@ class LookStory extends StatelessWidget {
 
   static (String name, String ask, String answer, String thanks, String end)
   _of(LookGroup group) => switch (group) {
-    LookGroup.couples => (
-      'Asha',
-      'Reached home?',
-      'Just now. Missed you',
-      'Same. Call at 9?',
-      'Yes please',
-    ),
-    LookGroup.work => (
-      'Meera',
-      'Can we move it to 4?',
-      '4 works for me',
-      'Perfect, thank you',
-      'See you there',
-    ),
     LookGroup.hackers => (
       'Kabir',
       'build is green again',
       'what was it?',
       'one missing comma',
       'classic',
-    ),
-    LookGroup.college => (
-      'Ravi',
-      'Bunking the 9 am?',
-      'Already at the canteen',
-      'Save me a seat',
-      'Two samosas or three?',
     ),
     LookGroup.social => (
       'Divya',

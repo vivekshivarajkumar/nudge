@@ -80,9 +80,6 @@ flutter:
     - assets/licences/
   # Lettering of the looks in lib/looks. Licences are in assets/fonts/licences.
   fonts:
-    - family: Archivo
-      fonts:
-        - asset: assets/fonts/Archivo.ttf
     - family: JetBrains Mono
       fonts:
         - asset: assets/fonts/JetBrainsMono.ttf
@@ -92,25 +89,6 @@ flutter:
     - family: VT323
       fonts:
         - asset: assets/fonts/VT323.ttf
-    - family: Barlow
-      fonts:
-        - asset: assets/fonts/Barlow-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Barlow-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Barlow-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Barlow-Bold.ttf
-          weight: 700
-    - family: Graduate
-      fonts:
-        - asset: assets/fonts/Graduate.ttf
-    - family: Figtree
-      fonts:
-        - asset: assets/fonts/Figtree.ttf
-    - family: Unbounded
-      fonts:
-        - asset: assets/fonts/Unbounded.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

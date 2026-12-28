@@ -106,12 +106,14 @@ class Envelope {
     Map<String, String> heard = const {},
     int room = 0,
   }) {
+    m.leave();
     final what = {
       'v': 1,
       'id': m.id,
       'k': m.kind.name,
       'b': m.body,
-      't': m.at.millisecondsSinceEpoch,
+      't': m.wrote.millisecondsSinceEpoch,
+      'o': ?m.place,
       'n': myName,
       'p': myFace,
       if (m.reply != null) 'q': m.reply,
@@ -133,7 +135,7 @@ class Envelope {
   static const mostHeard = 6;
 
   /// How far a phone's clock may be off before its date is not believed.
-  static const _slack = Duration(minutes: 10);
+  static const _slack = Message.slack;
 
   /// When a message is from. The sender writes the time inside the encryption,
   /// and the server says in which hour ([hour], since 1970) it took it. They
@@ -151,12 +153,29 @@ class Envelope {
     return fits && said.isBefore(now) ? said : now;
   }
 
-  /// Null when the content is not something this app understands.
+  /// Where it belongs in the chat, as its writer says. Null when that cannot be
+  /// true at [now]: then it belongs where it arrives. It may be long ago, when
+  /// one member of a group gets it much later than the others. The date that
+  /// is shown still comes from [when].
+  static int? placeOf(Object? said, DateTime now) {
+    if (said is! int) return null;
+    final ago = now.millisecondsSinceEpoch - said;
+    return ago > -_slack.inMilliseconds && ago < _longest.inMilliseconds
+        ? said
+        : null;
+  }
+
+  /// Nothing waits on the server for longer.
+  static const _longest = Duration(days: 4);
+
+  /// Null when the content is not something this app understands. [clock] is
+  /// the time by the server, if this phone is far off.
   static Envelope? decode(
     String from,
     Uint8List plain, {
     int? hour,
     String to = '',
+    DateTime? clock,
   }) {
     try {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
@@ -177,7 +196,9 @@ class Envelope {
       if (kind == MsgKind.named && namedOf(body) == null) return null;
       if (kind == MsgKind.added && AddedRef.parse(body) == null) return null;
       final face = j['p'];
-      final said = DateTime.fromMillisecondsSinceEpoch(j['t'] as int);
+      final now = DateTime.now();
+      final place = placeOf(j['o'], clock ?? now);
+      final said = DateTime.fromMillisecondsSinceEpoch(place ?? j['t'] as int);
       return Envelope(
         from,
         cleanName(j['n'] as String?),
@@ -187,7 +208,8 @@ class Envelope {
           mine: false,
           id: id,
           reply: reply,
-          at: when(said, DateTime.now(), hour),
+          at: when(said, now, hour),
+          place: place,
           life: life,
         ),
         face is String && isFace(face) ? face : null,
@@ -272,6 +294,9 @@ typedef GroupSelf = ({String id, Uint8List print});
 
 /// The only seam between the app and a server.
 abstract class ChatTransport {
+  /// The time, by the server if this phone is far off.
+  DateTime get time => DateTime.now();
+
   /// Must finish saving before it completes: only then is the server told to
   /// forget the message.
   late Future<void> Function(Envelope e) onMessage;
@@ -396,8 +421,9 @@ abstract class ChatTransport {
     String as,
     String peer,
     String tag,
-    Uint8List Function() plain,
-  ) {}
+    Uint8List Function() plain, {
+    bool again = false,
+  }) {}
 
   final online = ValueNotifier(false);
   void start();

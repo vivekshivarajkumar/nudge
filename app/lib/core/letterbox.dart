@@ -12,6 +12,9 @@ class Letterbox {
         scheme: socket.scheme == 'wss' ? 'https' : 'http',
       );
 
+  /// What time it is, as the server says with every answer.
+  void Function(DateTime at)? onTime;
+
   /// One for each person, so that no connection ties two of them together.
   final _lines = <String, HttpClient>{};
   HttpClient _line(String peer) => _lines[peer] ??= Road.client('to-$peer');
@@ -41,6 +44,7 @@ class Letterbox {
         r.add(sealed);
         final answer = await r.close();
         await answer.drain<void>();
+        if (answer.headers.date case final at?) onTime?.call(at);
         return answer.statusCode;
       }().timeout(patience);
     } catch (_) {
@@ -66,6 +70,7 @@ class Letterbox {
           ..headers.set('x-nudge-to', to)
           ..headers.set('x-nudge-door', door);
         final answer = await r.close();
+        if (answer.headers.date case final at?) onTime?.call(at);
         final got = BytesBuilder();
         await for (final part in answer) {
           got.add(part);

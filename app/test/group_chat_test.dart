@@ -545,6 +545,20 @@ void main() {
         'pals_1',
       ),
     );
+    // A sticker from her own pack is no different.
+    await say_(
+      '3',
+      Envelope.encode(
+        Message(
+          MsgKind.added,
+          '${newId()}|1',
+          mine: true,
+          id: groupMessageId(hers.id),
+        ),
+        'Divya',
+        'pals_1',
+      ),
+    );
     await say_('2', utf8.encode('{"v":1,"k":"group","o":"bye"}'));
     // Meena missed the list, so somebody has to say something.
     a.store.setAdmin(a.g, a.of(c), true);
@@ -552,6 +566,10 @@ void main() {
     await until(() => c.has('send me money'), 'it came');
     Message it() => c.g.messages.firstWhere((m) => m.body == 'send me money');
     expect(it().doubt, isNotNull);
+    Iterable<Message> stickers() =>
+        c.g.messages.where((m) => m.kind == MsgKind.added);
+    await until(() => stickers().isNotEmpty, 'the sticker came');
+    expect(stickers().single.doubt, isNotNull);
     await until(
       () => his.people[hers.id]!.held.isNotEmpty,
       'the goodbye is held back',

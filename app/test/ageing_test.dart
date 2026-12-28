@@ -305,7 +305,8 @@ void main() {
       );
       pass(2 * day);
       await s.expire();
-      expect(texts(s), ['for ever', 'a week']);
+      // The first one has not left yet.
+      expect(texts(s), ['a week', 'for ever']);
       pass(5 * day);
       await s.expire();
       expect(texts(s), ['for ever']);

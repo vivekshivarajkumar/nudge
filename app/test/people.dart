@@ -65,6 +65,9 @@ class Wire {
 
   /// So many answers get lost, though the server has the mail.
   var lose = 0;
+
+  /// Whose mail does not get through.
+  bool Function(String to)? stuck;
   var down = false;
 
   Future<void> start() async {
@@ -134,6 +137,10 @@ class Wire {
     if (delay case final d?) await Future.delayed(d);
     var back = const <int>[];
     var status = swallow?.call(body.length) == true ? 204 : answer;
+    if (r.method == 'POST' &&
+        stuck?.call(r.headers.value('x-nudge-to')!) == true) {
+      status = 503;
+    }
     if (status == null) {
       final http = HttpClient();
       final on = await http.openUrl(
@@ -161,6 +168,8 @@ class Wire {
     }
     r.response
       ..statusCode = status
+      ..headers.date =
+          DateTime.now() // as every server says
       ..add(back);
     await r.response.close();
   }

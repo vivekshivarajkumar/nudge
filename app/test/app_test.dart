@@ -1,3 +1,4 @@
+import 'package:nudge/looks/all_looks.dart';
 import 'package:nudge/chats/set_up.dart';
 import 'package:nudge/core/tor.dart';
 import 'package:nudge/core/vault.dart';
@@ -568,7 +569,8 @@ void main() {
       await line.onMessage(Envelope(friendId, 'Friend', other));
       expect(chat.unread, 1);
       await restored.deleteForBoth(chat, [other]);
-      expect(chat.last, same(other));
+      expect(chat.lastPlaced, same(other), reason: 'mine still waits below');
+      expect(chat.last, same(mine));
       await retract(other.id);
       await retract(other.id);
       expect(chat.unread, 0);
@@ -2575,6 +2577,98 @@ void main() {
     await settle();
     expect(find.byKey(ValueKey(c.last!.id)), findsOneWidget);
     expect(c.messages.length, 61);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  test('a theme that is gone becomes Bubble', () async {
+    for (final id in ['swiss', 'varsity-flip', 'frontrow', 'frontrow-flip']) {
+      expect(kitById(id).id, 'bubble');
+    }
+    expect({for (final k in allLooks) k.group.label}, {'Social', 'Hackers'});
+  });
+
+  testWidgets('Chats shows news before what still waits', (t) async {
+    final s = (await t.runAsync(() => makeStore(samples: false)))!;
+    final c = s.addFriend(inviteOf(friendId))!;
+    c
+      ..put(Message(MsgKind.text, 'still waiting', mine: true))
+      ..put(Message(MsgKind.text, 'something new', mine: false))
+      ..unread = 1;
+    expect(c.last!.body, 'still waiting');
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(Skin.light),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('something new'), findsOneWidget);
+    expect(find.textContaining('still waiting'), findsNothing);
+    c.unread = 0;
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a late message is pointed at', (t) async {
+    final s = await makeStore();
+    final c = s.visibleChats.last;
+    s.clearChat(c);
+    final start = DateTime.now().subtract(const Duration(hours: 1));
+    for (var i = 0; i < 60; i++) {
+      c.messages.add(
+        Message(
+          MsgKind.text,
+          'Message $i',
+          mine: i.isEven,
+          place: start.add(Duration(minutes: i)).millisecondsSinceEpoch,
+        ),
+      );
+    }
+    // Near the end it is in sight, so nobody has to point at it.
+    final near = Message(
+      MsgKind.text,
+      'just before',
+      mine: false,
+      place: c.messages[57].place! + 1,
+    );
+    c.put(near);
+    expect(c.messages.indexOf(near), 58);
+    expect(c.cameLate(near), isFalse);
+    final late = Message(
+      MsgKind.text,
+      'from long ago',
+      mine: false,
+      place: c.messages[3].place! + 1,
+    );
+    c.put(late);
+    expect(c.messages.indexOf(late), 4);
+    expect(c.cameLate(late), isTrue);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(Skin.light), home: ChatScreen(c)),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('A message came late'), findsNothing);
+    late.late = Late.shown;
+    s.noticed(near); // draws again
+    await t.pump();
+    expect(find.text('from long ago').hitTestable(), findsNothing);
+    await t.tap(find.text('A message came late'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('from long ago').hitTestable(), findsOneWidget);
+    expect(find.text('A message came late'), findsNothing);
+    expect(late.late, Late.no);
+    await t.tap(find.byTooltip('Latest messages'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Message 59').hitTestable(), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   });

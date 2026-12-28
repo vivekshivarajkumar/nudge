@@ -68,8 +68,9 @@ class Yes extends ChatTransport {
     String as,
     String peer,
     String tag,
-    Uint8List Function() plain,
-  ) => raw.add((peer, tag));
+    Uint8List Function() plain, {
+    bool again = false,
+  }) => raw.add((peer, tag));
 }
 
 void main() {

@@ -145,7 +145,7 @@ class Store extends ChangeNotifier {
         (m) => !m.mine && !m.kind.localOnly,
       );
       if (old.contains(theirs.firstOrNull)) alerts?.clear(c.id);
-      c.unread -= theirs.take(c.unread).where(old.contains).length;
+      c.unread -= c.news.where(old.contains).length;
       final last = c.messages.where((m) => !m.isLine).lastOrNull;
       if (last != null) {
         c
@@ -474,7 +474,10 @@ class Store extends ChangeNotifier {
   List<Chat> get friends {
     // What has disappeared still counts for the order.
     int t(Chat c) => max(
-      c.last?.at.millisecondsSinceEpoch ?? 0,
+      max(
+        c.last?.at.millisecondsSinceEpoch ?? 0,
+        c.lastPlaced?.at.millisecondsSinceEpoch ?? 0,
+      ),
       c.gone ? 0 : c.lastAt?.millisecondsSinceEpoch ?? 0,
     );
     return _chats.where((c) => hiddenOpen || !c.hidden).toList()..sort(
@@ -551,7 +554,7 @@ class Store extends ChangeNotifier {
     final c = _newChat(invite.id, newFriend);
     // Tells them who opened their invite, so they get you as well.
     final hello = Message(MsgKind.hello, '', mine: true);
-    c.messages.add(hello);
+    _put(c, hello);
     _sendMessage(c, hello);
     _commit();
     return c;
@@ -788,7 +791,7 @@ class Store extends ChangeNotifier {
       final recent = c.messages.reversed.where(
         (item) => !item.mine && !item.kind.localOnly,
       );
-      if (recent.take(c.unread).contains(m)) c.unread--;
+      if (c.news.contains(m)) c.unread--;
       if (recent.firstOrNull == m) alerts?.clear(c.id);
       c.messages.remove(m);
       if (c.got == id) {
@@ -1364,7 +1367,8 @@ class Store extends ChangeNotifier {
     if (c.last case final m? when m.kind == MsgKind.theme && m.mine == mine) {
       c.messages.removeLast();
     }
-    c.messages.add(
+    _put(
+      c,
       Message(MsgKind.theme, chatThemes[theme].name, mine: mine, sent: true),
     );
   }
@@ -1481,6 +1485,9 @@ class Store extends ChangeNotifier {
   void open(Chat c) {
     openChatId = c.id;
     _sendTheme(c);
+    for (final m in c.news.where((m) => m.late == Late.news).toList()) {
+      m.late = Late.shown;
+    }
     c.unread = 0;
     alerts?.clear(c.id);
     _tellSeen(c);
@@ -1653,6 +1660,7 @@ class Store extends ChangeNotifier {
     if (to == null) return;
     final file = m.file;
     final me = _me(c);
+    _placing(c, m);
     if (file == null) {
       return to.send(c.id, m, me.name, me.face, before: _before(c, m));
     }
@@ -1714,8 +1722,10 @@ class Store extends ChangeNotifier {
               id: m.id,
               reply: m.reply,
               at: m.at,
+              place: m.place,
               life: m.life,
               ends: m.ends,
+              doubt: m.doubt,
             ),
       e.face == null ? null : _faceOf(e.from, e.face!),
       e.stamp,
@@ -1760,7 +1770,8 @@ class Store extends ChangeNotifier {
     if (c.life > 0) m.life = c.life;
     if (!c.hidden) trayHistory.sent(m, myStickers);
     _relist(c);
-    c.messages.add(m);
+    if (c.isDemo) m.place = c.nextPlace(_now);
+    c.put(m);
     if (endsNudgeFight(c)) nudgeFights.value++;
     _typedAt = null;
     if (_isSweet(c, m)) heart(m);
@@ -1773,6 +1784,22 @@ class Store extends ChangeNotifier {
     } else {
       _sendMessage(c, m);
     }
+    _commit();
+  }
+
+  // Order --------------------------------------------------------------------
+
+  DateTime get _now => transport?.time ?? DateTime.now();
+
+  /// [m] gets its place when it leaves this phone, see [Message.leave].
+  void _placing(Chat c, Message m) => m.toPlace = () => c.nextPlace(_now, m);
+
+  /// Something that happens in the chat right now.
+  void _put(Chat c, Message m) => c.put(m..place = c.nextPlace(_now));
+
+  /// The late message was looked at.
+  void noticed(Message m) {
+    m.late = Late.no;
     _commit();
   }
 
@@ -1853,7 +1880,7 @@ class Store extends ChangeNotifier {
 
   /// A line about the chat itself. It goes when the messages around it go.
   void _note(Chat c, String id, String text, {String before = ''}) {
-    final at = c.messages.indexWhere((m) => m.id == before);
+    final next = c.message(before);
     final m = Message(
       MsgKind.event,
       text,
@@ -1862,7 +1889,9 @@ class Store extends ChangeNotifier {
       id: id,
       life: c.life > 0 ? c.life : null,
     )..lives(_ageing.now);
-    c.messages.insert(at < 0 ? c.messages.length : at, m);
+    if (next == null) return _put(c, m);
+    m.place = (next.place ?? next.at.millisecondsSinceEpoch) - 1;
+    c.put(m);
   }
 
   void _unfit(String peer) {
@@ -1938,7 +1967,7 @@ class Store extends ChangeNotifier {
       c.messages.remove(m);
     }
     final m = Message(MsgKind.nick, nick ?? '', mine: mine, sent: true);
-    c.messages.add(m);
+    _put(c, m);
     if (nick != null && openChatId == c.id) heart(m);
   }
 
@@ -2159,9 +2188,13 @@ class Store extends ChangeNotifier {
       typed(c);
       return notifyListeners();
     }
-    final upTo = c.messages.lastIndexWhere((m) => m.mine && m.id == n.body);
-    if (upTo < 0) return;
-    c.messages[upTo].sent = true;
+    final it = c.messages.reversed
+        .where((m) => m.mine && m.id == n.body)
+        .firstOrNull;
+    if (it == null) return;
+    c.isOut(it, _now);
+    it.sent = true;
+    final upTo = c.messages.indexOf(it);
     final now = at ?? await _ageing.tick();
     // One the server never took cannot have arrived with the others.
     for (final m in c.messages.take(upTo + 1).where((m) => m.mine && m.sent)) {
@@ -2248,13 +2281,20 @@ class Store extends ChangeNotifier {
         return;
       }
       if (m.id != id || !m.mine) continue;
+      c.isOut(m, _now);
       m
         ..sent = true
         ..lives(_ageing.now);
       if (c.direct) c.sentLast = id;
       if (c.sealed) {
         c.messages.remove(m);
-        _vault!.put({'p': c.id, 's': id, 'a': _ageing.now}).ignore();
+        _vault!.put({
+          'p': c.id,
+          's': id,
+          'a': _ageing.now,
+          'w': ?m.place,
+          't': m.at.millisecondsSinceEpoch,
+        }).ignore();
       }
       _commit();
       return;
@@ -2298,8 +2338,10 @@ class Store extends ChangeNotifier {
     final away = alerts != null && Alerts.away;
     final onScreen = openChatId == chatId && !away;
     _relist(c);
-    c.messages.add(m);
-    if (!c.request && endsNudgeFight(c)) {
+    m.place ??= c.nextPlace(_emptying ? m.at : _now);
+    c.put(m);
+    if (c.cameLate(m)) m.late = onScreen ? Late.shown : Late.news;
+    if (!c.request && c.lastPlaced == m && endsNudgeFight(c)) {
       onScreen ? nudgeFights.value++ : c.burst = true;
     }
     if (onScreen && _isSweet(c, m)) heart(m);
@@ -2581,9 +2623,13 @@ class Store extends ChangeNotifier {
             ),
           );
         } else if (what['s'] case final String id) {
-          c.message(id)
-            ?..sent = true
-            ..lives(what['a'] as int? ?? _ageing.now);
+          if (c.message(id) case final m?) {
+            m.leftAt(what['t'] as int?, what['w'] as int?);
+            c.isOut(m, _now);
+            m
+              ..sent = true
+              ..lives(what['a'] as int? ?? _ageing.now);
+          }
         } else {
           final kind = NoteKind.values.byName(what['k']);
           await _heed(Note(kind, what['i'], what['b'], c.id), at: what['a']);

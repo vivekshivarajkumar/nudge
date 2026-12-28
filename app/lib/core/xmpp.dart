@@ -40,7 +40,27 @@ class XmppTransport extends ChatTransport {
 
   late final boxes = Mailboxes(account, prefs);
   late final ratchets = Ratchets(account, prefs);
-  late final _letterbox = Letterbox(server);
+  late final _letterbox = Letterbox(server)..onTime = _time;
+
+  /// What this phone takes for the time.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
+  /// How far that is from the time of the server, in seconds. Only the order of
+  /// messages goes by it, and only when it is really wrong.
+  late int _off = prefs.getInt('clock_off') ?? 0;
+  static const _wrong = 120;
+
+  void _time(DateTime at) {
+    final off = at.difference(clock()).inSeconds;
+    final now = off.abs() < _wrong ? 0 : off;
+    if ((now - _off).abs() < 5) return;
+    _off = now;
+    prefs.setInt('clock_off', now);
+  }
+
+  @override
+  DateTime get time => clock().add(Duration(seconds: _off));
   final _lines = <String, Line>{};
   var _closed = false;
 
@@ -757,7 +777,13 @@ class XmppTransport extends ChatTransport {
     }
     final part = Part.decode(peer, plain, box.id);
     if (part != null) return onPart(part);
-    final message = Envelope.decode(peer, plain, hour: hour, to: box.id);
+    final message = Envelope.decode(
+      peer,
+      plain,
+      hour: hour,
+      to: box.id,
+      clock: time,
+    );
     if (message == null) return;
     message.message.doubt = doubt;
     await onMessage(message);
@@ -776,6 +802,7 @@ class XmppTransport extends ChatTransport {
     friendId,
     m.id,
     () => Envelope.encode(m, myName, myFace, before: before),
+    again: true,
   );
 
   @override
@@ -798,15 +825,17 @@ class XmppTransport extends ChatTransport {
     String tag,
     Uint8List Function() plain, {
     bool live = false,
-  }) => _give(boxes.of(friend), friend, tag, plain, live: live);
+    bool again = false,
+  }) => _give(boxes.of(friend), friend, tag, plain, live: live, again: again);
 
   @override
   void sendRaw(
     String as,
     String peer,
     String tag,
-    Uint8List Function() plain,
-  ) => _give(boxes[as], peer, tag, plain);
+    Uint8List Function() plain, {
+    bool again = false,
+  }) => _give(boxes[as], peer, tag, plain, again: again);
 
   void _give(
     Mailbox? box,
@@ -814,10 +843,12 @@ class XmppTransport extends ChatTransport {
     String tag,
     Uint8List Function() plain, {
     bool live = false,
+    bool again = false,
   }) {
     if (box == null || !online.value) return;
     final data = plain();
-    _serial(() => _send(box, peer, tag, data, live));
+    final anew = again ? plain : null;
+    _serial(() => _send(box, peer, tag, data, live, anew));
   }
 
   Future<void> _send(
@@ -825,8 +856,9 @@ class XmppTransport extends ChatTransport {
     String peer,
     String id,
     Uint8List plain,
-    bool live,
-  ) async {
+    bool live, [
+    Uint8List Function()? anew,
+  ]) async {
     if (!_lives(box, peer) || isBlocked(peer) || !isFriend(peer)) return;
     final lane = _lanes[_pair(box, peer)];
     if (lane?.letters.any((l) => l.id == id) ?? false) return;
@@ -838,7 +870,7 @@ class XmppTransport extends ChatTransport {
     }
     if (r == null) return _begin(box, peer); // asks for this again
     if (r.wantsKey) return _verify(box, peer); // as well
-    await _seal(box, peer, id, r, plain, live: live);
+    await _seal(box, peer, id, r, plain, live: live, anew: anew);
   }
 
   Future<void> _seal(
@@ -848,18 +880,10 @@ class XmppTransport extends ChatTransport {
     Ratchet r,
     List<int> plain, {
     bool live = false,
+    Uint8List Function()? anew,
   }) async {
-    final packet = r.close([...keyBytes(box.keyFor(peer)), ...plain]);
-    // Save the next key before this one leaves.
-    if (!await _keep(box, peer, r)) return;
-    sentAs?.call(peer, box.id);
-    said?.call(peer, plain);
-    final letter = _Letter(
-      id,
-      // The same when it is sent again, and it says nothing to the server.
-      '${Hmac(sha256, account.sessionKey).convert(utf8.encode('${box.id}:$peer:$id'))}',
-      box.account.sealFor(peer, packet),
-    );
+    final letter = await _pack(box, peer, id, r, plain, anew);
+    if (letter == null) return;
     if (live) {
       final door = box.people[peer]!.door;
       if (door == null) return;
@@ -878,6 +902,52 @@ class XmppTransport extends ChatTransport {
     final pair = _pair(box, peer);
     if (_lanes[pair] case final lane?) return lane.letters.add(letter);
     unawaited(_carry(_lanes[pair] = _Lane(box, peer)..letters.add(letter)));
+  }
+
+  Future<_Letter?> _pack(
+    Mailbox box,
+    String peer,
+    String id,
+    Ratchet r,
+    List<int> plain,
+    Uint8List Function()? anew,
+  ) async {
+    final packet = r.close([...keyBytes(box.keyFor(peer)), ...plain]);
+    // Save the next key before this one leaves.
+    if (!await _keep(box, peer, r)) return null;
+    sentAs?.call(peer, box.id);
+    said?.call(peer, plain);
+    return _Letter(
+      id,
+      // The same when it is sent again, and it says nothing to the server.
+      '${Hmac(sha256, account.sessionKey).convert(utf8.encode('${box.id}:$peer:$id'))}',
+      box.account.sealFor(peer, packet),
+      anew,
+      anew == null ? const [] : plain,
+    );
+  }
+
+  /// A message that was stuck says where it belongs from now, so it is packed
+  /// again. The server takes one of the two at most, as both have one name.
+  Future<void> _freshen(_Lane lane) {
+    final done = Completer<void>();
+    _serial(() async {
+      try {
+        final _Lane(:box, :peer, :letters) = lane;
+        final old = letters.firstOrNull, words = old?.anew;
+        final r = ratchets.of(box, peer);
+        if (words == null || r == null || r.wantsKey || !_lives(box, peer)) {
+          return;
+        }
+        final plain = words();
+        if (listEquals(plain, old!.plain)) return;
+        final letter = await _pack(box, peer, old.id, r, plain, words);
+        if (letter != null && letters.firstOrNull == old) letters[0] = letter;
+      } finally {
+        done.complete();
+      }
+    });
+    return done.future;
   }
 
   /// Who hears from which ID of this phone.
@@ -907,6 +977,11 @@ class XmppTransport extends ChatTransport {
         continue;
       }
       if (!_lives(box, peer)) break;
+      if (letters.first.isStale) {
+        await _freshen(lane);
+        if (_closed) return;
+        if (letters.isEmpty || !_lives(box, peer)) break;
+      }
       final letter = letters.first;
       final code = await _letterbox.post(
         peer,
@@ -1097,7 +1172,15 @@ typedef Mail = ({Line line, int? seq, int? hour});
 class _Letter {
   final String id, wire;
   final Uint8List sealed;
-  const _Letter(this.id, this.wire, this.sealed);
+
+  /// Says the same as it is by then. Null when that does not change.
+  final Uint8List Function()? anew;
+  final List<int> plain;
+  final at = DateTime.now();
+  _Letter(this.id, this.wire, this.sealed, this.anew, this.plain);
+
+  bool get isStale =>
+      anew != null && DateTime.now().difference(at).abs() >= Message.fresh;
 }
 
 class _Lane {

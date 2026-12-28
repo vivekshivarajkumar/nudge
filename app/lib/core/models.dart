@@ -37,12 +37,68 @@ String newId() => List.generate(
   (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
 ).join();
 
+/// Whether a message came too late to be noticed, see [Message.late].
+enum Late { no, shown, news }
+
 class Message {
   final MsgKind kind;
   final String body; // text, a sticker id, or `style|text` for lettering
   final bool mine;
-  final DateTime at;
+
+  /// When it was from, as shown: yours from when it left this phone.
+  DateTime get at => _at;
+  DateTime _at;
   final String id;
+
+  /// When it was written. Yours may leave much later, see [leave].
+  late final DateTime wrote;
+
+  /// Where it belongs in the chat, in milliseconds since 1970: the moment it
+  /// left the phone it was written on. Null for one that does not say so.
+  /// See [Chat.put].
+  int? get place => _place;
+  int? _place;
+  set place(int? v) => _change(_place != v, _place = v);
+
+  /// The server has it for somebody, so its place is known to others.
+  bool get out => _out;
+  bool _out;
+  set out(bool v) => _change(_out != v, _out = v);
+
+  /// It came above messages that were already read, so somebody has to point
+  /// at it. [Late.news] until the chat was opened.
+  Late get late => _late;
+  Late _late;
+  set late(Late v) => _change(_late != v, _late = v);
+
+  /// When it was last packed for the way.
+  DateTime? _packed;
+
+  /// How far a phone's clock may be off before it is not believed.
+  static const slack = Duration(minutes: 10);
+
+  /// How long a packed message keeps its time. After that it was stuck.
+  static var fresh = const Duration(seconds: 20);
+
+  /// It left while its chat was locked.
+  void leftAt(int? at, int? place) {
+    if (at != null) _at = DateTime.fromMillisecondsSinceEpoch(at);
+    this.place = place ?? this.place;
+  }
+
+  /// Finds [place] when this leaves the phone.
+  int Function()? toPlace;
+
+  /// Packed for the way, now. What is already out keeps its place, and so do
+  /// the copies for others in a group that leave together.
+  void leave() {
+    final now = DateTime.now();
+    if (out || isLine || toPlace == null) return;
+    if (_packed case final t? when now.difference(t).abs() < fresh) return;
+    place = toPlace!();
+    _packed = now;
+    _at = now;
+  }
 
   /// The id of the message this one answers.
   final String? reply;
@@ -130,8 +186,15 @@ class Message {
     this.life,
     this._ends,
     this._doubt,
-  }) : at = at ?? DateTime.now(),
-       id = id ?? newId();
+    this._place,
+    DateTime? wrote,
+    bool? out,
+    this._late = Late.no,
+  }) : _at = at ?? DateTime.now(),
+       _out = out ?? (!mine || _sent),
+       id = id ?? newId() {
+    this.wrote = wrote ?? _at;
+  }
 
   /// The file it needs and how many pieces that has.
   (String, int)? get file => switch (kind) {
@@ -167,6 +230,10 @@ class Message {
     'lf': ?life,
     'x': ?ends,
     'du': ?doubt,
+    'p': ?place,
+    if (wrote != at) 'w': wrote.millisecondsSinceEpoch,
+    if (out && mine && !sent) 'o': true,
+    if (late != Late.no) 'lt': late.index,
   };
   factory Message.fromJson(Map<String, dynamic> j) => Message(
     MsgKind.values.byName(j['k']),
@@ -186,6 +253,10 @@ class Message {
     life: j['lf'],
     ends: j['x'],
     doubt: j['du'],
+    place: j['p'],
+    wrote: j['w'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['w']),
+    out: j['o'],
+    late: Late.values[j['lt'] ?? 0],
   );
 }
 
@@ -396,6 +467,88 @@ class Chat {
   bool get direct => !isDemo && group == null;
   Message? get last => messages.isEmpty ? null : messages.last;
 
+  // Order --------------------------------------------------------------------
+  // [messages] is in the order of [Message.place], the same on every phone.
+  // Yours that nobody has yet are at the end, as they were written.
+
+  // Lines stay where they happened.
+  bool _waits(Message m) => m.mine && !m.out && !m.isLine && !isDemo;
+  static int _placeOf(Message m) => m.place ?? m.at.millisecondsSinceEpoch;
+
+  /// Whether [a] comes after [b].
+  bool _after(Message a, Message b) {
+    final wait = _waits(a);
+    if (wait != _waits(b)) return wait;
+    if (wait) return false;
+    final by = _placeOf(a) - _placeOf(b);
+    if (by != 0) return by > 0;
+    // Without a place there is nothing the phones could agree on.
+    if (a.place == null || b.place == null) return false;
+    return a.id.compareTo(b.id) > 0;
+  }
+
+  /// The place of something that happens at [now]: below everything this phone
+  /// has, also when a clock is wrong.
+  int nextPlace(DateTime now, [Message? of]) {
+    var next = now.millisecondsSinceEpoch;
+    for (final m in messages.reversed) {
+      if (m == of || _waits(m) && m._packed == null) continue;
+      next = max(next, _placeOf(m) + 1);
+      if (!_waits(m)) break;
+    }
+    return next;
+  }
+
+  /// Puts [m] where it belongs.
+  void put(Message m) {
+    var i = messages.length;
+    while (i > 0 && _after(messages[i - 1], m)) {
+      i--;
+    }
+    messages.insert(i, m);
+  }
+
+  /// The server has [m] of yours for somebody. From now on it stays there.
+  void isOut(Message m, DateTime now) {
+    if (m.out) return;
+    // This phone's clock was wrong. The others did not believe it either.
+    final most = now.add(Message.slack).millisecondsSinceEpoch;
+    if (!m.isLine && (m.place == null || m.place! > most)) {
+      m.place = nextPlace(now, m);
+    }
+    m.out = true;
+    if (messages.remove(m)) put(m);
+  }
+
+  /// The newest that has its place, which may be above some that wait.
+  Message? get lastPlaced =>
+      messages.reversed.where((m) => !_waits(m)).firstOrNull;
+
+  /// How much may be below a late message before it needs pointing at.
+  static const _inSight = 4;
+
+  /// [m] of theirs was just put in. Whether it is above so much that was read
+  /// that nobody would see it.
+  bool cameLate(Message m) {
+    var theirs = 0, all = 0;
+    for (final o in messages.reversed) {
+      if (o == m) break;
+      if (_waits(o) || o.isLine) continue;
+      all++;
+      if (!o.mine) theirs++;
+    }
+    return all - min(theirs, unread) >= _inSight;
+  }
+
+  /// Theirs that were not read yet: [unread] of them, newest first.
+  Iterable<Message> get news {
+    final theirs = messages.reversed.where((m) => !m.mine && !m.kind.localOnly);
+    return theirs
+        .where((m) => m.late == Late.news)
+        .followedBy(theirs.where((m) => m.late != Late.news))
+        .take(unread);
+  }
+
   /// Your newest message they have seen.
   Message? get lastRead =>
       messages.reversed.where((m) => m.mine && m.read).firstOrNull;
@@ -494,7 +647,20 @@ class Chat {
     'lf': lifetime.toJson(),
     ..._doubts(),
   };
-  factory Chat.fromJson(Map<String, dynamic> j) => Chat(
+  factory Chat.fromJson(Map<String, dynamic> j) => Chat._read(j).._sort();
+
+  void _sort() {
+    // The file has them in the order they came.
+    for (var i = 1; i < messages.length; i++) {
+      if (!_after(messages[i - 1], messages[i])) continue;
+      final all = [...messages];
+      messages.clear();
+      all.forEach(put);
+      return;
+    }
+  }
+
+  factory Chat._read(Map<String, dynamic> j) => Chat(
     j['id'],
     sampleNames[j['id']] ?? j['n'],
     _sampleFaces[j['id']] ?? j['f'],

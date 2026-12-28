@@ -13,6 +13,8 @@ As of 28 December 2026. It is live: Nudge 2.2.0 is offered to everybody as an up
 
 It has one form of everything and no exceptions for older versions, so a phone with 2.2.0 and one with an older version cannot write to each other until both have updated. Friends and chats stay.
 
+**Built after 2.2.0 and not published yet:** one order of messages for everybody. Three of the six themes are gone.
+
 **Built, and its tests pass**
 
 | Part | What the tests try | Tests |
@@ -35,12 +37,14 @@ It has one form of everything and no exceptions for older versions, so a phone w
 | Links end after 24 hours (2.1.1) | opened in time while this phone was off, opened too late, the app left open, a code on the screen | [7](../app/test/link_expiry_test.dart) |
 | What the chat notices (2.2.0) | a server that throws messages away; a copied phone that writes; different texts for different members; an admin who gives out false keys; a new waiting key every week; no false alarms after restarts and lost connections | [missing](../app/test/missing_test.dart), [group chat](../app/test/group_chat_test.dart), [rules](../app/test/groups_test.dart) |
 | [Hide my IP address](../app/lib/core/road.dart) (2.2.0) | with the switch on, every connection comes out of Tor, and each mailbox and friend has a path of its own; without Tor nothing leaves the phone; quick switching; other apps cannot use the tunnel | [6](../app/test/road_test.dart), and on the emulator |
+| One order for everybody (not published yet) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 770 tests, and all of them pass. They run on a computer, with a real server and real connections.
+The whole app suite is 575 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
+- The order of messages, not published yet: one phone wrote without a network, the other wrote two more, and then the network came back. Both showed the stuck message last.
 - "Hide my IP address" with the real Tor and the live server: a link, a new friend and messages both ways; the network off and on again; a restart; off again. While it was on, the phone had connections to Tor only, and none to the server.
 - Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
 - Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
@@ -51,7 +55,7 @@ The whole app suite is 770 tests, and all of them pass. They run on a computer, 
 - 2.1.0 installed over the released 2.0.1, with the live server: the chat stayed, a message that waited arrived, and both went on writing in it. A friend who was added with a rolled name sees only that name. The group sees another one.
 - 2.0.1 with 2.0.0, over the live server: the published 2.0.0 with an updated friend (texts, a voice, a reaction, a group), then updating it while mail was waiting, and an updated phone adding a friend who still has 2.0.0. Nothing was lost, and chats, friends and the group stayed.
 - Mail while the app was in the background, and while it was stopped. Nothing stayed on the server afterwards.
-- The new icon and screens in all six themes and their opposites.
+- The new icon and screens in the six themes there were then, and their opposites.
 
 **What 30 friends cost**
 
@@ -139,6 +143,24 @@ A group message is the same message sent to each member through the ratchet the 
 - **Who wrote it:** every message ID is bound to its writer. A member cannot write, edit or delete as somebody else.
 - **Cost:** a text to 9 others is about 36 KB, and a picture goes out 9 times. The limit is 32 people.
 
+## The order of messages
+
+Every phone shows a chat in the same order, also when a message was stuck.
+
+- **When it leaves counts,** not when it was written. The phone writes that moment into the message, encrypted, so the server does not see it.
+- **An answer is always below what it answers,** also when a clock is wrong: a message goes below everything its writer already had.
+- **While it is stuck,** it waits at the bottom of the writer's own chat and shows that it was not sent.
+- **In a group** all members get the same place. If somebody gets a message hours later, it goes where the others have it, and the chat says "A message came late". A tap leads to it.
+- **A time that cannot be true** is ignored: more than 10 minutes ahead, or more than 4 days back. The message then goes to the bottom.
+
+| | Order by | A stuck message can stand elsewhere for others |
+| --- | --- | --- |
+| Nudge | when it left, below all that its writer had | no, but see the known limits |
+| Signal (Android) | when it arrived on each phone | yes |
+| SimpleX | when it arrived, in groups the server's time | yes, between two people |
+| Session | when it was written | no, but it can appear above newer ones unnoticed |
+| WhatsApp | the server, by a paper from 2018 | not known |
+
 ## Known limits
 
 These come with the design. They are not on the list of missing parts.
@@ -155,6 +177,7 @@ These come with the design. They are not on the list of missing parts.
 - **A copied phone.** Somebody who copied everything once and only listens is out after one exchange. Somebody who also writes takes the owner's place, and no ratchet prevents that. Both sides are told once things arrive that do not fit, and can start again with a new link. In a group only a missing message is noticed.
 - **Missing messages.** Every message names the one before it, and the chat says when one is missing. If the server holds back everything from then on, nobody is told.
 - **Three days.** The server keeps mail that long.
+- **The writer's phone names the place.** A changed app can put a message up to 4 days back. The chat then points at it as one that came late, and cannot tell the difference.
 - **Disappearing messages** go from both phones, but a friend can take a screenshot or use a changed app. Hidden chats that are locked are cleaned when you open them next.
 - **Groups:**
   - Somebody with a quantum computer who starts first in a member's name can keep that member from reaching you. Their messages stay marked, and they cannot read yours.

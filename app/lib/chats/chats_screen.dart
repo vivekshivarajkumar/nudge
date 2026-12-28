@@ -560,8 +560,9 @@ class _ChatRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final m = chat.last;
     final unread = chat.unread > 0;
+    // Yours that wait to leave are at the end. News goes first.
+    final m = unread ? chat.lastPlaced ?? chat.last : chat.last;
     final you = m == null
         ? ''
         : m.mine

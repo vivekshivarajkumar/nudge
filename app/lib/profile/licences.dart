@@ -32,13 +32,8 @@ SOFTWARE.
 
 /// Lettering that comes with the app, and its file in assets/fonts/licences.
 const letteringLicences = {
-  'Archivo': 'archivo',
-  'Barlow': 'barlow',
-  'Figtree': 'figtree',
-  'Graduate': 'graduate',
   'JetBrains Mono': 'jetbrainsmono',
   'Pixelify Sans': 'pixelifysans',
-  'Unbounded': 'unbounded',
   'VT323': 'vt323',
 };
 

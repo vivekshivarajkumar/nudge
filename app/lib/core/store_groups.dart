@@ -229,7 +229,7 @@ extension GroupStore on Store {
   // What members say to each other -------------------------------------------
 
   void _line(Chat c, String text) =>
-      c.messages.add(Message(MsgKind.event, text, mine: true, sent: true));
+      _put(c, Message(MsgKind.event, text, mine: true, sent: true));
 
   String _called(Group g, String id) =>
       id == g.me ? 'you' : g.members[id]?.name ?? 'Someone';
@@ -603,6 +603,8 @@ extension GroupStore on Store {
     final g = c.group!;
     final out = Outgoing(m.id, null, {for (final o in g.others) o.id});
     if (out.to.isEmpty) {
+      m.place = c.nextPlace(_now, m);
+      c.isOut(m, _now);
       m
         ..sent = true
         ..lives(_ageing.now);
@@ -629,24 +631,28 @@ extension GroupStore on Store {
     }
   }
 
-  void _sendWords(Chat c, Message m, String peer) => transport?.sendRaw(
-    c.group!.me,
-    peer,
-    _tag(m.id, peer),
-    () => Envelope.encode(
-      m,
-      _me(c).name,
-      _drawn(c) ?? '',
-      stamp: c.group!.stamp,
-      before: _before(c, m, peer),
-      heard: {
-        for (final id in c.group!.shared)
-          if (c.group!.prints[id] case final print? when !wroteIt(peer, id))
-            id: print,
-      },
-      room: transport!.room(c.group!.me, peer),
-    ),
-  );
+  void _sendWords(Chat c, Message m, String peer) {
+    _placing(c, m);
+    transport?.sendRaw(
+      c.group!.me,
+      peer,
+      _tag(m.id, peer),
+      () => Envelope.encode(
+        m,
+        _me(c).name,
+        _drawn(c) ?? '',
+        stamp: c.group!.stamp,
+        before: _before(c, m, peer),
+        heard: {
+          for (final id in c.group!.shared)
+            if (c.group!.prints[id] case final print? when !wroteIt(peer, id))
+              id: print,
+        },
+        room: transport!.room(c.group!.me, peer),
+      ),
+      again: true,
+    );
+  }
 
   void _post(
     Chat c,
@@ -723,7 +729,10 @@ extension GroupStore on Store {
         return;
       }
       out.to.remove(peer);
-      if (peer != null && out.words == null) g.sentLast[peer] = out.id;
+      if (peer != null && out.words == null) {
+        g.sentLast[peer] = out.id;
+        if (c.message(out.id) case final m?) c.isOut(m, _now);
+      }
       _swept(c);
       _settleGroup(c);
       _commit();

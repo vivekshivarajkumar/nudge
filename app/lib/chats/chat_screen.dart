@@ -133,6 +133,28 @@ class _ChatScreenState extends State<ChatScreen>
 
   String? _highlight;
 
+  /// Above what was read already, so nobody would see that they came.
+  List<Message> _late() => [
+    for (final m in chat.messages)
+      if (m.late != Late.no) m,
+  ];
+
+  void _showLate(Message m) {
+    _focus.unfocus();
+    // Nudges in a row are one, and found by the first of them.
+    final run = messageRuns(
+      chat.messages,
+      merge: chat.mergeNudges,
+    ).firstWhere((r) => r.contains(m));
+    setState(() {
+      _highlight = run.first.id;
+      _tray = false;
+    });
+    for (final m in run) {
+      if (m.late != Late.no) _store.noticed(m);
+    }
+  }
+
   Future<void> _search() async {
     _focus.unfocus();
     final id = await Navigator.push<String>(
@@ -462,6 +484,23 @@ class _ChatScreenState extends State<ChatScreen>
                           ),
                         ),
                         const NudgeFightHearts(),
+                        if (_late() case final late when late.isNotEmpty)
+                          Positioned(
+                            top: 8,
+                            left: 12,
+                            right: 12,
+                            child: Center(
+                              child: FilledButton.icon(
+                                onPressed: () => _showLate(late.first),
+                                icon: const Icon(Icons.arrow_upward_rounded),
+                                label: Text(
+                                  late.length == 1
+                                      ? 'A message came late'
+                                      : '${late.length} messages came late',
+                                ),
+                              ),
+                            ),
+                          ),
                         if (_highlight != null)
                           Positioned(
                             bottom: 8,
