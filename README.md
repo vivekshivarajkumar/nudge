@@ -82,7 +82,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - **Quantum computers:** the ratchet protects contents, and the sender's ID in the first packets, against somebody who records them now.
 - **Your ID:** every friend and group knows you by a different ID, with a mailbox of its own. Two friends who compare them cannot tell that they know the same person.
 - **Who writes to whom:** phones hand in messages without signing in, so the server is not told the sender. It is not told either which mailboxes belong to one phone.
-- **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address. From that it can guess which mailboxes belong together and who is talking.
+- **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address, unless that person turned on **Hide my IP address**. From that it can guess which mailboxes belong together and who is talking.
 - **Your link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
 - **Verify identity:** scan each other's code in person and a blue tick appears beside your friend's name. Only your own scan can add it.
 - **Strangers:** nobody can write to you without one of your links, and each works once. **Block** deletes the chat and its mailbox and does not tell them.
@@ -144,6 +144,8 @@ Then open Nudge, tap **Edit** beside **Using nudge-main** and enter the address.
 ## Build the app
 
 Needs Flutter 3.50, the Android SDK and NDK 28.2.13676358.
+
+"Hide my IP address" also needs Rust with the Android targets. `app/tool/build-tor.sh` builds that part. Without it the app runs, and the switch is not there.
 
 ```sh
 cd app
