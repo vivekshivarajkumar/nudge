@@ -1,0 +1,130 @@
+(* Turning Keys 1.1, groups: a ratchet started between two members.
+
+   Section 8.1: the group secret takes the place of s, and the waiting KEM
+   key of a member stays in use for everybody who starts with it.
+   The attacker is the relay, and also a dishonest member: it knows its
+   own identity key and the group secret. So the group secret is public here.
+
+   Phase 0: R is a member.  Phase 1: R has been removed.  The members check
+   the starter's ID against their own list (Section 8.2, Appendix C, C15).
+
+   Run:  proverif groups-start.pv *)
+
+free c: channel.
+
+type G.
+type exponent.
+type skey.
+type pkey.
+type coins.
+type key.
+
+const g: G [data].
+fun exp(G, exponent): G.
+equation forall x: exponent, y: exponent; exp(exp(g, x), y) = exp(exp(g, y), x).
+
+fun kempk(skey): pkey.
+fun kemct(pkey, coins): bitstring.
+fun kemss(pkey, coins): key.
+reduc forall sk: skey, r: coins;
+  decap(sk, kemct(kempk(sk), r)) = kemss(kempk(sk), r).
+
+fun aenc(key, bitstring, bitstring): bitstring.
+reduc forall k: key, m: bitstring, ad: bitstring; adec(k, aenc(k, m, ad), ad) = m.
+
+fun kStart(key, G, key, G, G, pkey, bitstring, bitstring): key.
+fun kName(key, key, bitstring): key.
+fun hmac(key, bitstring): key.
+const lCK, lHK: bitstring [data].
+const one, nil: bitstring [data].
+fun g2b(G): bitstring [data, typeConverter].
+
+(* The group secret: a dishonest member knows it, so the attacker does. *)
+free gs: key.
+
+(* Members' lists. listed0: before R is removed, listed1: after. *)
+table listed0(G).
+table listed1(G).
+(* Honest members: identity key and waiting KEM key, known only on device. *)
+table honest(G, exponent, skey).
+(* The hash of the waiting key, as it is on the list; here the key itself. *)
+table waiting(G, pkey).
+
+free gm: bitstring [private].   (* a message between two honest members *)
+
+event Sent(G, G, bitstring).
+event Recv(G, G, bitstring).
+event Recv1(G, G, bitstring).   (* received after R was removed *)
+event Removed(G).
+event Dishonest(G).
+
+(* 1. A message between honest members stays secret, from the relay and
+      from every other member. *)
+query attacker(gm).
+query attacker(gm) phase 1.
+
+(* 2. A start that opens comes from the member it names, or that member
+      is dishonest. *)
+query x: G, m: G, s: bitstring;
+  event(Recv(x, m, s)) ==> event(Sent(x, m, s)) || event(Dishonest(x)).
+
+(* 3. Once R is removed, no start from R is accepted, whether new or an
+      old one delivered again. *)
+query x: G, m: G, s: bitstring;
+  event(Recv1(x, m, s)) && event(Removed(x)) ==> false.
+
+(* 4. Replay (C15): each start is accepted at most once. *)
+query x: G, m: G, s: bitstring;
+  inj-event(Recv(x, m, s)) ==> inj-event(Sent(x, m, s)) || event(Dishonest(x)).
+
+(* X starts a ratchet with M and sends its first message. *)
+let Starter =
+  get honest(idX, x, skX) in
+  get waiting(idM, pkM) in
+  get honest(=idM, mm, skM) in       (* honest receiver: send the secret *)
+  new r: coins;
+  let ss = kemss(pkM, r) in
+  let ct = kemct(pkM, r) in
+  let dh = exp(idM, x) in
+  let ck = kStart(ss, dh, gs, idX, idM, pkM, ct, lCK) in
+  let name = aenc(kName(ss, gs, ct), g2b(idX), g2b(idM)) in
+  event Sent(idX, idM, gm);
+  out(c, (ct, name, aenc(hmac(ck, one), gm, (g2b(idX), g2b(idM), ct, name)))).
+
+(* M receives a first packet; lst is the list it checks against. *)
+let Receiver(ph: bitstring) =
+  get honest(idM, m, skM) in
+  let pkM = kempk(skM) in
+  in(c, (ct: bitstring, name: bitstring, body: bitstring));
+  let ss = decap(skM, ct) in
+  let g2b(idX) = adec(kName(ss, gs, ct), name, g2b(idM)) in
+  let dh = exp(idX, m) in
+  let ck = kStart(ss, dh, gs, idX, idM, pkM, ct, lCK) in
+  let x = adec(hmac(ck, one), body, (g2b(idX), g2b(idM), ct, name)) in
+  if ph = nil then
+    (get listed0(=idX) in event Recv(idX, idM, x))
+  else
+    (get listed1(=idX) in event Recv1(idX, idM, x)).
+
+process
+  (* honest members, on the list before and after *)
+  ( ! new x: exponent; new sk: skey;
+      insert honest(exp(g, x), x, sk);
+      insert waiting(exp(g, x), kempk(sk));
+      insert listed0(exp(g, x)); insert listed1(exp(g, x));
+      out(c, (exp(g, x), kempk(sk))) )
+  (* a dishonest member, who stays *)
+| ( ! new d: exponent; new skd: skey;
+      event Dishonest(exp(g, d));
+      insert listed0(exp(g, d)); insert listed1(exp(g, d));
+      insert waiting(exp(g, d), kempk(skd));
+      out(c, (d, skd)) )
+  (* R: a member in phase 0, removed in phase 1; the attacker has its keys *)
+| ( new rr: exponent; new skr: skey;
+      event Removed(exp(g, rr)); event Dishonest(exp(g, rr));
+      insert listed0(exp(g, rr));
+      insert waiting(exp(g, rr), kempk(skr));
+      out(c, (rr, skr)) )
+| ! Starter
+| ! Receiver(nil)
+| ( phase 1; ! Receiver(one) )
