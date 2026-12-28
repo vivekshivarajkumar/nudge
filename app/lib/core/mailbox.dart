@@ -31,17 +31,31 @@ class Contact {
   /// From a link or an admin, for starting a ratchet with them: which public
   /// key has to be waiting in their mailbox, and a secret that goes with it.
   Uint8List? print, secret;
-  Contact({this.door, this.print, this.secret});
+
+  /// What they said about the group before it was certain that it was them,
+  /// and with which start.
+  final List<(String, Uint8List)> held;
+  Contact({this.door, this.print, this.secret, List<(String, Uint8List)>? held})
+    : held = held ?? [];
+  static const mostHeld = 20;
 
   Map<String, dynamic> toJson() => {
     'd': ?door,
     if (print case final p?) 'p': base64Encode(p),
     if (secret case final s?) 's': base64Encode(s),
+    if (held.isNotEmpty)
+      'h': [
+        for (final (start, words) in held) [start, base64Encode(words)],
+      ],
   };
   factory Contact.fromJson(Map<String, dynamic> j) => Contact(
     door: j['d'],
     print: j['p'] == null ? null : base64Decode(j['p']),
     secret: j['s'] == null ? null : base64Decode(j['s']),
+    held: [
+      for (final [start, words] in j['h'] as List? ?? const [])
+        (start as String, base64Decode(words as String)),
+    ],
   );
 }
 
@@ -68,6 +82,43 @@ class Mailbox {
   /// stays, for whoever comes in later.
   ({Uint8List public, Uint8List secret})? offer;
   Uint8List? secret;
+
+  /// In a group the key of [offer] is used by everybody who starts, so there is
+  /// another one every week. When this one was made, if not with the mailbox,
+  /// and those from before, with when they went.
+  int? offerAt;
+  final List<({Uint8List public, Uint8List secret, int until})> past;
+  static const keyLife = Duration(days: 7);
+
+  /// Longer than the server keeps mail. Then nobody needs them.
+  static const pastLife = Duration(days: 4);
+
+  /// The newest first.
+  List<({Uint8List public, Uint8List secret})> get offers => [
+    ?offer,
+    for (final p in past) (public: p.public, secret: p.secret),
+  ];
+
+  /// Whether anything changed. Only for a group.
+  bool renew(int now) {
+    final had = past.length;
+    past.removeWhere((p) => p.until < now);
+    // From here on nobody has a version that keeps to the first key.
+    final old = offer, on = Ratchet.checked.millisecondsSinceEpoch;
+    if (old == null ||
+        now < on ||
+        now - (offerAt ?? made) < keyLife.inMilliseconds) {
+      return past.length != had;
+    }
+    past.insert(0, (
+      public: old.public,
+      secret: old.secret,
+      until: now + pastLife.inMilliseconds,
+    ));
+    offer = Ratchet.invitation(account);
+    offerAt = now;
+    return true;
+  }
 
   /// In a group: the secrets from before, for whoever has not heard yet.
   final List<Uint8List> older;
@@ -103,8 +154,11 @@ class Mailbox {
     this.told,
     this.shown = false,
     this.as,
+    this.offerAt,
     List<Uint8List>? older,
-  }) : older = older ?? [];
+    List<({Uint8List public, Uint8List secret, int until})>? past,
+  }) : older = older ?? [],
+       past = past ?? [];
 
   String get id => account.id;
 
@@ -202,6 +256,15 @@ class Mailboxes {
           _ => null,
         },
         older: [for (final s in j['older'] ?? const []) base64Decode(s)],
+        offerAt: j['oa'],
+        past: [
+          for (final [p, s, until] in j['past'] as List? ?? const [])
+            (
+              public: base64Decode(p as String),
+              secret: base64Decode(s as String),
+              until: until as int,
+            ),
+        ],
       );
       if (_slot(box.id) != key) throw StateError('Incorrect mailbox');
       _all[box.id] = box;
@@ -243,6 +306,12 @@ class Mailboxes {
         if (b.as case final me?) 'as': [me.name, me.face],
         if (b.older.isNotEmpty)
           'older': [for (final s in b.older) base64Encode(s)],
+        'oa': ?b.offerAt,
+        if (b.past.isNotEmpty)
+          'past': [
+            for (final p in b.past)
+              [base64Encode(p.public), base64Encode(p.secret), p.until],
+          ],
       }),
     );
     if (!await prefs.setString(_slot(b.id), value)) {

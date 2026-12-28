@@ -35,15 +35,42 @@ class Ratchets {
   String _slot(String me, String peer) =>
       '$_prefix${Hmac(sha256, account.sessionKey).convert(ascii.encode('$me$peer'))}';
 
-  Future<void> save(Mailbox box, String peer, Ratchet r) async {
+  /// [opened] is the packet that it has just opened.
+  Future<void> save(
+    Mailbox box,
+    String peer,
+    Ratchet r, {
+    Uint8List? opened,
+  }) async {
     final slot = _slot(box.id, peer);
-    final record = {'me': box.id, 'peer': peer, 'state': r.toJson()};
+    final done = [...?(_saved[slot]?['done'] as List?)];
+    // In a group nobody can tell whose a strange packet would be.
+    if (opened != null && box.group == null) done.add(_short(opened));
+    if (done.length > _mostDone) done.removeRange(0, done.length - _mostDone);
+    final record = {
+      'me': box.id,
+      'peer': peer,
+      'state': r.toJson(),
+      if (done.isNotEmpty) 'done': done,
+    };
     final value = account.sealLocal(jsonEncode(record));
     if (!await prefs.setString(slot, value)) {
       throw StateError('Could not save a ratchet');
     }
     _saved[slot] = record;
   }
+
+  /// The server gives a packet again when it did not hear that it came.
+  static const _mostDone = 40;
+  static String _short(Uint8List packet) =>
+      base64Encode(sha256.convert(packet).bytes.sublist(0, 9));
+
+  /// Whether it was opened here before.
+  bool had(Mailbox box, String peer, Uint8List packet) =>
+      (_saved[_slot(box.id, peer)]?['done'] as List?)?.contains(
+        _short(packet),
+      ) ??
+      false;
 
   /// Null until one of the two has started.
   Ratchet? of(Mailbox box, String peer) => switch (_saved[_slot(

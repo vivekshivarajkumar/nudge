@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/identity.dart';
+import 'package:nudge/core/letterbox.dart';
 import 'package:nudge/core/mailbox.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/ratchet.dart';
@@ -55,9 +56,10 @@ void main() {
   tearDown(() async {
     expect(slips, isEmpty, reason: 'sent under another ID');
     expect(
-      {4096, 4050, 4098}.containsAll(Wire.sizes),
+      // A list with the first answer, which has a check, takes the second.
+      {4096, 4050, 4098, 8192}.containsAll(Wire.sizes),
       isTrue,
-      reason: 'lengths',
+      reason: 'lengths ${Wire.sizes.toSet()}',
     );
     Wire.sizes.clear();
     slips.clear();
@@ -86,8 +88,8 @@ void main() {
 
   Future<Person> person(String name) async {
     final p = Person();
-    people.add(p);
     await p.start(name);
+    people.add(p); // not before, as [watch] asks everybody
     watch(p);
     return p;
   }
@@ -134,6 +136,22 @@ void main() {
     for (final p in to) {
       final m = p.g.messages.firstWhere((m) => m.body == text);
       expect(p.g.group!.members[m.from]!.name, from.store.profile.name);
+    }
+  }
+
+  Future<void> quiet() => Future.delayed(const Duration(milliseconds: 1200));
+
+  /// No phone is in doubt about anybody.
+  void certain(List<Person> who) {
+    for (final p in who) {
+      final box = p.line.boxes.inGroup(p.g.id)!;
+      for (final m in p.g.messages) {
+        expect(m.doubt, isNull, reason: '${p.store.profile.name}: ${m.body}');
+      }
+      for (final o in p.g.group!.others) {
+        expect(p.line.ratchets.of(box, o.id)!.doubt, isNull);
+        expect(box.people[o.id]!.held, isEmpty);
+      }
     }
   }
 
@@ -428,9 +446,21 @@ void main() {
         c.g.messages.where((m) => m.kind == MsgKind.text).map((m) => m.body),
         ['one', 'two', 'three'],
       );
+      // Read at once. Whether it was Divya shows when both have answered.
+      List<Message> hers() => [
+        for (final m in c.g.messages)
+          if (m.kind == MsgKind.text && !m.mine) m,
+      ];
+      expect(hers().every((m) => m.doubt != null), isTrue);
+      await c.restart();
+      expect(hers().every((m) => m.doubt != null), isTrue);
       c.store.send(c.g, MsgKind.text, 'back');
       d.wire.down = false;
       await until(() => d.has('back'), 'back, round $round');
+      await until(
+        () => hers().every((m) => m.doubt == null),
+        'certain, round $round',
+      );
       await say(d, [a, c], 'and again');
     }
   });
@@ -460,6 +490,154 @@ void main() {
     );
     final all_ = b.g.messages.map((m) => m.body).toList();
     expect(all_.where((t) => t == 'c0'), hasLength(1));
+    await quiet();
+    certain([a, b, c]);
+  });
+
+  test('somebody with the identity key of a member gets nowhere', () async {
+    final a = await person('Asha'), c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    await enter(a, c);
+    await all([a, c], 2);
+    await leave(c);
+    final d = await person('Divya');
+    await enter(a, d);
+    await all([a, d], 3);
+    // Before Divya can: her key and the secret of the group are known, but not
+    // what is behind the public key that the list has for her.
+    d.wire.down = true;
+    final hers = d.line.boxes.inGroup(d.g.id)!;
+    final his = c.line.boxes.inGroup(c.g.id)!;
+    Process.runSync('sqlite3', ['${dir.path}/q.db', 'delete from mail;']);
+    final key = a.g.group!.key!;
+    final fake = Ratchet.answer(
+      hers.account,
+      his.id,
+      his.offer!.public,
+      print: Ratchet.fingerprint(his.offer!.public),
+      secret: key,
+    )!;
+    final post = Letterbox(Uri.parse('ws://127.0.0.1:${Person.port}/ws'));
+    addTearDown(post.close);
+    Future<void> say_(String id, List<int> plain) async => expect(
+      await post.post(
+        his.id,
+        groupDoor(key, his.id),
+        id.padRight(64, '0'),
+        hers.account.sealFor(
+          his.id,
+          fake.close([...keyBytes(hers.keyFor(his.id)), ...plain]),
+        ),
+        patience: const Duration(seconds: 5),
+      ),
+      204,
+    );
+    await say_(
+      '1',
+      Envelope.encode(
+        Message(
+          MsgKind.text,
+          'send me money',
+          mine: true,
+          id: groupMessageId(hers.id),
+        ),
+        'Divya',
+        'pals_1',
+      ),
+    );
+    await say_('2', utf8.encode('{"v":1,"k":"group","o":"bye"}'));
+    // Meena missed the list, so somebody has to say something.
+    a.store.setAdmin(a.g, a.of(c), true);
+    c.wire.down = false;
+    await until(() => c.has('send me money'), 'it came');
+    Message it() => c.g.messages.firstWhere((m) => m.body == 'send me money');
+    expect(it().doubt, isNotNull);
+    await until(
+      () => his.people[hers.id]!.held.isNotEmpty,
+      'the goodbye is held back',
+    );
+    expect(c.g.group!.members[hers.id]!.isIn, isTrue);
+    d.wire.down = false;
+    await until(() => d.store.online, 'she is back');
+    await say(a, [c, d], 'hello all');
+    await quiet();
+    expect(it().doubt, isNotNull, reason: 'she never said that');
+    expect(c.g.group!.members[hers.id]!.isIn, isTrue);
+  });
+
+  test('leaving and removing wait for the check of somebody away', () async {
+    final a = await person('Asha'), c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    await enter(a, c);
+    await all([a, c], 2);
+    await say(c, [a], 'hello');
+    await say(a, [c], 'welcome');
+    await leave(c);
+    // Neither of them ever hears from Meena before they are done.
+    final d = await person('Divya'), e = await person('Kabir');
+    for (final p in [d, e]) {
+      await enter(a, p);
+    }
+    await all([a, d, e], 4);
+    a.store.setAdmin(a.g, a.of(e), true);
+    await until(() => e.g.group!.isAdmin, 'an admin');
+    d.store.leaveGroup(d.g);
+    await until(() => a.of(d).isIn == false, 'the others know');
+    e.store.removeMember(e.g, e.of(c));
+    Iterable<Outgoing> waits(Person p) =>
+        p.g.group!.outbox.where((o) => o.unsure.isNotEmpty);
+    await until(() => waits(d).isNotEmpty && waits(e).isNotEmpty, 'stored');
+    // They stay reachable for it, also after a restart, and send it once.
+    for (final p in [d, e]) {
+      await p.restart();
+      watch(p);
+      await until(() => p.store.online, 'back');
+      expect(waits(p).single.to, {c.g.group!.me});
+      expect(p.line.boxes.inGroup(p.g.id), isNotNull);
+    }
+    final gone = d.g.group!.me;
+    c.wire.down = false;
+    await until(() => !c.g.group!.isIn, 'Meena hears that she is out');
+    await until(
+      () => d.g.group!.outbox.isEmpty && e.g.group!.outbox.isEmpty,
+      'nothing to stay for',
+    );
+    await until(
+      () => d.line.boxes.inGroup(d.g.id) == null,
+      'the mailbox of whoever left is closed',
+    );
+    expect(d.line.boxes.isMine(gone) && !d.line.boxes[gone]!.over, isFalse);
+    await all([a, e], 2);
+  });
+
+  test('nobody waits forever for somebody who never comes back', () async {
+    final a = await person('Asha'), c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    await enter(a, c);
+    await all([a, c], 2);
+    await leave(c);
+    final d = await person('Divya');
+    await enter(a, d);
+    await all([a, d], 3);
+    d.store.leaveGroup(d.g);
+    final out = d.g.group!.outbox;
+    final hers = c.g.group!.me;
+    await until(
+      () =>
+          out.length == 1 &&
+          out.single.to.length == 1 &&
+          out.single.unsure.keys.singleOrNull == hers,
+      'only Meena has not answered',
+    );
+    out.single.unsure.updateAll(
+      (_, at) =>
+          at - (Outgoing.patience + const Duration(hours: 1)).inMilliseconds,
+    );
+    await d.wire.cut();
+    await until(() => !d.store.online, 'away');
+    d.wire.down = false;
+    await until(() => d.g.group!.outbox.isEmpty, 'given up');
+    await until(() => d.line.boxes.inGroup(d.g.id) == null, 'closed');
   });
 
   /// The first packets of a ratchet among what [p] was given, as those are
@@ -484,8 +662,6 @@ void main() {
     for (final box in p.boxes.where((b) => b.group != null && !b.link))
       for (final m in p.g.group!.others) p.line.ratchets.of(box, m.id),
   ]);
-
-  Future<void> quiet() => Future.delayed(const Duration(milliseconds: 1200));
 
   test('old first packets between members change nothing', () async {
     final a = await person('Asha');
@@ -514,6 +690,7 @@ void main() {
     await say(b, [a, c], 'still b');
     await say(c, [a, b], 'still c');
     await say(a, [b, c], 'still a');
+    certain(people);
     for (final p in people) {
       expect(p.g.messages.where((m) => m.body == 'b0'), hasLength(1));
     }
@@ -690,8 +867,12 @@ void main() {
     expect(lists, lessThan(5));
     expect(b.g.group!.members[gone]!.isIn, isFalse);
     expect(b.says.where((s) => s == 'Meena joined').length, lessThan(2));
-    // Asha takes them out by hand, and all is well.
-    a.store.removeMember(a.g, a.g.group!.members[gone]!);
+    // Asha is asked, and one tap is all it takes.
+    final (who, by) = a.g.group!.question!;
+    expect((who.id, by.single.id), (gone, b.g.group!.me));
+    expect(b.g.group!.question, isNull);
+    a.store.removeMember(a.g, who);
+    expect(a.g.group!.question, isNull);
     await all([a, b], 2);
   });
 
@@ -727,5 +908,131 @@ void main() {
     await Future.delayed(const Duration(seconds: 1));
     expect(a.g.group!.people, hasLength(2));
     expect(c.g.group!.isIn, isFalse);
+  });
+
+  test('another key waits every week, and newcomers get the new one', () async {
+    final on = Ratchet.checked;
+    Ratchet.checked = DateTime.utc(2000);
+    var now = DateTime.now();
+    Mailboxes.clock = () => now;
+    addTearDown(() {
+      Ratchet.checked = on;
+      Mailboxes.clock = DateTime.now;
+    });
+    final a = await person('Asha');
+    final b = await person('Ravi'), c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    await enter(a, b);
+    await enter(a, c);
+    await all([a, b, c], 3);
+    final everyone = [a, b, c];
+    for (final p in everyone) {
+      await say(p, [...everyone]..remove(p), 'hi ${p.store.profile.name}');
+    }
+    Mailbox box(Person p) => p.line.boxes.inGroup(p.g.id)!;
+    String print(Person on, Person of) =>
+        base64Encode(on.g.group!.members[of.g.group!.me]!.print!);
+    String waits(Person p) =>
+        base64Encode(Ratchet.fingerprint(box(p).offer!.public));
+
+    // Nothing happens within the week.
+    now = now.add(const Duration(days: 6));
+    final first = {for (final p in everyone) p: waits(p)};
+    for (final p in everyone) {
+      await p.store.expire();
+    }
+    await quiet();
+    expect({for (final p in everyone) p: waits(p)}, first);
+
+    // Ravi's phone has the scan from before, and it stays good.
+    b.g.group!.compared = b.g.group!.everybody;
+    now = now.add(const Duration(days: 2));
+    for (final p in everyone) {
+      await p.store.expire();
+    }
+    await until(
+      () => everyone.every(
+        (on) => everyone.every((of) => print(on, of) == waits(of)),
+      ),
+      'everybody knows the new keys',
+    );
+    for (final p in everyone) {
+      expect(waits(p), isNot(first[p]));
+      expect(box(p).past, hasLength(1));
+      expect(p.g.group!.myself!.printRev, 2);
+    }
+    expect({for (final p in everyone) p.g.group!.code}, hasLength(1));
+    expect(b.g.group!.compared, b.g.group!.everybody);
+    await say(b, [a, c], 'still fine');
+
+    // Somebody new starts with the new ones.
+    final d = await person('Divya');
+    await enter(a, d);
+    await all([a, b, c, d], 4);
+    await say(d, [a, b, c], 'hello');
+    await say(c, [a, b, d], 'welcome');
+    await quiet();
+    certain([a, b, c, d]);
+
+    // The old ones go after four days, also from what is saved.
+    now = now.add(const Duration(days: 4, hours: 1));
+    await b.store.expire();
+    await until(() => box(b).past.isEmpty, 'the old key is gone');
+    await b.restart();
+    watch(b);
+    expect(box(b).past, isEmpty);
+    expect(waits(b), print(a, b));
+
+    // The admin was away when Ravi's key changed. Whoever comes in then has the
+    // old one, and asks once the admin knows better.
+    now = now.add(const Duration(days: 5));
+    await leave(a);
+    await b.store.expire();
+    await until(() => print(c, b) == waits(b), 'Meena knows');
+    expect(print(a, b), isNot(waits(b)));
+    a.wire.down = false;
+    await until(() => a.store.online, 'back');
+    final e = await person('Esha');
+    await enter(a, e);
+    await all([a, b, c, d, e], 5);
+    await say(e, [a, b, c, d], 'made it');
+    await say(b, [a, c, d, e], 'good');
+    await until(() => print(e, b) == waits(b), 'Esha has the new one');
+    await quiet();
+    certain([a, b, c, d, e]);
+  });
+
+  test('what was started with the key from before still opens', () async {
+    final on = Ratchet.checked;
+    Ratchet.checked = DateTime.utc(2000);
+    var now = DateTime.now();
+    Mailboxes.clock = () => now;
+    addTearDown(() {
+      Ratchet.checked = on;
+      Mailboxes.clock = DateTime.now;
+    });
+    final a = await person('Asha'), b = await person('Ravi');
+    await a.store.createGroup('Trip', []);
+    await enter(a, b);
+    await all([a, b], 2);
+    await say(b, [a], 'here');
+    // Ravi's phone is off. Meena comes in and starts with Ravi's key.
+    await leave(b);
+    final c = await person('Meena');
+    await enter(a, c);
+    await all([a, c], 3);
+    c.store.send(c.g, MsgKind.text, 'hello Ravi');
+    await until(() => c.g.messages.last.sent, 'stored for Ravi');
+    // It is the first thing that phone does, before any mail comes.
+    now = now.add(const Duration(days: 8));
+    final box = b.line.boxes.inGroup(b.g.id)!;
+    expect(box.renew(now.millisecondsSinceEpoch), isTrue);
+    await b.line.boxes.save(box);
+    b.wire.down = false;
+    await until(() => b.has('hello Ravi'), 'opened with the old key');
+    await all([a, b, c], 3);
+    await say(b, [a, c], 'hello Meena');
+    await quiet();
+    certain([a, b, c]);
   });
 }

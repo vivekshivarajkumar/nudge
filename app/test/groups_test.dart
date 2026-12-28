@@ -242,6 +242,68 @@ void main() {
     expect(differ / agreed, lessThan(.04));
   });
 
+  test('two admins cannot take the role from each other', () {
+    final random = Random(11);
+    Member admin(Group g, String id) => g.members[id]!..role = Role.admin;
+    for (var round = 0; round < 2000; round++) {
+      // Everybody is an admin, and some came at the same moment.
+      final at = {for (final id in ids.take(4)) id: random.nextInt(3)};
+      final phones = {
+        for (final id in [a, b, c, d]) id: group(id),
+      };
+      for (final g in phones.values) {
+        for (final id in [a, b, c, d]) {
+          g.members[id] = Member(id, name: 'x', role: Role.admin, at: at[id]!);
+          admin(g, id);
+        }
+      }
+      for (final one in phones.values) {
+        for (final two in phones.values.where((g) => g != one)) {
+          expect(
+            one.mayChange(one.members[two.me]!),
+            isNot(two.mayChange(two.members[one.me]!)),
+            reason: 'one of the two, never both and never none',
+          );
+        }
+      }
+      // All of them act at the same moment, and every list gets everywhere.
+      final mail = <(String, Map<String, dynamic>)>[];
+      for (final g in phones.values) {
+        final who = g.people.where(g.mayChange).toList();
+        if (who.isEmpty) continue;
+        final m = who[random.nextInt(who.length)];
+        g.change(m, random.nextBool() ? Role.member : Role.gone);
+        mail.add((g.me, wire(g.list())));
+      }
+      final keeper = phones.values.first.people.first.id;
+      for (final g in phones.values) {
+        for (final (from, list) in [...mail]..shuffle(random)) {
+          g.take(from, list);
+        }
+      }
+      // The first of all is still one, on every phone, so somebody can settle.
+      for (final g in phones.values) {
+        expect(g.members[keeper]!.role, Role.admin, reason: 'round $round');
+      }
+    }
+  });
+
+  test('the keeper is asked about somebody who may be out', () {
+    final g = group(a);
+    expect(g.question, isNull);
+    g.claims[d] = {c, d, 'nobody'};
+    final (who, by) = g.question!;
+    expect((who.id, by.single.id), (d, c));
+    final again = Group.fromJson(jsonDecode(jsonEncode(g.toJson())));
+    expect(again.question!.$1.id, d);
+    // Only the keeper, and not once they said no.
+    expect((group(b)..claims[d] = {c}).question, isNull);
+    expect((again..kept.add(d)).question, isNull);
+    // Their own word about themself, or about the keeper, is no question.
+    expect((group(a)..claims[d] = {d}).question, isNull);
+    expect((group(a)..claims[a] = {c}).question, isNull);
+  });
+
   test('damaged lists change nothing', () {
     final mine = group(d), before = mine.stamp;
     final good = wire(

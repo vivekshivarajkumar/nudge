@@ -19,6 +19,11 @@ import 'crypto.dart';
 /// the first keys, and so do both IDs. Nothing is signed, so nobody can prove
 /// to others who wrote what.
 ///
+/// In a group everybody has the secret, and only a classical key says who is
+/// starting. So the first answer is also locked with the public key that the
+/// list has for them ([check]). Once they turn, it was them, also if somebody
+/// had a quantum computer.
+///
 /// See docs/ratchet.md.
 class Ratchet {
   final Account _account;
@@ -30,7 +35,7 @@ class Ratchet {
   Ratchet._(this._account, this._peer, this._s);
 
   static const version = 2;
-  static const _first = 1, _later = 0;
+  static const _first = 1, _later = 0, _checking = 2;
   static const _pk = Account.kemPublicBytes, _ct = Account.kemAnswerBytes;
 
   /// The header, locked: a nonce, two numbers, a public key, an answer, a tag.
@@ -38,6 +43,10 @@ class Ratchet {
   /// to open the header, and the ID of whoever is starting, locked as well.
   static const _counts = 8, _lockBytes = 40, _id = 32 + 16;
   static const overhead = 2 + _lockBytes + _counts + _pk + _ct + 16;
+
+  /// The first answer in a group has one more [_ct] in its header, and the
+  /// [startOf] a start of its own that was given up.
+  static const checkBytes = _ct + 32;
 
   /// How long the secret is that goes into the first keys.
   static const secretBytes = 16;
@@ -53,6 +62,10 @@ class Ratchet {
 
   /// From here on everybody is taken to have a newer one.
   static DateTime together = DateTime.utc(2027, 1, 12);
+
+  /// From here on every start in a group is checked. Before that, only those
+  /// from phones that say they can answer: 2.1.1 cannot.
+  static DateTime checked = DateTime.utc(2027, 2, 1);
 
   /// Whether the friend has shown that they can read [lengths].
   bool get knowsLengths => _s.lengths;
@@ -73,6 +86,10 @@ class Ratchet {
   /// What a link says about an invitation.
   static Uint8List fingerprint(Uint8List invitation) =>
       Uint8List.fromList(sha256.convert(invitation).bytes);
+
+  /// What one start is known by.
+  static Uint8List startOf(Uint8List answer) =>
+      Uint8List.fromList(sha256.convert(answer).bytes);
 
   /// Starts with somebody's [invitation]. Null when it is not the one that
   /// [print] is about. [secret] came along with that.
@@ -118,11 +135,15 @@ class Ratchet {
   /// The other side: opens the first packet that answers [invitation]. Null
   /// when it is not one, or whoever made it does not know [secret] or does not
   /// have the key behind their ID.
+  ///
+  /// [among] members of a group it is not certain yet that it was [peer], see
+  /// [doubt].
   static ({String peer, Ratchet ratchet, Uint8List plain})? accept(
     Account me,
     ({Uint8List public, Uint8List secret}) invitation,
     Uint8List packet, {
     required Uint8List secret,
+    bool among = false,
   }) {
     if (!_shaped(packet) || packet[1] != _first) return null;
     try {
@@ -154,39 +175,83 @@ class Ratchet {
           ..nextSendHead = k[4],
       );
       final plain = r.open(packet);
-      return plain == null ? null : (peer: peer, ratchet: r, plain: plain);
+      if (plain == null) return null;
+      if (among && (r._s.able || !DateTime.now().isBefore(checked))) {
+        r._s.start = startOf(answer);
+      }
+      return (peer: peer, ratchet: r, plain: plain);
     } catch (_) {
       return null;
     }
   }
 
   static bool _shaped(Uint8List p) {
-    if (p.length < 2 || p[0] != version || p[1] > _first) return false;
-    final body = p.length - overhead - (p[1] == _first ? _id : 0);
-    return body > 0;
+    if (p.length < 2 || p[0] != version || p[1] > _checking) return false;
+    return p.length > overhead + _more(p[1]);
   }
+
+  /// What a kind of packet has that others do not.
+  static int _more(int kind) => switch (kind) {
+    _first => _id,
+    _checking => checkBytes,
+    _ => 0,
+  };
 
   /// Whether the other side is not known to have answered yet.
   bool get opening => _s.opening;
 
   /// Whether the other side is waiting for a first word from here.
-  bool get owes => !_s.opening && _s.sendHead == null;
+  bool get owes => !_s.opening && (_s.sendHead == null || _s.asked);
+
+  /// The start that this came from, as long as somebody else could have made
+  /// it in the name of the other side.
+  Uint8List? get doubt => _s.start;
+
+  /// What is sent carries the check, or is about to.
+  bool get checking => _s.start != null || _s.check != null;
+
+  /// Nothing can be sent before [check].
+  bool get wantsKey => _s.start != null && _s.sendHead == null && !_s.ready;
+
+  /// With the public key that the list has for them. False when it is another.
+  bool check(Uint8List key, Uint8List print) {
+    if (key.length != _pk || !_same(fingerprint(key), print)) return false;
+    _s = _s.copy()..theirKey = key;
+    return true;
+  }
+
+  /// What this phone started, as long as nobody has answered.
+  Uint8List? get started => _s.opening ? startOf(_s.answer!) : null;
+
+  /// Something else that this phone had started, given up for this one. They
+  /// have to know that it was from here.
+  set gaveUp(Uint8List? start) => _s.was = start;
+
+  /// What the other side gave up for this one.
+  Uint8List? get theirOther => _s.other;
 
   /// Save before the packet leaves: a key must never be used twice.
   Uint8List close(List<int> plain) {
     final s = _s.copy();
     if (s.sendChain == null) _turn(s);
     final counts = ByteData(_counts)
-      ..setUint32(0, s.before)
+      // There is no chain before the first one, so 1 has a meaning of its own:
+      // this phone can answer a check.
+      ..setUint32(0, s.opening ? 1 : s.before)
       ..setUint32(4, s.sent);
     final front = Uint8List.fromList([
       version,
-      if (s.opening) ...[_first, ...s.answer!, ...s.name!] else _later,
+      if (s.opening) ...[_first, ...s.answer!, ...s.name!],
+      if (!s.opening) s.check == null ? _later : _checking,
       ..._account.lock(
         Uint8List.fromList([
           ...counts.buffer.asUint8List(),
           ...s.public!,
           if (!s.opening) ...s.answer!,
+          if (s.check case final check?) ...[
+            ...check,
+            ...s.was ?? Uint8List(32),
+          ],
         ]),
         s.sendHead!,
       ),
@@ -208,7 +273,8 @@ class Ratchet {
 
   /// What a message is filled up to, when [around] more goes with it.
   int _room(int length, int around) {
-    final rooms = _s.lengths || !DateTime.now().isBefore(together)
+    final rooms =
+        _s.lengths || _s.start != null || !DateTime.now().isBefore(together)
         ? [for (final n in lengths) n - around]
         : _rooms200;
     return rooms.firstWhere(
@@ -221,11 +287,11 @@ class Ratchet {
   /// Whether the header opens, so that this packet is from them. Only for
   /// packets after the first ones.
   bool fits(Uint8List packet) {
-    if (!_shaped(packet) || packet[1] != _later) return false;
+    if (!isNameless(packet)) return false;
     final head = Uint8List.sublistView(
       packet,
       2,
-      2 + _lockBytes + _counts + _pk + _ct,
+      2 + _lockBytes + _counts + _pk + _ct + _more(packet[1]),
     );
     return [
       ?_s.readHead,
@@ -237,7 +303,7 @@ class Ratchet {
 
   /// Whether a packet says nothing about its sender.
   static bool isNameless(Uint8List packet) =>
-      _shaped(packet) && packet[1] == _later;
+      _shaped(packet) && packet[1] != _first;
 
   static bool _same(Uint8List a, Uint8List b) {
     if (a.length != 32 || b.length != 32) return false;
@@ -249,17 +315,23 @@ class Ratchet {
   }
 
   /// The message inside, or null. Nothing changes unless all of it is good.
-  Uint8List? open(Uint8List packet) {
+  /// [mine] is what this phone has on the list, to answer a [check].
+  Uint8List? open(
+    Uint8List packet, {
+    ({Uint8List public, Uint8List secret})? mine,
+  }) {
     if (!_shaped(packet)) return null;
     final first = packet[1] == _first;
     final from = first ? 2 + _id + _ct : 2;
-    final to = from + _lockBytes + _counts + _pk + (first ? 0 : _ct);
+    final to = first
+        ? from + _lockBytes + _counts + _pk
+        : from + _lockBytes + _counts + _pk + _ct + _more(packet[1]);
     final front = Uint8List.sublistView(packet, 0, to);
     final head = Uint8List.sublistView(packet, from, to);
     final body = Uint8List.sublistView(packet, to);
     try {
       final s = _s.copy();
-      final key = _keyFor(s, head, first);
+      final key = _keyFor(s, head, first, mine);
       if (key == null) return null;
       final padded = _account.unlockOnce(
         body,
@@ -277,7 +349,12 @@ class Ratchet {
     }
   }
 
-  Uint8List? _keyFor(_State s, Uint8List head, bool first) {
+  Uint8List? _keyFor(
+    _State s,
+    Uint8List head,
+    bool first,
+    ({Uint8List public, Uint8List secret})? mine,
+  ) {
     // Late ones first: their header keys may be gone from the chains.
     for (final head_ in {for (final k in s.late) base64Encode(k.head)}) {
       final h = _read(head, base64Decode(head_));
@@ -292,6 +369,7 @@ class Ratchet {
       if (_read(head, now) case final h?) {
         // The very first packet also brings their public key.
         s.theirs ??= h.public;
+        if (first && h.before == 1) s.able = true;
         return _skipTo(s, h.n);
       }
     }
@@ -299,9 +377,29 @@ class Ratchet {
     final h = first ? null : _read(head, s.nextReadHead!);
     if (h == null || s.secret == null) return null;
     if (s.readChain != null) _skipTo(s, h.before, keepLast: true);
+    final check = h.check;
+    if (check != null && mine == null) return null;
     final shared = _account.kemOpen(h.answer!, s.secret!);
-    final k = _mix(s.root, shared, s.public!, h.answer!);
+    final k = _mix(
+      s.root,
+      shared,
+      s.public!,
+      h.answer!,
+      check == null
+          ? null
+          : (
+              shared: _account.kemOpen(check, mine!.secret),
+              public: mine.public,
+              answer: check,
+            ),
+    );
     s
+      // Only they could turn, so everything before was from them.
+      ..start = null
+      ..check = null
+      ..was = null
+      ..asked = check != null
+      ..other = h.other
       ..readHead = s.nextReadHead
       ..root = k[0]
       ..readChain = k[1]
@@ -323,8 +421,17 @@ class Ratchet {
   /// not lying around until then.
   void _turn(_State s) {
     final made = _account.kemAnswer(s.theirs!), mine = _account.kemPair();
-    final k = _mix(s.root, made.shared, s.theirs!, made.answer);
+    ({Uint8List shared, Uint8List public, Uint8List answer})? check;
+    if (s.start != null) {
+      final key = s.theirKey ?? (throw StateError('Not checked'));
+      final (:answer, :shared) = _account.kemAnswer(key);
+      check = (shared: shared, public: key, answer: answer);
+    }
+    final k = _mix(s.root, made.shared, s.theirs!, made.answer, check);
     s
+      ..check = check?.answer
+      ..theirKey = null
+      ..asked = false
       ..sendHead = s.nextSendHead
       ..root = k[0]
       ..sendChain = k[1]
@@ -361,10 +468,15 @@ class Ratchet {
     return _message(chain);
   }
 
-  ({int before, int n, Uint8List public, Uint8List? answer})? _read(
-    Uint8List head,
-    Uint8List key,
-  ) {
+  ({
+    int before,
+    int n,
+    Uint8List public,
+    Uint8List? answer,
+    Uint8List? check,
+    Uint8List? other,
+  })?
+  _read(Uint8List head, Uint8List key) {
     final Uint8List d;
     try {
       d = _account.unlock(head, key);
@@ -372,12 +484,15 @@ class Ratchet {
       return null;
     }
     final counts = ByteData.sublistView(d, 0, _counts);
-    const end = _counts + _pk;
+    const end = _counts + _pk, more = end + _ct, last = more + _ct;
+    final other = d.length > last ? d.sublist(last) : null;
     return (
       before: counts.getUint32(0),
       n: counts.getUint32(4),
       public: d.sublist(_counts, end),
-      answer: d.length == end ? null : d.sublist(end),
+      answer: d.length == end ? null : d.sublist(end, more),
+      check: d.length > more ? d.sublist(more, last) : null,
+      other: other?.any((b) => b != 0) == true ? other : null,
     );
   }
 
@@ -435,12 +550,22 @@ class Ratchet {
     Uint8List root,
     Uint8List shared,
     Uint8List public,
-    Uint8List answer,
-  ) => _keys(root, shared, [
-    ...utf8.encode('turn\n'),
-    ...sha256.convert(public).bytes,
-    ...sha256.convert(answer).bytes,
-  ], 3);
+    Uint8List answer, [
+    ({Uint8List shared, Uint8List public, Uint8List answer})? check,
+  ]) => _keys(
+    root,
+    [...shared, ...?check?.shared],
+    [
+      ...utf8.encode(check == null ? 'turn\n' : 'check\n'),
+      ...sha256.convert(public).bytes,
+      ...sha256.convert(answer).bytes,
+      if (check != null) ...[
+        ...sha256.convert(check.public).bytes,
+        ...sha256.convert(check.answer).bytes,
+      ],
+    ],
+    3,
+  );
 
   static Uint8List _about(String from, String to, Uint8List front) =>
       Uint8List.fromList([...utf8.encode('$from\n$to\n'), ...front]);
@@ -477,6 +602,21 @@ class _State {
 
   /// Our ID, locked, for the first packets.
   Uint8List? name;
+
+  /// For the check in a group. On the side that was started with: the start in
+  /// question until it is certain, their public key from the list until it is
+  /// used, what goes with every packet of the first answer, and what this phone
+  /// had started itself.
+  Uint8List? start, theirKey, check, was;
+
+  /// On the side that started: what the other one had started, and whether
+  /// they wait for an answer to their check.
+  Uint8List? other;
+  var asked = false;
+
+  /// Whether they can answer a check. Only known while accepting.
+  var able = false;
+  bool get ready => theirKey != null;
   var sent = 0, before = 0, read = 0;
   var opening = false, lengths = false;
   var late = <_Late>[];
@@ -495,6 +635,13 @@ class _State {
     ..theirs = theirs
     ..answer = answer
     ..name = name
+    ..start = start
+    ..theirKey = theirKey
+    ..check = check
+    ..was = was
+    ..other = other
+    ..asked = asked
+    ..able = able
     ..sent = sent
     ..before = before
     ..read = read
@@ -516,10 +663,16 @@ class _State {
       ('theirs', theirs),
       ('answer', answer),
       if (opening) ('name', name),
+      ('start', start),
+      ('key', theirKey),
+      ('check', check),
+      ('was', was),
+      ('other', other),
     ])
       if (value != null) name: base64Encode(value),
     'counts': [sent, before, read],
     if (opening) 'opening': true,
+    if (asked) 'asked': true,
     if (lengths) 'lengths': true,
     if (late.isNotEmpty)
       'late': [
@@ -545,6 +698,12 @@ class _State {
       ..theirs = get('theirs')
       ..answer = get('answer')
       ..name = get('name')
+      ..start = get('start')
+      ..theirKey = get('key')
+      ..check = get('check')
+      ..was = get('was')
+      ..other = get('other')
+      ..asked = j['asked'] == true
       ..sent = sent
       ..before = before
       ..read = read

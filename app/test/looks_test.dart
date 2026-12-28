@@ -87,7 +87,7 @@ void main() {
       'chat_themes.dart', 'theme_art.dart', 'kylo_cover.dart', //
       'kylo_invite.dart', 'scan_friend.dart', 'verify_contact.dart',
       'friend_page.dart', 'reactions.dart', 'log_out.dart', 'chats_screen.dart',
-      'profile_screen.dart', 'group_page.dart',
+      'profile_screen.dart', 'group_page.dart', 'group_code.dart',
     };
     final fixed = RegExp(
       r'BorderRadius\.circular\(|StadiumBorder\(|sheetCorners',

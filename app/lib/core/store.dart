@@ -125,7 +125,9 @@ class Store extends ChangeNotifier {
       unawaited(battery?.tick(t.effort));
     }
     if (_emptying) return; // looks again when it is done
-    if (_dropOld(now)) await _commit();
+    unawaited(_renewKeys());
+    final gaps = _sayMissing();
+    if (_dropOld(now) || gaps) await _commit();
   }
 
   /// Whether anything went. Hidden chats have to be open for it.
@@ -257,7 +259,11 @@ class Store extends ChangeNotifier {
       ..onKnock = _knocks
       ..onDead = _deadLink
       ..onGroup = _grouped
+      ..onCertain = _certain
+      ..onAnswered = _groupAnswered
       ..onSetupChanged = notifyListeners
+      ..onUnfit = _unfit
+      ..onStale = _askKey
       ..online.addListener(_onlineChanged)
       ..onlyGroups({for (final c in _groups) c.id})
       ..start();
@@ -271,6 +277,9 @@ class Store extends ChangeNotifier {
 
   /// Since when a member sees another group than this phone.
   final _differ = <String, DateTime>{};
+
+  /// When the admins were last asked which key waits for a member.
+  final _askedKey = <String, DateTime>{};
 
   /// What was last said about it, and when.
   final _told = <String, (String, DateTime)>{};
@@ -740,6 +749,7 @@ class Store extends ChangeNotifier {
     if (unseen) {
       c.seen.add(id);
       if (c.seen.length > 2000) c.seen.removeAt(0);
+      _found(c, id);
     }
     if (m != null) {
       final recent = c.messages.reversed.where(
@@ -1609,7 +1619,9 @@ class Store extends ChangeNotifier {
     if (to == null) return;
     final file = m.file;
     final me = _me(c);
-    if (file == null) return to.send(c.id, m, me.name, me.face);
+    if (file == null) {
+      return to.send(c.id, m, me.name, me.face, before: _before(c, m));
+    }
     _pieces[m.id] = {};
     for (var i = 0; i < file.$2; i++) {
       final bytes = await files?.part(file.$1, i);
@@ -1632,7 +1644,8 @@ class Store extends ChangeNotifier {
       if (m == null) continue;
       if (got.length < (m.file?.$2 ?? 0)) return;
       _pieces.remove(message);
-      transport?.send(c.id, m, _me(c).name, _me(c).face);
+      final me = _me(c);
+      transport?.send(c.id, m, me.name, me.face, before: _before(c, m));
       return;
     }
   }
@@ -1673,6 +1686,9 @@ class Store extends ChangeNotifier {
       e.face == null ? null : _faceOf(e.from, e.face!),
       e.stamp,
       e.to,
+      e.before,
+      e.print,
+      e.heard,
     );
   }
 
@@ -1723,6 +1739,108 @@ class Store extends ChangeNotifier {
     } else {
       _sendMessage(c, m);
     }
+    _commit();
+  }
+
+  // What should be here and is not --------------------------------------------
+
+  /// What comes before [m], for whoever gets it ([peer] in a group): what is
+  /// still going out ahead of it, or the newest that the server has.
+  String? _before(Chat c, Message m, [String? peer]) {
+    final g = c.group;
+    final waiting = {
+      if (g != null)
+        for (final o in g.outbox)
+          if (o.words == null && o.to.contains(peer)) o.id,
+    };
+    String? last;
+    for (final o in c.messages) {
+      if (o == m) break;
+      if (!o.mine || o.sent || o.kind.localOnly || o.file != null) continue;
+      if (g == null || waiting.contains(o.id)) last = o.id;
+    }
+    last ??= g == null ? c.sentLast : g.sentLast[peer];
+    return last == m.id ? null : last;
+  }
+
+  /// [id] should be here. [by] is the message that says so. It gets a moment to
+  /// arrive, because things can overtake each other.
+  void _missing(Chat c, String id, {String by = '', Duration? after}) {
+    if (c.seen.contains(id) || c.missing.containsKey(id)) return;
+    c.missing[id] = (
+      DateTime.now().add(after ?? missingAfter).millisecondsSinceEpoch,
+      by,
+    );
+    if (c.missing.length > Chat.mostMissing) {
+      c.missing.remove(c.missing.keys.first);
+    }
+    if (after != null) return; // the clock of [expire] will do
+    Timer(missingAfter + const Duration(milliseconds: 50), () {
+      if (!_over && _sayMissing()) _commit();
+    });
+  }
+
+  static var missingAfter = const Duration(seconds: 5);
+
+  /// It came after all.
+  void _found(Chat c, String id) {
+    if (c.missing.remove(id) == null) return;
+    c.messages.removeWhere((m) => m.id == 'gap.$id');
+  }
+
+  /// Whether anything had to be said.
+  bool _sayMissing() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var any = false;
+    for (final c in _chats.where((c) => !c.sealed && !c.gone)) {
+      for (final MapEntry(key: id, value: (at, by)) in [...c.missing.entries]) {
+        if (at == 0 || at > now) continue;
+        any = true;
+        c.missing[id] = (0, by);
+        final g = c.group;
+        final who = g == null
+            ? c.title
+            : g.members.values
+                  .where((m) => wroteIt(m.id, id))
+                  .firstOrNull
+                  ?.name;
+        _note(
+          c,
+          'gap.$id',
+          by.isEmpty
+              ? 'Others got a message from $who that has not reached you'
+              : 'A message from $who may be missing here',
+          before: by,
+        );
+      }
+    }
+    return any;
+  }
+
+  /// A line about the chat itself. It goes when the messages around it go.
+  void _note(Chat c, String id, String text, {String before = ''}) {
+    final at = c.messages.indexWhere((m) => m.id == before);
+    final m = Message(
+      MsgKind.event,
+      text,
+      mine: true,
+      sent: true,
+      id: id,
+      life: c.life > 0 ? c.life : null,
+    )..lives(_ageing.now);
+    c.messages.insert(at < 0 ? c.messages.length : at, m);
+  }
+
+  void _unfit(String peer) {
+    final c = _chats.where((c) => c.id == peer && c.direct).firstOrNull;
+    if (c == null || c.request) return;
+    c.unfit++;
+    _commit();
+  }
+
+  /// They know, and go on with this chat.
+  void trustAgain(Chat c) {
+    c.unfit = 0;
     _commit();
   }
 
@@ -2099,6 +2217,7 @@ class Store extends ChangeNotifier {
       m
         ..sent = true
         ..lives(_ageing.now);
+      if (c.direct) c.sentLast = id;
       if (c.sealed) {
         c.messages.remove(m);
         _vault!.put({'p': c.id, 's': id, 'a': _ageing.now}).ignore();
@@ -2127,6 +2246,8 @@ class Store extends ChangeNotifier {
     if (c.seen.contains(e.message.id)) return;
     c.seen.add(e.message.id);
     if (c.seen.length > 2000) c.seen.removeAt(0);
+    _found(c, m.id);
+    if (e.before case final id?) _missing(c, id, by: m.id);
     // Strangers get a little room, not an endless amount.
     if (c.request && c.messages.length >= 20) return;
     _learnName(c, e.name);
@@ -2174,6 +2295,7 @@ class Store extends ChangeNotifier {
         'm': m.toJson(),
         'n': e.name,
         'f': ?e.face,
+        'l': ?e.before,
       });
     } catch (_) {
       c.seen.remove(m.id); // it comes again
@@ -2414,7 +2536,15 @@ class Store extends ChangeNotifier {
         c.sealed = false;
         if (what['m'] case final Map<String, dynamic> m) {
           await _take(
-            Envelope(c.id, what['n'], Message.fromJson(m), what['f']),
+            Envelope(
+              c.id,
+              what['n'],
+              Message.fromJson(m),
+              what['f'],
+              null,
+              '',
+              what['l'],
+            ),
           );
         } else if (what['s'] case final String id) {
           c.message(id)

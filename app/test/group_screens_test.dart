@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/chats/chats_screen.dart';
+import 'package:nudge/chats/group_code.dart';
 import 'package:nudge/chats/group_page.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
@@ -37,7 +38,8 @@ class Yes extends ChatTransport {
   void dispose() {}
   final sent = <Message>[];
   @override
-  void send(String to, Message m, String name, String face) => sent.add(m);
+  void send(String to, Message m, String name, String face, {String? before}) =>
+      sent.add(m);
   @override
   void sendPart(String to, Part part) {}
   @override
@@ -223,6 +225,154 @@ void main() {
     await close(t);
   });
 
+  testWidgets('notices above the field, also on a small phone', (t) async {
+    await start(t);
+    final c = (await store.createGroup('Trip', []))!, g = c.group!;
+    final ravi = await arrive(c, 'Ravi', 20);
+    final meena = await arrive(c, 'Meena', 22);
+    await arrive(c, 'Kabir', 24);
+    g.claims[ravi] = {meena};
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await show(t, ChatScreen(c));
+    await t.binding.setSurfaceSize(const Size(320, 640));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.takeException(), isNull);
+    expect(find.text('Is Ravi still in this group?'), findsOneWidget);
+    expect(find.textContaining('Meena says that Ravi is out'), findsOneWidget);
+    await tap(t, 'Keep');
+    expect(find.text('Is Ravi still in this group?'), findsNothing);
+    expect(g.members[ravi]!.isIn, isTrue);
+    g.kept.clear();
+    g.claims[ravi] = {meena};
+    await t.pumpWidget(const SizedBox());
+    await show(t, ChatScreen(c));
+    await tap(t, 'Remove');
+    expect(g.members[ravi]!.isIn, isFalse);
+    expect(find.text('Is Ravi still in this group?'), findsNothing);
+    // An admin who was here first is not changed by one who came later.
+    g.members[meena] = Member(meena, name: 'Meena', role: Role.admin, at: 1);
+    await t.pumpWidget(const SizedBox());
+    await show(t, GroupPage(c));
+    await tap(t, 'Meena');
+    expect(find.text('They have been here longer than you'), findsOneWidget);
+    expect(find.text('Remove as admin'), findsNothing);
+    store.removeMember(c, g.members[meena]!);
+    store.setAdmin(c, g.members[meena]!, false);
+    expect(g.members[meena]!.role, Role.admin);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('two members compare the group', (t) async {
+    await start(t);
+    final c = (await store.createGroup('Trip', []))!, g = c.group!;
+    await show(t, GroupPage(c));
+    expect(find.text('Compare the group'), findsNothing, reason: 'alone');
+    final ravi = await arrive(c, 'Ravi', 20);
+    await arrive(c, 'Meena', 22);
+    // What the others have, made from the list as it is sent.
+    Group other(void Function(List<dynamic> members) change) {
+      final list = jsonDecode(jsonEncode(g.list())) as Map<String, dynamic>;
+      change(list['m'] as List);
+      final o = Group(me: ravi, joining: 'link');
+      expect(o.take('link', list), isTrue);
+      return o..joining = null;
+    }
+
+    final good = other((_) {});
+    expect(good.code, g.code);
+    // An admin who sits between: Meena is somebody else on Ravi's phone.
+    final bad = other((m) {
+      final meena = m.firstWhere((m) => m['n'] == 'Meena');
+      meena['id'] = made(23).id;
+    });
+    // Or only her key is another one.
+    final key = other((m) {
+      final meena = m.firstWhere((m) => m['n'] == 'Meena');
+      meena['p'] = base64Encode(Uint8List(32)..[0] = 1);
+    });
+    for (final o in [bad, key]) {
+      expect(o.code, isNot(g.code));
+    }
+
+    await show(t, GroupPage(c));
+    await tap(t, 'Compare the group');
+    final page = t.state<GroupCodeState>(find.byType(GroupCode));
+    page.check(bad.scanCode);
+    await t.pump();
+    expect(find.text('Not the same'), findsOneWidget);
+    expect(find.textContaining('Only on your phone: Meena.'), findsOneWidget);
+    expect(g.compared, isNull);
+    page.check(key.scanCode);
+    await t.pump();
+    expect(find.text('Not the same'), findsOneWidget);
+    page.check('https://example.com');
+    await t.pump();
+    expect(find.textContaining('not the code of a group'), findsOneWidget);
+    page.check(good.scanCode);
+    await t.pump();
+    expect(find.text('It is the same group'), findsOneWidget);
+    expect(Group.fromJson(g.toJson()).compared, g.everybody);
+    expect(t.takeException(), isNull);
+    // Somebody new is not part of it yet.
+    await arrive(c, 'Kabir', 24);
+    await t.pumpWidget(const SizedBox());
+    await show(t, GroupPage(c));
+    await t.scrollUntilVisible(find.text('Compare the group'), 200);
+    expect(find.text('People changed since you compared'), findsOneWidget);
+    // It fits on a small phone with large letters.
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await t.pumpWidget(const SizedBox());
+    await show(t, GroupCode(c));
+    await t.binding.setSurfaceSize(const Size(320, 640));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('a message says so until it is certain who wrote it', (t) async {
+    await start(t);
+    final c = (await store.createGroup('Trip', []))!;
+    final ravi = await arrive(c, 'Ravi', 20), other = made(21).id;
+    final me = c.group!.me;
+    Future<Message> says(String text, {String? doubt}) async {
+      final m = Message(
+        MsgKind.text,
+        text,
+        mine: false,
+        id: groupMessageId(ravi),
+      )..doubt = doubt;
+      await line.onMessage(Envelope(ravi, 'Fake', m, 'pals_1', null, me));
+      return m;
+    }
+
+    final first = await says('one', doubt: 'x'), two = await says('two');
+    await says('three', doubt: 'y');
+    await show(t, ChatScreen(c));
+    expect(find.text('Not confirmed yet · '), findsNWidgets(2));
+    expect(c.group!.members[ravi]!.name, 'Ravi');
+    expect(Message.fromJson(first.toJson()).doubt, 'x');
+    expect(two.toJson().containsKey('du'), isFalse);
+    await line.onCertain(me, other, 'x');
+    await line.onCertain(me, ravi, 'z');
+    await t.pump();
+    expect(find.text('Not confirmed yet · '), findsNWidgets(2));
+    await line.onCertain(me, ravi, 'x');
+    await t.pump();
+    expect(find.text('Not confirmed yet · '), findsOneWidget);
+    expect(first.doubt, isNull);
+    // On a small phone with large letters it still fits.
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await t.binding.setSurfaceSize(const Size(320, 640));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Not confirmed yet · '), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
   testWidgets('disappearing messages are chosen on the page', (t) async {
     await start(t);
     final c = (await store.createGroup('Trip', []))!;
@@ -257,9 +407,12 @@ void main() {
     final c = (await store.createGroup('Trip', []))!;
     final ravi = await arrive(c, 'Ravi', 11);
     await show(t, GroupPage(c));
-    for (final text in ['Add people', 'Group link', 'Leave group', 'Ravi']) {
+    for (final text in ['Add people', 'Group link', 'Ravi', 'Leave group']) {
+      await t.scrollUntilVisible(find.text(text), 200);
       expect(find.text(text), findsOneWidget, reason: text);
     }
+    await t.drag(find.byType(ListView), const Offset(0, 2000));
+    await t.pump(const Duration(milliseconds: 600));
     await tap(t, 'Ravi');
     await tap(t, 'Make admin');
     expect(find.text('Admin'), findsNWidgets(2));

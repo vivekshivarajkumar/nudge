@@ -1,0 +1,154 @@
+(* Turning Keys 1.1, groups: the check of Section 5.7 can be completed.
+
+   The model of groups-check.pv with one honest starter and one honest
+   receiver. It asks only whether M gets to know that the start was from X.
+   "not event(Checked(...)) is false" means yes.
+
+   Run:  proverif groups-check-reached.pv *)
+
+free c: channel.
+
+type G.
+type exponent.
+type skey.
+type pkey.
+type coins.
+type key.
+
+const g: G [data].
+fun exp(G, exponent): G.
+equation forall x: exponent, y: exponent; exp(exp(g, x), y) = exp(exp(g, y), x).
+(* The quantum computer. *)
+reduc forall x: exponent; dlog(exp(g, x)) = x.
+
+fun kempk(skey): pkey.
+fun kemct(pkey, coins): bitstring.
+fun kemss(pkey, coins): key.
+reduc forall sk: skey, r: coins;
+  decap(sk, kemct(kempk(sk), r)) = kemss(kempk(sk), r).
+
+fun aenc(key, bitstring, bitstring): bitstring.
+reduc forall k: key, m: bitstring, ad: bitstring; adec(k, aenc(k, m, ad), ad) = m.
+
+fun h(bitstring): bitstring.
+fun kStart(key, G, key, G, G, pkey, bitstring, bitstring): key.
+fun kName(key, key, bitstring): key.
+fun kTurn(key, key, pkey, bitstring, bitstring): key.
+fun kCheck(key, key, key, pkey, bitstring, pkey, bitstring, bitstring): key.
+fun hmac(key, bitstring): key.
+const lRK, lCK, lHK, lNHKa, lNHKb, lNHK: bitstring [data].
+const one, nil: bitstring [data].
+fun g2b(G): bitstring [data, typeConverter].
+fun pk2b(pkey): bitstring [data, typeConverter].
+letfun MK(ck: key) = hmac(ck, one).
+
+(* The group secret: a dishonest member knows it, so the attacker does. *)
+free gs: key.
+table listed(G).
+table honest(G, exponent, skey).
+table waiting(G, pkey).        (* the hash on the list; here the key itself *)
+
+free m0: bitstring [private].  (* with the start, before the check *)
+free m1: bitstring [private].  (* with the answer that has the check *)
+free m2: bitstring [private].  (* after the check *)
+
+event Start(G, G, bitstring).      (* X started with M, by this ciphertext *)
+event Opened(G, G, bitstring).     (* M opened a start that names X *)
+event Checked(G, G, bitstring).    (* M knows that this start was from X *)
+event Answered(G, G, bitstring).   (* X knows that M has answered *)
+event Replied(G, G, bitstring).
+event Vouched(G, G, bitstring).    (* X knows that M made this other start *)
+event Dishonest(G).
+
+query x: G, m: G, t: bitstring; event(Checked(x, m, t)).
+
+(* X starts with any member. Only an honest one is told m0 and m2. *)
+let Starter(idX: G, x: exponent, skX: skey) =
+  get waiting(idM, pkM) in
+  if idM <> idX then
+  new r0: coins;
+  let ss = kemss(pkM, r0) in
+  let ct = kemct(pkM, r0) in
+  new sk1: skey;
+  let pk1 = kempk(sk1) in
+  let dh = exp(idM, x) in
+  let rk = kStart(ss, dh, gs, idX, idM, pkM, ct, lRK) in
+  let ck = kStart(ss, dh, gs, idX, idM, pkM, ct, lCK) in
+  let hk = kStart(ss, dh, gs, idX, idM, pkM, ct, lHK) in
+  let nhks = kStart(ss, dh, gs, idX, idM, pkM, ct, lNHKa) in
+  let nhkr = kStart(ss, dh, gs, idX, idM, pkM, ct, lNHKb) in
+  let name = aenc(kName(ss, gs, ct), g2b(idX), g2b(idM)) in
+  let hdr0 = aenc(hk, pk2b(pk1), nil) in
+  event Start(idX, idM, h(ct));
+  ( out(c, (ct, name, hdr0, aenc(MK(ck), m0, (g2b(idX), g2b(idM), ct, name, hdr0)))) )
+| ( (* the answer, with the check *)
+  in(c, (hdr1: bitstring, body1: bitstring));
+  let (pk2b(pk2), ct1: bitstring, ctw: bitstring, was: bitstring) = adec(nhkr, hdr1, nil) in
+  let ss1 = decap(sk1, ct1) in
+  let ssw = decap(skX, ctw) in
+  let pkX = kempk(skX) in
+  let rk1 = kCheck(rk, ss1, ssw, pk1, ct1, pkX, ctw, lRK) in
+  let ckr = kCheck(rk, ss1, ssw, pk1, ct1, pkX, ctw, lCK) in
+  let y1 = adec(MK(ckr), body1, (g2b(idM), g2b(idX), hdr1)) in
+  event Answered(idX, idM, h(ct));
+  event Vouched(idX, idM, was);
+  (* X turns at once *)
+  new r2: coins;
+  let ss2 = kemss(pk2, r2) in
+  let ct2 = kemct(pk2, r2) in
+  new sk3: skey;
+  let cks = kTurn(rk1, ss2, pk2, ct2, lCK) in
+  let hdr2 = aenc(nhks, (pk2b(kempk(sk3)), ct2), nil) in
+  out(c, (hdr2, aenc(MK(cks), m2, (g2b(idX), g2b(idM), hdr2)))) ).
+
+(* M receives a start. It may have given up one of its own to the same member. *)
+let Receiver(idM: G, m: exponent, skM: skey) =
+  let pkM = kempk(skM) in
+  in(c, (ct: bitstring, name: bitstring, hdr0: bitstring, body0: bitstring));
+  let ss = decap(skM, ct) in
+  let g2b(idX) = adec(kName(ss, gs, ct), name, g2b(idM)) in
+  let dh = exp(idX, m) in
+  let rk = kStart(ss, dh, gs, idX, idM, pkM, ct, lRK) in
+  let ck = kStart(ss, dh, gs, idX, idM, pkM, ct, lCK) in
+  let hk = kStart(ss, dh, gs, idX, idM, pkM, ct, lHK) in
+  let nhkr = kStart(ss, dh, gs, idX, idM, pkM, ct, lNHKa) in
+  let nhks = kStart(ss, dh, gs, idX, idM, pkM, ct, lNHKb) in
+  let pk2b(pk1) = adec(hk, hdr0, nil) in
+  let y0 = adec(MK(ck), body0, (g2b(idX), g2b(idM), ct, name, hdr0)) in
+  get listed(=idX) in
+  get waiting(=idX, pkX) in
+  event Opened(idX, idM, h(ct));
+  (* a start of its own to X, given up *)
+  new rg: coins;
+  let was = h(kemct(pkX, rg)) in
+  event Start(idM, idX, was);
+  out(c, kemct(pkX, rg));
+  (* M answers: a turn with the check *)
+  new r1: coins;
+  let ss1 = kemss(pk1, r1) in
+  let ct1 = kemct(pk1, r1) in
+  new rw: coins;
+  let ssw = kemss(pkX, rw) in
+  let ctw = kemct(pkX, rw) in
+  new sk2: skey;
+  let pk2 = kempk(sk2) in
+  let rk1 = kCheck(rk, ss1, ssw, pk1, ct1, pkX, ctw, lRK) in
+  let cks = kCheck(rk, ss1, ssw, pk1, ct1, pkX, ctw, lCK) in
+  let hdr1 = aenc(nhks, (pk2b(pk2), ct1, ctw, was), nil) in
+  event Replied(idM, idX, h(ct));
+  ( out(c, (hdr1, aenc(MK(cks), m1, (g2b(idM), g2b(idX), hdr1)))) )
+| ( (* X has turned: only X could *)
+  in(c, (hdr2: bitstring, body2: bitstring));
+  let (pk2b(pk3), ct2: bitstring) = adec(nhkr, hdr2, nil) in
+  let ss2 = decap(sk2, ct2) in
+  let ckr = kTurn(rk1, ss2, pk2, ct2, lCK) in
+  let y2 = adec(MK(ckr), body2, (g2b(idX), g2b(idM), hdr2)) in
+  event Checked(idX, idM, h(ct)) ).
+
+process
+  new x: exponent; new sk: skey; new m: exponent; new skm: skey;
+  insert honest(exp(g, m), m, skm);
+  insert waiting(exp(g, m), kempk(skm));
+  insert waiting(exp(g, x), kempk(sk));
+  insert listed(exp(g, x));
+  ( Starter(exp(g, x), x, sk) | Receiver(exp(g, m), m, skm) )

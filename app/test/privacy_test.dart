@@ -140,9 +140,27 @@ void main() {
         'the group text',
       );
       await until(() => b.chat(a)!.myNick == 'Grumpy lobster', 'the nickname');
+      // Nothing of the group is on its way any more, so what comes after this
+      // is only the voice.
+      await until(
+        () => [a, b, c].every((p) {
+          final box = p.line.boxes.inGroup(of(p).id)!;
+          return of(p).group!.outbox.isEmpty &&
+              of(p).group!.others.every((m) {
+                final r = p.line.ratchets.of(box, m.id);
+                return r != null && !r.opening && !r.owes && r.doubt == null;
+              });
+        }),
+        'the group is quiet',
+      );
       final sizes = {...Wire.sizes};
       // 4,098 and 4,050 only go to somebody who may still have 2.0.0.
-      expect({4096, 4098, 4050}.containsAll(sizes), isTrue, reason: '$sizes');
+      // A list with a first answer, which has a check, takes the second length.
+      expect(
+        {4096, 4098, 4050, 8192}.containsAll(sizes),
+        isTrue,
+        reason: '$sizes',
+      );
 
       // A voice, long or short, is pieces of one length.
       Wire.sizes.clear();

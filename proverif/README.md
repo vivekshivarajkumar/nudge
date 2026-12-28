@@ -1,9 +1,9 @@
 # ProVerif models of Turning Keys
 
-Two models of the design specification Turning Keys 1.1. They need nothing but
+Three models of the design specification Turning Keys 1.1. They need nothing but
 ProVerif and say nothing about any implementation.
 
-In both, the relay is the attacker: it controls the network and can read, drop,
+In all of them, the relay is the attacker: it controls the network and can read, drop,
 change and repeat every packet. The building blocks (X-Wing, X25519, HKDF, AEAD)
 are taken as perfect. "True" means that ProVerif found no attack under these
 assumptions.
@@ -15,10 +15,12 @@ With [ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) 2.05:
 ```bash
 proverif turning-keys.pv
 proverif groups-start.pv
+proverif groups-check.pv
+proverif groups-check-reached.pv
 ```
 
 The first takes about 20 minutes, nearly all of it for the two questions about
-recovery. The second takes seconds.
+recovery. The others take a minute or less each, or a little more for `groups-check.pv`.
 
 ## A conversation from a link: `turning-keys.pv`
 
@@ -60,11 +62,34 @@ here, because a dishonest member knows it. R is a member, and is then removed.
   established ratchet with the sender, and handles the packets of one mailbox
   one after another. The model does not contain that rule.
 
+## The check of the starter: `groups-check.pv`
+
+The check in groups (Section 5.7), against an attacker who also has a quantum
+computer while a conversation starts. It gets the private identity key from any
+ID. X-Wing and symmetric encryption still hold. X starts with M.
+
+| Question | Answer |
+|---|---|
+| Do messages between two honest members stay secret, before and after the check? | true |
+| Before the check: does a start that opens come from the member it names? | **false** |
+| After the check: does it, unless that member is dishonest? | true |
+| Does an answer that X opens come from M? | true |
+| Was a start that M gave up, and names in its answer, really from M? | true |
+
+- **The second answer** is the reason for the check. Until it is done, a device
+  must mark messages and put everything else aside.
+- **The check can be completed.** ProVerif cannot decide that in the full model.
+  `groups-check-reached.pv` has one starter and one receiver, and there the last
+  step is reached: `not event(Checked(...)) is false`.
+
 ## What is not shown
 
 - Door keys, late messages, the seal and padding.
 - Groups beyond the first message: how lists are merged, two members who start at
   once, joining, and who wrote a message. Merging needs a model checker rather
   than ProVerif.
-- An attacker with a quantum computer who breaks the identity keys.
+- For a link: an attacker with a quantum computer while the conversation starts,
+  and who has the link. The specification gives no protection there.
+- That a member can always finish the check. Somebody with a quantum computer who
+  starts first in the name of a member keeps that member from starting.
 - That any implementation follows the specification.

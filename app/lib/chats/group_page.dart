@@ -20,6 +20,7 @@ import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 import 'chat_screen.dart';
 import 'chat_themes.dart';
+import 'group_code.dart';
 
 const _offline = 'You need to be connected for this. Try again in a moment.';
 
@@ -494,38 +495,48 @@ class GroupPage extends StatelessWidget {
           children: [
             Text(m.name, style: sheet.skin.rowTitle),
             const SizedBox(height: 6),
-            ListTile(
-              leading: Icon(
-                admin
-                    ? Icons.remove_moderator_outlined
-                    : Icons.add_moderator_outlined,
-                color: sheet.skin.ink,
+            if (!chat.group!.mayChange(m))
+              const ListTile(
+                title: Text('They have been here longer than you'),
+                subtitle: Text(
+                  'An admin can only be changed by one who was here before '
+                  'them.',
+                ),
+              )
+            else ...[
+              ListTile(
+                leading: Icon(
+                  admin
+                      ? Icons.remove_moderator_outlined
+                      : Icons.add_moderator_outlined,
+                  color: sheet.skin.ink,
+                ),
+                title: Text(admin ? 'Remove as admin' : 'Make admin'),
+                subtitle: admin
+                    ? null
+                    : const Text('They can add and remove people too'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  store.setAdmin(chat, m, !admin);
+                },
               ),
-              title: Text(admin ? 'Remove as admin' : 'Make admin'),
-              subtitle: admin
-                  ? null
-                  : const Text('They can add and remove people too'),
-              onTap: () {
-                Navigator.pop(sheet);
-                store.setAdmin(chat, m, !admin);
-              },
-            ),
-            ListTile(
-              leading: CuteIcon(Cute.close, color: sheet.skin.ink),
-              title: const Text('Remove from group'),
-              onTap: () async {
-                Navigator.pop(sheet);
-                if (await confirm(
-                  context,
-                  'Remove ${m.name}?',
-                  'They no longer get messages from here. The group link '
-                      'changes, so they cannot come back with the old one.',
-                  'Remove',
-                )) {
-                  store.removeMember(chat, m);
-                }
-              },
-            ),
+              ListTile(
+                leading: CuteIcon(Cute.close, color: sheet.skin.ink),
+                title: const Text('Remove from group'),
+                onTap: () async {
+                  Navigator.pop(sheet);
+                  if (await confirm(
+                    context,
+                    'Remove ${m.name}?',
+                    'They no longer get messages from here. The group link '
+                        'changes, so they cannot come back with the old one.',
+                    'Remove',
+                  )) {
+                    store.removeMember(chat, m);
+                  }
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -650,6 +661,27 @@ class GroupPage extends StatelessWidget {
                             : null,
                       ),
                   ]),
+                  if (group.isIn && group.others.isNotEmpty)
+                    card([
+                      ListTile(
+                        leading: const Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 23,
+                        ),
+                        title: const Text('Compare the group'),
+                        subtitle: Text(switch (group.compared) {
+                          null => 'Is everybody who they say they are?',
+                          final who when who == group.everybody =>
+                            'The same on another phone',
+                          _ => 'People changed since you compared',
+                        }),
+                        trailing: arrow,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => GroupCode(chat)),
+                        ),
+                      ),
+                    ]),
                   card([
                     ListTile(
                       leading: icon(Cute.palette),

@@ -502,6 +502,9 @@ class _ChatScreenState extends State<ChatScreen>
                         ],
                       ),
                     ),
+                  if (chat.broken && chat.direct && !chat.request)
+                    _Broken(chat, tight: _tray),
+                  if (chat.group?.question != null) _Gone(chat, tight: _tray),
                   if (chat.request)
                     _Request(chat)
                   else if (!chat.open)
@@ -801,6 +804,120 @@ class _Friend extends StatelessWidget {
 
 /// New people wait for a yes. Until then this phone does not answer theirs, so
 /// they cannot tell whether it is on.
+/// Things arrive that this chat cannot open.
+class _Broken extends StatelessWidget {
+  final Chat chat;
+  final bool tight;
+  const _Broken(this.chat, {required this.tight});
+
+  @override
+  Widget build(BuildContext context) => _Notice(
+    title: 'This chat no longer fits',
+    text:
+        'Something came for this chat that could not be opened. Somebody may '
+        'have a copy of your phone or theirs. Ask ${chat.title} in another '
+        'way, and start again with a new link.',
+    color: const Color(0xFFE5203B),
+    tight: tight,
+    actions: {
+      'Keep this chat': () => StoreScope.read(context).trustAgain(chat),
+      'New link': () => showAddFriend(context),
+    },
+  );
+}
+
+/// Members know that somebody is out, and the one who keeps the list does not.
+class _Gone extends StatelessWidget {
+  final Chat chat;
+  final bool tight;
+  const _Gone(this.chat, {required this.tight});
+
+  @override
+  Widget build(BuildContext context) {
+    final (who, by) = chat.group!.question!;
+    final store = StoreScope.read(context);
+    final names = [for (final m in by.take(2)) m.name];
+    final more = by.length - names.length;
+    return _Notice(
+      title: 'Is ${who.name} still in this group?',
+      text:
+          '${names.join(more > 0 ? ', ' : ' and ')}'
+          '${more > 0 ? ' and $more more' : ''} '
+          '${by.length == 1 ? 'says' : 'say'} that ${who.name} is out. Your '
+          'phone did not hear of it. Until you remove them, they get what you '
+          'write.',
+      color: context.skin.accent,
+      tight: tight,
+      actions: {
+        'Keep': () => store.keepMember(chat, who),
+        'Remove': () => store.removeMember(chat, who),
+      },
+    );
+  }
+}
+
+/// Something to decide, above the field to write in.
+class _Notice extends StatelessWidget {
+  final String title, text;
+  final Color color;
+  final Map<String, VoidCallback> actions;
+
+  /// The tray is open below it.
+  final bool tight;
+  const _Notice({
+    required this.title,
+    required this.text,
+    required this.color,
+    required this.actions,
+    required this.tight,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Material(
+        color: skin.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: skin.round(20),
+          side: BorderSide(color: color, width: 1.5),
+        ),
+        child: ConstrainedBox(
+          // With large letters or the keyboard open there is little room.
+          constraints: BoxConstraints(
+            maxHeight:
+                (MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom) *
+                (tight ? .24 : .36),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: skin.rowTitle),
+                const SizedBox(height: 2),
+                Text(text, style: skin.rowNote),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OverflowBar(
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: [
+                      for (final MapEntry(:key, :value) in actions.entries)
+                        TextButton(onPressed: value, child: Text(key)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Request extends StatelessWidget {
   final Chat chat;
   const _Request(this.chat);
@@ -1179,6 +1296,8 @@ class _Bubble extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (m.doubt != null)
+            Flexible(child: Text('Not confirmed yet · ', style: style)),
           Text(clock(m.at), style: style),
           if (m.mine && !chat.isDemo) ...[
             const SizedBox(width: 4),

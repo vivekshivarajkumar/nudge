@@ -345,8 +345,38 @@ class XmppTransport extends ChatTransport {
       if (!_lives(box, peer) || !isFriend(peer) || isBlocked(peer)) return;
       final r = ratchets.of(box, peer);
       if (r == null) return _begin(box, peer);
-      if (r.owes) await _seal(box, peer, 'setup.${newId()}', r, const []);
+      await _answer(box, peer, r);
     });
+  }
+
+  /// The word that the other side waits for. Whoever started in a group gets a
+  /// check with it, and that needs their public key first.
+  Future<void> _answer(Mailbox box, String peer, Ratchet r) async {
+    if (!r.owes) return;
+    if (r.wantsKey) return _verify(box, peer);
+    await _seal(box, peer, 'setup.${newId()}', r, const []);
+  }
+
+  void _answered(Mailbox box, String peer) {
+    if (box.group == null || box.link || !_lives(box, peer)) return;
+    final r = ratchets.of(box, peer);
+    if (r != null && !r.opening && !r.owes) onAnswered(box.id, peer);
+  }
+
+  @override
+  bool unanswered(String me, String peer) {
+    final box = boxes[me];
+    if (box == null) return false;
+    // If both started, this phone may have gone over to their start. Then what
+    // it said before counts once its answer there is out, and not only made.
+    final r = ratchets.of(box, peer);
+    return r != null &&
+        (r.opening ||
+            r.owes ||
+            (_lanes[_pair(box, peer)]?.letters.any(
+                  (l) => l.id.startsWith('setup.'),
+                ) ??
+                false));
   }
 
   bool _lives(Mailbox box, String peer) =>
@@ -358,9 +388,78 @@ class XmppTransport extends ChatTransport {
     final c = box.people[peer]!, pair = _pair(box, peer);
     final (door, print, secret) = (c.door, c.print, c.secret);
     if (door == null || print == null || secret == null) return;
+    _fetch(box, peer, {door}, (key) async {
+      if (ratchets.of(box, peer) != null) return;
+      final r = Ratchet.answer(
+        box.account,
+        peer,
+        key,
+        print: print,
+        secret: secret,
+      );
+      // Not the key that the link is about: somebody swapped it.
+      if (r == null) {
+        if (box.group != null) onStale(box.id, peer);
+        return _dead(box, peer);
+      }
+      if (!await _keep(box, peer, r)) return;
+      if (box.group != null) {
+        // With the key for their check, as this mailbox may open for others
+        // only by the time they get to it.
+        final key = [..._myKey, ...?box.offer?.public];
+        await _seal(box, peer, 'setup.${newId()}', r, key);
+      }
+      _dying.remove(pair);
+      retryPeer(peer);
+      onSetupChanged();
+    });
+  }
+
+  /// Comes before the public key in the first word of a start. Nothing else
+  /// that is sent begins with it.
+  static final _myKey = utf8.encode('key\n');
+
+  /// They started, in a group. Fetches the public key that the list has for
+  /// them, so that nobody else can go on.
+  void _verify(Mailbox box, String peer) {
+    final c = box.people[peer]!, print = c.print;
+    if (print == null) return;
+    // They may have said another key already, but that one is only for mail.
+    // Whoever is out or was away only knows a secret from before.
+    final doors = {
+      for (final secret in [?box.secret, ?c.secret, ...box.older])
+        groupDoor(secret, peer),
+    };
+    _fetch(box, peer, doors, (key) async {
+      final r = ratchets.of(box, peer);
+      if (r == null || !r.wantsKey) return;
+      if (!r.check(key, print)) {
+        onStale(box.id, peer);
+        return _dead(box, peer);
+      }
+      _dying.remove(_pair(box, peer));
+      await _answer(box, peer, r);
+      retryPeer(peer);
+      onSetupChanged();
+    });
+  }
+
+  /// Gets the public key that waits in their mailbox, and tries again if need
+  /// be.
+  void _fetch(
+    Mailbox box,
+    String peer,
+    Set<String> doors,
+    Future<void> Function(Uint8List key) then,
+  ) {
+    final pair = _pair(box, peer);
     if (!_starting.add(pair)) return;
     unawaited(() async {
-      final got = await _letterbox.offer(peer, door, patience: patience);
+      var got = (code: 403, key: null as Uint8List?);
+      for (final door in doors) {
+        got = await _letterbox.offer(peer, door, patience: patience);
+        if (got.code != 403) break;
+      }
       _starting.remove(pair);
       if (!_lives(box, peer)) return;
       if (got.code == 403 || got.code == 400) return _dead(box, peer);
@@ -370,23 +469,7 @@ class XmppTransport extends ChatTransport {
       }
       _tries.remove(pair);
       _serial(() async {
-        if (!_lives(box, peer) || ratchets.of(box, peer) != null) return;
-        final r = Ratchet.answer(
-          box.account,
-          peer,
-          got.key!,
-          print: print,
-          secret: secret,
-        );
-        // Not the key that the link is about: somebody swapped it.
-        if (r == null) return _dead(box, peer);
-        if (!await _keep(box, peer, r)) return;
-        if (box.group != null) {
-          await _seal(box, peer, 'setup.${newId()}', r, const []);
-        }
-        _dying.remove(pair);
-        retryPeer(peer);
-        onSetupChanged();
+        if (_lives(box, peer)) await then(got.key!);
       });
     }());
   }
@@ -403,9 +486,14 @@ class XmppTransport extends ChatTransport {
   }
 
   /// Saves it, unless they parted in the meantime.
-  Future<bool> _keep(Mailbox box, String peer, Ratchet r) async {
+  Future<bool> _keep(
+    Mailbox box,
+    String peer,
+    Ratchet r, {
+    Uint8List? opened,
+  }) async {
     if (!_lives(box, peer)) return false;
-    await ratchets.save(box, peer, r);
+    await ratchets.save(box, peer, r, opened: opened);
     // Disconnected is not parted: the next connection goes on with it.
     if (_closed || _lives(box, peer)) return !_closed;
     await ratchets.forget(box, peer);
@@ -431,8 +519,21 @@ class XmppTransport extends ChatTransport {
     final Mail mail = (line: line, seq: seq, hour: hour);
     if (Ratchet.isNameless(inside)) {
       if (ratchets.find(box, inside) case (final peer, final r)) {
-        final plain = isBlocked(peer) ? null : r.open(inside);
-        if (plain != null) return _opened(mail, peer, r, plain);
+        for (final mine in box.offers.isEmpty ? const [null] : box.offers) {
+          final plain = isBlocked(peer) ? null : r.open(inside, mine: mine);
+          if (plain != null) return _opened(mail, peer, r, plain, inside);
+        }
+      }
+      if (box.group == null && seq != null) {
+        // Only the friend knows this ID, so it is from them, or from somebody
+        // who took their place. See the takeover in docs/ratchet.md.
+        for (final peer in box.people.keys.toList()) {
+          if (!isBlocked(peer) &&
+              ratchets.of(box, peer) != null &&
+              !ratchets.had(box, peer, inside)) {
+            onUnfit(peer);
+          }
+        }
       }
       return done();
     }
@@ -441,7 +542,7 @@ class XmppTransport extends ChatTransport {
     for (final peer in box.people.keys.toList()) {
       final r = isBlocked(peer) ? null : ratchets.of(box, peer);
       final plain = r?.open(inside);
-      if (plain != null) return _opened(mail, peer, r!, plain);
+      if (plain != null) return _opened(mail, peer, r!, plain, inside);
     }
     if (box.offer != null &&
         Mailboxes.late(
@@ -455,22 +556,37 @@ class XmppTransport extends ChatTransport {
       unawaited(_end(box));
       return done();
     }
-    if (box.offer case final offer?) {
+    for (final offer in box.offers) {
       for (final secret in [?box.secret, ...box.older]) {
-        final got = Ratchet.accept(box.account, offer, inside, secret: secret);
+        final got = Ratchet.accept(
+          box.account,
+          offer,
+          inside,
+          secret: secret,
+          among: box.group != null && !box.link,
+        );
         if (got == null) continue;
         final from = got.peer;
         if (isMine(from) || isBlocked(from) || !account.reaches(from)) {
           return done();
         }
-        if (!_takes(box, from)) break;
+        if (!_takes(box, from)) continue;
         final mine = ratchets.of(box, from);
         if (mine?.opening == false) return done();
         // Both started. What the lower ID started counts on both phones, and
         // what the other one has sent until then is read all the same.
         final keep = mine != null && box.id.compareTo(from) < 0;
         final r = keep ? mine : got.ratchet;
-        return _opened(mail, from, r, got.plain, first: true);
+        if (!keep && r.doubt != null) r.gaveUp = mine?.started;
+        return _opened(
+          mail,
+          from,
+          r,
+          got.plain,
+          inside,
+          first: true,
+          doubt: got.ratchet.doubt,
+        );
       }
     }
     if (box.group != null && !box.link) {
@@ -503,8 +619,10 @@ class XmppTransport extends ChatTransport {
     Mail mail,
     String peer,
     Ratchet r,
-    Uint8List plain, {
+    Uint8List plain,
+    Uint8List packet, {
     bool first = false,
+    Uint8List? doubt,
   }) async {
     final box = mail.line.box, seq = mail.seq;
     void done() {
@@ -520,16 +638,52 @@ class XmppTransport extends ChatTransport {
     final c = box.people[peer] ??= Contact();
     final news = c.door != door;
     c.door = door;
+    doubt ??= r.doubt;
+    final held = c.held.length;
+    if (doubt == null && !r.opening) {
+      // It is them. So was what came with the start they went on from, and
+      // with the one they gave up for this.
+      final certain = {
+        for (final start in [?before?.doubt, ?r.theirOther])
+          base64Encode(start),
+      };
+      for (final start in certain) {
+        await onCertain(box.id, peer, start);
+      }
+      for (final (start, words) in c.held.toList()) {
+        if (certain.contains(start)) {
+          await onGroup(box.id, peer, groupWords(words)!);
+        }
+      }
+      c.held.clear();
+      if (_closed) return;
+    }
     Map<String, dynamic>? answer;
-    if (box.link) {
+    if (body.length > _myKey.length &&
+        listEquals(body.sublist(0, _myKey.length), _myKey)) {
+      // No need to fetch it. Another one than on the list is of no use.
+      if (c.print case final print? when r.wantsKey) {
+        r.check(body.sublist(_myKey.length), print);
+      }
+    } else if (box.link) {
       final words = groupWords(body);
       if (words != null) answer = await onKnock(box.group!, peer, words);
+    } else if (doubt != null && groupWords(body) != null) {
+      c.held.add((base64Encode(doubt), body));
+      if (c.held.length > Contact.mostHeld) c.held.removeAt(0);
     } else if (body.isNotEmpty) {
-      await _deliver(box, peer, body, seq == null, mail.hour);
+      await _deliver(
+        box,
+        peer,
+        body,
+        seq == null,
+        mail.hour,
+        doubt: doubt == null ? null : base64Encode(doubt),
+      );
     }
     if (_closed) return;
     // That may have been the end of it.
-    if (!await _keep(box, peer, r)) return done();
+    if (!await _keep(box, peer, r, opened: packet)) return done();
     // They have their own key now, and the link is of no use to anybody.
     final close = box.group == null && box.open && !first && !r.opening;
     final spent = box.group == null && box.offer != null;
@@ -538,13 +692,15 @@ class XmppTransport extends ChatTransport {
         ..offer = null
         ..secret = null;
     }
-    if (c.print != null && !r.opening) {
+    if (c.print != null && !r.opening && !r.wantsKey) {
       c
         ..print = null
         ..secret = null;
     }
     if (close) box.open = false;
-    if (news || first || spent || close) await boxes.save(box);
+    if (news || first || spent || close || held != c.held.length) {
+      await boxes.save(box);
+    }
     if (first || close) unawaited(mail.line.settle(patience));
     if (news) _lanes[_pair(box, peer)]?.kick();
     if (box.group case final chat? when !box.link) {
@@ -570,9 +726,8 @@ class XmppTransport extends ChatTransport {
       );
     } else if (!box.link && isFriend(peer)) {
       final now = ratchets.of(box, peer);
-      if (now != null && now.owes) {
-        await _seal(box, peer, 'setup.${newId()}', now, const []);
-      }
+      if (now != null) await _answer(box, peer, now);
+      if (_lanes[_pair(box, peer)] == null) _answered(box, peer);
       if (!wasOn) {
         retryPeer(peer);
         onSetupChanged();
@@ -586,8 +741,9 @@ class XmppTransport extends ChatTransport {
     String peer,
     Uint8List plain,
     bool live,
-    int? hour,
-  ) async {
+    int? hour, {
+    String? doubt,
+  }) async {
     final note = Note.decode(peer, plain);
     if (note != null) {
       if (note.kind.live == live) await onNote(note);
@@ -600,14 +756,33 @@ class XmppTransport extends ChatTransport {
     final part = Part.decode(peer, plain, box.id);
     if (part != null) return onPart(part);
     final message = Envelope.decode(peer, plain, hour: hour, to: box.id);
-    if (message != null) await onMessage(message);
+    if (message == null) return;
+    message.message.doubt = doubt;
+    await onMessage(message);
   }
 
   // Mail going out -----------------------------------------------------------
 
   @override
-  void send(String friendId, Message m, String myName, String myFace) =>
-      _out(friendId, m.id, () => Envelope.encode(m, myName, myFace));
+  void send(
+    String friendId,
+    Message m,
+    String myName,
+    String myFace, {
+    String? before,
+  }) => _out(
+    friendId,
+    m.id,
+    () => Envelope.encode(m, myName, myFace, before: before),
+  );
+
+  @override
+  int room(String me, String peer) {
+    final box = boxes[me];
+    final r = box == null ? null : ratchets.of(box, peer);
+    // The check of who started takes most of the room.
+    return r != null && r.checking ? 440 : 1500;
+  }
 
   @override
   void sendPart(String friendId, Part p) => _out(friendId, p.id, p.encode);
@@ -655,11 +830,12 @@ class XmppTransport extends ChatTransport {
     if (lane?.letters.any((l) => l.id == id) ?? false) return;
     final r = ratchets.of(box, peer);
     if (live) {
-      if (r == null || r.opening) return;
+      if (r == null || r.opening || r.wantsKey) return;
       // Sent now, it would overtake what is still waiting.
       if (lane != null) return lane.later(id, plain);
     }
     if (r == null) return _begin(box, peer); // asks for this again
+    if (r.wantsKey) return _verify(box, peer); // as well
     await _seal(box, peer, id, r, plain, live: live);
   }
 
@@ -743,6 +919,7 @@ class XmppTransport extends ChatTransport {
         tries = refused = 0;
         letters.removeAt(0);
         if (!letter.id.startsWith('setup.')) onStored(letter.id);
+        if (letters.isEmpty) _answered(box, peer);
       } else if (code == 400 || code == 413) {
         letters.removeAt(0); // it can only be tried again as something else
       } else if (code == 403 || code == 507) {
@@ -780,6 +957,35 @@ class XmppTransport extends ChatTransport {
   }
 
   @override
+  Future<Map<String, Uint8List>> renewKeys() async {
+    final now = Mailboxes.clock().millisecondsSinceEpoch;
+    final ours = [
+      for (final b in boxes.all)
+        if (b.group != null && !b.link && !b.over) b,
+    ];
+    for (final box in ours) {
+      final done = Completer<void>();
+      _serial(() async {
+        try {
+          if (box.renew(now)) await boxes.save(box);
+        } finally {
+          done.complete();
+        }
+      });
+      await done.future;
+      if (_closed) return const {};
+    }
+    return {
+      for (final box in ours)
+        // Nobody hears of it before it can be fetched.
+        if (box.offer case final offer?
+            when await (_lines[box.id]?.settle(patience) ??
+                Future.value(false)))
+          box.group!: Ratchet.fingerprint(offer.public),
+    };
+  }
+
+  @override
   void onlyGroups(Set<String> chats) {
     for (final b in boxes.all.toList()) {
       if (b.group != null && !b.over && !chats.contains(b.group)) _end(b);
@@ -811,7 +1017,20 @@ class XmppTransport extends ChatTransport {
         if (!box.people.containsKey(peer) && account.reaches(peer)) (peer, c),
     ];
     final rekeyed = key != null && !listEquals(key, box.secret);
-    if (gone.isEmpty && fresh.isEmpty && !rekeyed) return;
+    // Another key waits for whoever starts with them. It only matters as long
+    // as nobody has, or it is not certain that it was them.
+    final renewed = [
+      for (final MapEntry(key: peer, value: c) in members.entries)
+        if (box.people[peer] case final had?)
+          if (had.print != null &&
+              c.print != null &&
+              !listEquals(had.print, c.print))
+            (peer, had, c.print!),
+    ];
+    if (gone.isEmpty && fresh.isEmpty && !rekeyed && renewed.isEmpty) return;
+    for (final (_, had, print) in renewed) {
+      had.print = print;
+    }
     // All of this counts at once. The caller writes to them next.
     if (rekeyed) {
       box.older.insert(0, box.secret!);
@@ -839,7 +1058,9 @@ class XmppTransport extends ChatTransport {
       _serial(() => _message(m.line, cipher, m.seq, m.hour));
     }
     for (final peer
-        in rekeyed ? [...members.keys] : [for (final f in fresh) f.$1]) {
+        in rekeyed
+            ? [...members.keys]
+            : [for (final f in fresh) f.$1, for (final f in renewed) f.$1]) {
       _lanes[_pair(box, peer)]?.kick();
       _greet(box, peer);
     }

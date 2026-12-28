@@ -161,6 +161,135 @@ void main() {
     expect(a.between(b.id), isNot(a.between(phone().id)));
   });
 
+  group('who starts in a group', () {
+    /// [a] starts with [b], who has the public key of [a] from the list.
+    ({
+      Account a,
+      Account b,
+      ({Uint8List public, Uint8List secret}) listA,
+      ({Uint8List public, Uint8List secret}) listB,
+      Ratchet starts,
+    })
+    begin() {
+      final a = phone(), b = phone();
+      final listA = Ratchet.invitation(a), listB = Ratchet.invitation(b);
+      final starts = Ratchet.answer(
+        a,
+        b.id,
+        listB.public,
+        print: print_(listB),
+        secret: secret,
+      )!;
+      return (a: a, b: b, listA: listA, listB: listB, starts: starts);
+    }
+
+    Ratchet reload(Account me, Ratchet r, String peer) =>
+        Ratchet.load(me, peer, jsonDecode(jsonEncode(r.toJson())));
+
+    test('is certain after one answer each, over restarts', () {
+      final (:a, :b, :listA, :listB, :starts) = begin();
+      final got = Ratchet.accept(
+        b,
+        listB,
+        starts.close(utf8.encode('hi')),
+        secret: secret,
+        among: true,
+      )!;
+      var ra = starts, rb = reload(b, got.ratchet, a.id);
+      expect(rb.doubt, Ratchet.startOf(base64Decode(ra.toJson()['answer'])));
+      expect(rb.doubt, starts.started);
+      expect(rb.wantsKey, isTrue);
+      expect(rb.owes, isTrue);
+      expect(() => rb.close(const []), throwsStateError);
+      expect(rb.check(listB.public, print_(listA)), isFalse);
+      expect(rb.wantsKey, isTrue);
+      expect(rb.check(listA.public, print_(listA)), isTrue);
+      rb = reload(b, rb, a.id);
+      expect(rb.wantsKey, isFalse);
+      // More of the first packets, before and after the answer.
+      final second = ra.close(utf8.encode('two'));
+      expect(utf8.decode(rb.open(second)!), 'two');
+      final late = ra.close(utf8.encode('late'));
+      final other = Uint8List(32)..fillRange(0, 32, 9);
+      rb.gaveUp = other;
+      final lost = rb.close(utf8.encode('lost'));
+      rb = reload(b, rb, a.id);
+      final answer = rb.close(utf8.encode('hello'));
+      // As long as all the others.
+      expect(lost.length, answer.length);
+      expect(b.sealFor(a.id, answer), hasLength(4096));
+      expect(Ratchet.isNameless(answer), isTrue);
+      expect(rb.doubt, isNotNull);
+      ra = reload(a, ra, b.id);
+      expect(ra.fits(answer), isTrue);
+      expect(ra.open(answer), isNull, reason: 'it needs the key on the list');
+      expect(utf8.decode(ra.open(answer, mine: listA)!), 'hello');
+      expect(ra.theirOther, other);
+      expect(utf8.decode(ra.open(lost, mine: listA)!), 'lost');
+      ra = reload(a, ra, b.id);
+      expect(ra.owes, isTrue, reason: 'they wait to be certain');
+      final last = ra.close(const []);
+      expect(ra.owes, isFalse);
+      expect(rb.open(last), isEmpty);
+      expect(rb.doubt, isNull);
+      expect(utf8.decode(rb.open(late)!), 'late');
+      for (var i = 0; i < 4; i++) {
+        final x = rb.close(utf8.encode('b$i'));
+        expect(x[1], 0, reason: 'only the first answer has a check');
+        expect(utf8.decode(ra.open(x)!), 'b$i');
+        expect(ra.theirOther, isNull);
+        expect(utf8.decode(rb.open(ra.close(utf8.encode('a$i')))!), 'a$i');
+      }
+    });
+
+    test('nobody else gets past it, not even with their identity key', () {
+      // [a] is somebody with a quantum computer who has the key behind the ID.
+      final (:a, :b, :listA, :listB, :starts) = begin();
+      final got = Ratchet.accept(
+        b,
+        listB,
+        starts.close(utf8.encode('I am a')),
+        secret: secret,
+        among: true,
+      )!.ratchet;
+      expect(got.check(listA.public, print_(listA)), isTrue);
+      final answer = got.close(utf8.encode('for a only'));
+      final guess = Ratchet.invitation(a);
+      expect(starts.open(answer), isNull);
+      expect(starts.open(answer, mine: guess), isNull);
+      expect(
+        starts.open(answer, mine: (public: listA.public, secret: guess.secret)),
+        isNull,
+      );
+      expect(got.open(starts.close(utf8.encode('still me'))), isNotNull);
+      expect(got.doubt, isNotNull);
+    });
+
+    test('a link needs no check', () {
+      final (a: _, :b, listA: _, :listB, :starts) = begin();
+      final packet = starts.close(const []);
+      final one = Ratchet.accept(b, listB, packet, secret: secret)!.ratchet;
+      expect(one.doubt, isNull);
+      expect(one.close(const [])[1], 0);
+    });
+
+    test('a whole piece of a file fits with the check', () {
+      final (:a, :b, :listA, :listB, :starts) = begin();
+      final r = Ratchet.accept(
+        b,
+        listB,
+        starts.close(const []),
+        secret: secret,
+        among: true,
+      )!.ratchet..check(listA.public, print_(listA));
+      final file = '0123456789abcdef' * 2;
+      final piece = Part(file, file, 19, Uint8List(partSize)).encode();
+      final packet = r.close([...Uint8List(16), ...piece]);
+      expect(b.sealFor(a.id, packet), hasLength(Ratchet.lengths.last));
+      expect(starts.open(packet, mine: listA), hasLength(16 + piece.length));
+    });
+  });
+
   test('nothing in a packet is the same twice, and lengths say little', () {
     final (a, b) = meet();
     a.hear(b.say('x'));

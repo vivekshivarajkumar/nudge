@@ -15,9 +15,9 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.1.1 is of
 
 | Part | What the tests try | Tests |
 | --- | --- | --- |
-| [Ratchet](../app/lib/core/ratchet.dart) | new keys every turn; 10,000 random packets lost, late and repeated; changed and foreign packets; stolen keys; both writing at once | [12](../app/test/ratchet_test.dart) |
+| [Ratchet](../app/lib/core/ratchet.dart) | new keys every turn; 10,000 random packets lost, late and repeated; changed and foreign packets; stolen keys; both writing at once | [19](../app/test/ratchet_test.dart) |
 | [A mailbox for each friend](../app/lib/core/mailbox.dart) | the server is never told which ones are one phone; a swapped key gets nobody; a link works once; restarts; 60 mailboxes on one phone | [11](../app/test/mailbox_test.dart) |
-| [Groups](../app/lib/core/groups.dart) | admins, links, removing, leaving, coming back, being away, two who start at the same moment | [11 over the network](../app/test/group_chat_test.dart), more for [the rules](../app/test/groups_test.dart) and [the screens](../app/test/group_screens_test.dart) |
+| [Groups](../app/lib/core/groups.dart) | admins, links, removing, leaving, coming back, being away, two who start at the same moment | [18 over the network](../app/test/group_chat_test.dart), more for [the rules](../app/test/groups_test.dart) and [the screens](../app/test/group_screens_test.dart) |
 | Attacks | broken keys, floods, full mailboxes, curious strangers | [in here](../app/test/loopholes_test.dart) |
 | Trouble on the way | lost answers, server errors, blocking while offline | [in here](../app/test/hidden_sender_test.dart) |
 | Disappearing messages | [24 hours, 7 days or never](../app/lib/core/ageing.dart) for each chat, only admins in groups, a changed clock, restarts | [in here](../app/test/ageing_test.dart) |
@@ -29,6 +29,7 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.1.1 is of
 | Privacy checks (2.1.0) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
 | Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
 | Removed stays removed (2.1.1) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists; together with phones that still have 2.1.0 | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_keeper_test.dart) |
+| Who starts in a group (**not released yet**) | somebody with a member's identity key gets nowhere; leaving and removing while the other phone is off; restarts; phones that still have 2.1.1; the note on the screen | [group chat](../app/test/group_chat_test.dart), [ratchet](../app/test/ratchet_test.dart), [screen](../app/test/group_screens_test.dart) |
 | Links end after 24 hours (2.1.1) | opened in time while this phone was off, opened too late, the app left open, a code on the screen | [7](../app/test/link_expiry_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
@@ -126,6 +127,11 @@ A group message is the same message sent to each member through the ratchet the 
 - **The group link** lets anybody in who has it. It changes when somebody leaves or is removed, and an admin can turn it off.
 - **A shared secret** lets two members who never met start their ratchet. It protects no message, and changes when somebody leaves or is removed.
 - **Protection:** that of a private chat, for every pair. Two groups cannot compare members.
+- **Who starts (not released yet):** when two members write to each other for the first time, the phone that answers checks the other one with the quantum-safe key that the member list has for it. Until that is done, a message shows "Not confirmed yet" in front of its time, and goodbyes, lists, reactions and deletions wait. A phone that leaves or removes somebody stays reachable until the check is answered, for four days at most.
+- **Comparing the group (not released yet):** an admin with a changed app could give two members false keys for each other and sit between them. "Compare the group" on the group page has a code to scan and 60 digits to read out. They are the same on two phones only if both have the same people with the same keys.
+- **Different texts (not released yet):** every group message carries short fingerprints of the last six messages its writer got from others. If yours is different, the chat says who wrote it and who has another version. It cannot say which of the two is wrong. Members learn from this what others have received.
+- **The key that others start with (not released yet):** from 1 February 2027 every phone makes a new one each week, tells the members through their ratchets, and deletes the old one four days later.
+- **Admins among each other (not released yet):** an admin can only change or remove another admin who came after them. So two of them can never do it to each other at the same moment. The one who made the group stays an admin until they leave.
 - **Who wrote it:** every message ID is bound to its writer. A member cannot write, edit or delete as somebody else.
 - **Cost:** a text to 9 others is about 36 KB, and a picture goes out 9 times. The limit is 32 people.
 
@@ -138,17 +144,22 @@ These come with the design. They are not on the list of missing parts.
 - **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
 - **Groups can be guessed.** The server is not told about them, but a group's mailbox has 32 keys where a friend's has one or two, and one phone sends to several mailboxes at once.
 - **Groups up to 2.1.0:** if the admin who has been there longest misses a removal, their phone brings that person back into the group. 2.1.1 fixes this. Between two phones that both still have an older version it can happen until they update.
-- **An admin can miss that somebody left.** If no other admin knows of it, that admin still sees them in the group until they remove them by hand. Everybody else has them out.
+- **An admin can miss that somebody left.** If no other admin knows of it, that admin still sees them in the group. In the next version their phone asks: "Meena says that Ravi is out. Remove?" Nobody is removed only because a member says so.
+- **Roles can stay different** if an admin loses the role at the moment they take it from somebody else. The admin who has been there longest can settle it by changing that role again.
 - **"Delivered"** answers most messages within a second, and that helps the server to guess who is talking. It can be turned off in Privacy.
 - **More connections.** One for each friend and group, which costs some battery and data.
 - **The link is a key.** Whoever gets it first can use it, so send it over something you trust, or show it as a code.
-- **A robbed phone.** The thief can write in its owner's name until the conversation has gone back and forth.
+- **A copied phone.** Somebody who copied everything once and only listens is out after one exchange. Somebody who also writes takes the owner's place, and no ratchet prevents that. In the next version both sides are told once things arrive that do not fit, and can start again with a new link. In a group only a missing message is noticed.
+- **Missing messages.** In the next version every message names the one before it, and the chat says when one is missing. If the server holds back everything from then on, nobody is told.
 - **Three days.** The server keeps mail that long.
 - **Disappearing messages** go from both phones, but a friend can take a screenshot or use a changed app. Hidden chats that are locked are cleaned when you open them next.
 - **Groups:**
+  - Phones with 2.1.1 or older cannot answer the check, and are let in without it until 1 February 2027. From then on they cannot start with members they have not written with before.
+  - Somebody with a quantum computer who starts first in a member's name can keep that member from reaching you. Their messages stay marked, and they cannot read yours.
+  - A friend's link has no such check. Whoever has a quantum computer and your link can use it, as anybody with the link can.
   - Joining waits until the phone of the person who made the link is on.
-  - The key that others start with stays the same for as long as you are in the group. Somebody who steals it later, with your phone's other keys, can open what a new member wrote before your phone first answered.
-  - A member with a changed app can send different texts to different people, and nobody is warned.
+  - The key that others start with stays the same until 1 February 2027, and from then on for up to 11 days. Somebody who steals it in that time, with your phone's other keys, can open what a new member wrote before your phone first answered.
+  - A member with a changed app can still send different texts to different people. It only shows once one of them writes something, and not for what is inside photos, stickers and voice messages.
   - If two admins change the same thing at once, the later change counts. When that is a tie, removing somebody wins.
   - No typing, online or seen marks. Photos as profile pictures show as a drawn face.
 - **Our own code.** The building blocks are standard, and the way they are put together follows published work.

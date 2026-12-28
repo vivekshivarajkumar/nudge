@@ -7,6 +7,7 @@ import 'ageing.dart';
 import 'identity.dart';
 import 'mailbox.dart' show Contact, groupDoor;
 import 'models.dart' show newId;
+import 'transport.dart' show Envelope;
 
 /// What a group is called until its first list is here.
 const newGroup = 'New group';
@@ -29,7 +30,10 @@ class Member {
 
   /// The fingerprint of the public key in their mailbox, which others start
   /// a ratchet with.
-  final Uint8List? print;
+  Uint8List? print;
+
+  /// Which one that is: there is a new one every week.
+  int printRev;
 
   /// A drawn picture. Photos stay between friends.
   String? face;
@@ -41,6 +45,7 @@ class Member {
     this.rev = 1,
     required this.at,
     this.print,
+    this.printRev = 1,
     this.face,
   });
 
@@ -64,6 +69,7 @@ class Member {
     'at': at,
     if (isIn || all) ...{
       if (print case final p?) 'p': base64Encode(p),
+      if (printRev > 1) 'pv': printRev,
       'f': ?face,
     },
   };
@@ -71,6 +77,7 @@ class Member {
   /// Throws when it is not one.
   factory Member.fromJson(Map<String, dynamic> j) {
     final rev = j['v'] as int, at = j['at'] as int;
+    final pv = j['pv'] as int? ?? 1;
     final print = switch (j['p']) {
       final String p => base64Decode(p),
       _ => null,
@@ -78,6 +85,8 @@ class Member {
     if (!Invite.isValidId(j['id']) ||
         rev < 1 ||
         rev > 1 << 40 ||
+        pv < 1 ||
+        pv > 1 << 40 ||
         at < 0 ||
         (print != null && print.length != 32)) {
       throw const FormatException('Not a member');
@@ -89,6 +98,7 @@ class Member {
       rev: rev,
       at: at,
       print: print,
+      printRev: pv,
       face: j['f'] as String?,
     );
   }
@@ -104,7 +114,18 @@ class Outgoing {
 
   /// For somebody who is out: the group's secret that they still know.
   final Uint8List? key;
-  Outgoing(this.id, this.words, this.to, [this.key]);
+
+  /// Who has it waiting on the server, and since when, but can only believe it
+  /// once this phone has answered their check. See [Ratchet.doubt].
+  final Map<String, int> unsure;
+  Outgoing(this.id, this.words, this.to, [this.key, Map<String, int>? unsure])
+    : unsure = unsure ?? {};
+
+  /// Longer than the server keeps mail.
+  static const patience = Duration(days: 4);
+
+  /// Somebody is out. This phone has no other reason to stay reachable.
+  bool get isFarewell => words?['o'] == 'bye' || words?['o'] == 'out';
 }
 
 /// Who is in a group and what it is called. There is no server list: every
@@ -143,6 +164,34 @@ class Group {
 
   final List<Outgoing> outbox;
 
+  /// The newest message of yours that the server has for each of them.
+  final Map<String, String> sentLast = {};
+
+  /// What others wrote here, by message: [Envelope.print]. Members compare it,
+  /// so that nobody can write different things to different people.
+  final Map<String, String> prints = {};
+  static const _mostPrints = 64;
+
+  /// The newest of [prints] that everybody who is here should have as well.
+  final List<String> shared = [];
+
+  void heard(String id, String print, {required bool byAll}) {
+    prints[id] = print;
+    if (prints.length > _mostPrints) prints.remove(prints.keys.first);
+    if (!byAll) return;
+    shared.add(id);
+    if (shared.length > Envelope.mostHeard) shared.removeAt(0);
+  }
+
+  /// The [everybody] that was the same on somebody else's phone.
+  String? compared;
+
+  /// Who is in, without their keys: those change every week, and everybody says
+  /// so themself.
+  String get everybody =>
+      '${sha256.convert(utf8.encode([for (final m in _byId) m.id].join()))}'
+          .substring(0, 16);
+
   Group({
     this.me = '',
     this.name = '',
@@ -155,6 +204,7 @@ class Group {
     this.joining,
     this.cameBy,
     this.link,
+    this.compared,
     List<Outgoing>? outbox,
   }) : members = members ?? {},
        outbox = outbox ?? [];
@@ -190,6 +240,47 @@ class Group {
   /// The admin whose list counts when two phones cannot agree.
   Member? get keeper => people.where((m) => m.role == Role.admin).firstOrNull;
 
+  /// Whether this phone may take a role away. Between admins only from those
+  /// who came later. So two of them can never do it to each other at the same
+  /// moment, after which nobody could say who is still one.
+  bool mayChange(Member m) {
+    final mine = myself;
+    if (mine == null || !isAdmin || !m.isIn || m.id == me) return false;
+    return m.role != Role.admin ||
+        (mine.at != m.at ? mine.at < m.at : mine.id.compareTo(m.id) < 0);
+  }
+
+  /// Members who say that somebody is out who is in here, by who that is. Their
+  /// word is not enough, so the [keeper] is asked.
+  final Map<String, Set<String>> claims = {};
+
+  /// Who the keeper wants to keep all the same.
+  final Set<String> kept = {};
+
+  /// What to ask: who may be out, and who says so.
+  (Member, List<Member>)? get question {
+    if (!isIn || keeper?.id != me) return null;
+    for (final MapEntry(key: id, value: by) in claims.entries) {
+      final m = members[id];
+      if (m == null || !m.isIn || id == me || kept.contains(id)) continue;
+      final who = [
+        for (final o in others)
+          if (by.contains(o.id) && o.id != id) o,
+      ];
+      if (who.isNotEmpty) return (m, who);
+    }
+    return null;
+  }
+
+  /// The newest who are out, for an admin who may not know.
+  List<String> get goners {
+    final out = [
+      for (final m in members.values)
+        if (!m.isIn) m.id,
+    ];
+    return out.sublist(out.length > 20 ? out.length - 20 : 0);
+  }
+
   /// The same on two phones that agree on everything.
   String get stamp {
     final all = people..sort((a, b) => a.id.compareTo(b.id));
@@ -202,6 +293,69 @@ class Group {
       for (final m in all) [m.id, m.role.index, m.rev],
     ]);
     return '${sha256.convert(utf8.encode(text))}'.substring(0, 16);
+  }
+
+  static List<int> _known(Member m) => sha256
+      .convert(
+        utf8.encode('${m.id}\n${base64Encode(m.print ?? const [])}\n${m.at}\n'),
+      )
+      .bytes;
+
+  List<Member> get _byId => people..sort((a, b) => a.id.compareTo(b.id));
+
+  /// About the IDs and the lasting keys of everybody who is in. An admin with
+  /// a changed app can give two members different lists, and sit between them.
+  /// Then this is not the same on their phones.
+  Uint8List get _proof => Uint8List.fromList(
+    sha256.convert([
+      ...utf8.encode('nudge-group-code-v1\n'),
+      for (final m in _byId) ..._known(m),
+    ]).bytes,
+  );
+
+  /// To read out: twelve times five digits. Long enough that an admin cannot
+  /// try keys until two different lists have the same one.
+  String get code {
+    final p = sha512.convert(_proof).bytes;
+    return [
+      for (var i = 0; i < 48; i += 4)
+        '${(p[i] << 24 | p[i + 1] << 16 | p[i + 2] << 8 | p[i + 3]) % 100000}'
+            .padLeft(5, '0'),
+    ].join(' ');
+  }
+
+  static const _codeTag = 'nudge-group-v1:';
+
+  /// To scan. After the proof comes a bit of everybody, which only helps to
+  /// say who is not the same.
+  String get scanCode =>
+      '$_codeTag${base64Url.encode([..._proof, for (final m in _byId) ..._known(m).take(4)])}';
+
+  /// Compares with what [scanCode] was on another phone. Null when it is no
+  /// such code. Otherwise the members that the other phone does not have like
+  /// this, and how many it has that are not here.
+  ({bool same, List<Member> here, int there})? compare(String scanned) {
+    if (!scanned.startsWith(_codeTag)) return null;
+    final List<int> all;
+    try {
+      all = base64Url.decode(scanned.substring(_codeTag.length));
+    } on FormatException {
+      return null;
+    }
+    if (all.length < 36 || all.length % 4 != 0) return null;
+    String bit(Iterable<int> b) => b.join(',');
+    final theirs = {
+      for (var i = 32; i < all.length; i += 4) bit(all.sublist(i, i + 4)),
+    };
+    final mine = {for (final m in _byId) bit(_known(m).take(4)): m};
+    return (
+      same: bit(all.take(32)) == bit(_proof),
+      here: [
+        for (final MapEntry(:key, :value) in mine.entries)
+          if (!theirs.contains(key)) value,
+      ],
+      there: theirs.where((t) => !mine.containsKey(t)).length,
+    );
   }
 
   /// How many who are out a list still names, so that it fits in one message.
@@ -264,6 +418,7 @@ class Group {
       if (members[from]?.role != Role.admin) return false;
     }
     final before = stamp;
+    var renewed = false;
     final secret = base64Decode(list['s'] as String), sr = list['sr'] as int;
     if (secret.length != 16 || sr < 1 || sr > 1 << 40) return false;
     final hours = list['lh'] as int, lr = list['lv'] as int;
@@ -297,17 +452,15 @@ class Group {
             ..role = m.role
             ..rev = m.rev;
         }
-        if (mine.isIn && mine.print == null && m.print != null) {
-          members[m.id] = Member(
-            m.id,
-            name: mine.name,
-            role: mine.role,
-            rev: mine.rev,
-            at: mine.at,
-            print: m.print,
-            face: mine.face ?? m.face,
-          );
-          continue;
+        // Nobody else knows better which key waits in the mailbox here.
+        if (mine.isIn && m.id != me) {
+          if (m.print case final print?
+              when mine.print == null || m.printRev > mine.printRev) {
+            mine
+              ..print = print
+              ..printRev = m.printRev;
+            renewed = true;
+          }
         }
         // Names are not taken over later: nobody turns into somebody else.
         if (mine.name == newFriend) mine.name = m.name;
@@ -335,7 +488,7 @@ class Group {
       key = secret;
       keyRev = sr;
     }
-    return stamp != before;
+    return stamp != before || renewed;
   }
 
   static String _text(Uint8List key) => base64Encode(key);
@@ -364,6 +517,20 @@ class Group {
     'j': ?joining,
     'cb': ?cameBy,
     'l': ?link,
+    'cc': ?compared,
+    if (sentLast.keys.any((id) => members[id]?.isIn ?? false))
+      'sl': {
+        for (final MapEntry(:key, :value) in sentLast.entries)
+          if (members[key]?.isIn ?? false) key: value,
+      },
+    if (claims.isNotEmpty)
+      'cl': {
+        for (final MapEntry(:key, :value) in claims.entries)
+          key: value.toList(),
+      },
+    if (kept.isNotEmpty) 'kp': kept.toList(),
+    if (prints.isNotEmpty) 'pr': prints,
+    if (shared.isNotEmpty) 'sh': shared,
     if (outbox.isNotEmpty)
       'o': [
         for (final o in outbox)
@@ -372,33 +539,46 @@ class Group {
             'w': ?o.words,
             'to': [...o.to],
             if (o.key case final k?) 'k': base64Encode(k),
+            if (o.unsure.isNotEmpty) 'u': o.unsure,
           },
       ],
   };
-  factory Group.fromJson(Map<String, dynamic> j) => Group(
-    me: j['me'],
-    name: j['n'],
-    nameRev: j['nr'],
-    members: {
-      for (final m in j['m'] as List) m['id'] as String: Member.fromJson(m),
-    },
-    joining: j['j'],
-    key: j['s'] == null ? null : base64Decode(j['s']),
-    keyRev: j['sr'] ?? 1,
-    life: j['lh'] ?? 0,
-    lifeRev: j['lv'] ?? 1,
-    cameBy: j['cb'],
-    link: j['l'],
-    outbox: [
-      for (final o in j['o'] as List? ?? const [])
-        Outgoing(
-          o['id'],
-          o['w'],
-          Set<String>.from(o['to']),
-          o['k'] == null ? null : base64Decode(o['k']),
-        ),
-    ],
-  );
+  factory Group.fromJson(Map<String, dynamic> j) =>
+      Group(
+          me: j['me'],
+          name: j['n'],
+          nameRev: j['nr'],
+          members: {
+            for (final m in j['m'] as List)
+              m['id'] as String: Member.fromJson(m),
+          },
+          joining: j['j'],
+          key: j['s'] == null ? null : base64Decode(j['s']),
+          keyRev: j['sr'] ?? 1,
+          life: j['lh'] ?? 0,
+          lifeRev: j['lv'] ?? 1,
+          cameBy: j['cb'],
+          link: j['l'],
+          compared: j['cc'],
+          outbox: [
+            for (final o in j['o'] as List? ?? const [])
+              Outgoing(
+                o['id'],
+                o['w'],
+                Set<String>.from(o['to']),
+                o['k'] == null ? null : base64Decode(o['k']),
+                o['u'] == null ? null : Map<String, int>.from(o['u']),
+              ),
+          ],
+        )
+        ..sentLast.addAll(Map.from(j['sl'] ?? const {}))
+        ..claims.addAll({
+          for (final MapEntry(:key, :value) in (j['cl'] as Map? ?? {}).entries)
+            key as String: Set<String>.from(value),
+        })
+        ..kept.addAll(List.from(j['kp'] ?? const []))
+        ..prints.addAll(Map.from(j['pr'] ?? const {}))
+        ..shared.addAll(List.from(j['sh'] ?? const []));
 }
 
 /// IDs of messages in a group say who wrote them. Otherwise a member could

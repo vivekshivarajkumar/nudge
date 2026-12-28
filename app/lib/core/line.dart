@@ -227,8 +227,8 @@ class Line {
     }
   }
 
-  static String _short(({String open, List<String> keys, String offer}) d) =>
-      '${d.open}|${d.keys.join(' ')}|${d.offer.isEmpty}';
+  String _short(({String open, List<String> keys, String offer}) d) =>
+      '${d.open}|${d.keys.join(' ')}|${d.offer.isEmpty}${box.offerAt ?? ''}';
 
   /// Whether the server knows all the keys.
   bool get settled => box.told == _short(box.doors(shut));

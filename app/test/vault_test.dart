@@ -28,7 +28,8 @@ class Line extends ChatTransport {
   @override
   void start() => online.value = true;
   @override
-  void send(String to, Message m, String name, String face) => sent.add(m);
+  void send(String to, Message m, String name, String face, {String? before}) =>
+      sent.add(m);
   @override
   void sendNote(String to, Note n) => notes.add(n);
   @override

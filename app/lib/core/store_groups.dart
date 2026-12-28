@@ -151,6 +151,21 @@ extension GroupStore on Store {
     _commit();
   }
 
+  /// With the code on the phone of another member. Null when it is none.
+  ({bool same, List<Member> here, int there})? compareGroup(
+    Chat c,
+    String scanned,
+  ) {
+    final g = c.group;
+    if (g == null || !g.isIn) return null;
+    final got = g.compare(scanned);
+    if (got != null) {
+      g.compared = got.same ? g.everybody : null;
+      _commit();
+    }
+    return got;
+  }
+
   // For admins ---------------------------------------------------------------
 
   void renameGroup(Chat c, String title) {
@@ -166,14 +181,14 @@ extension GroupStore on Store {
 
   void setAdmin(Chat c, Member m, bool admin) {
     final g = c.group;
-    if (g == null || !g.isAdmin || !m.isIn || m.id == g.me) return;
+    if (g == null || !g.mayChange(m)) return;
     if ((m.role == Role.admin) == admin) return;
     _rule(c, () => g.change(m, admin ? Role.admin : Role.member), by: g.me);
   }
 
   void removeMember(Chat c, Member m) {
     final g = c.group;
-    if (g == null || !g.isAdmin || !m.isIn || m.id == g.me) return;
+    if (g == null || !g.mayChange(m)) return;
     // They know the group's secret, so the others get another one. This one
     // only hears that they are out.
     final before = _rolesOf(c), known = g.key;
@@ -183,6 +198,14 @@ extension GroupStore on Store {
     _changed(c, before, by: g.me);
     _post(c, {'o': 'out'}, {m.id}, key: known);
     _sendList(c);
+  }
+
+  /// The keeper does not believe that somebody is out.
+  void keepMember(Chat c, Member m) {
+    c.group!
+      ..kept.add(m.id)
+      ..claims.remove(m.id);
+    _commit();
   }
 
   /// Does [job], shows what came of it, and tells everybody.
@@ -226,8 +249,10 @@ extension GroupStore on Store {
       final name = _called(g, m.id);
       if (was == null || was == Role.gone) {
         if (before.isNotEmpty && m.id != g.me) _line(c, '$name joined');
+        g.shared.clear(); // they do not have it
       } else if (!m.isIn) {
         someoneLeft = true;
+        g.claims.remove(m.id);
         _line(c, m.id == by ? '$who left' : '$who removed $name');
       } else if (m.role == Role.admin) {
         _line(
@@ -249,6 +274,8 @@ extension GroupStore on Store {
       g.link = null;
       transport?.dropLinks(c.id);
       for (final o in g.outbox) {
+        // Whoever is out still has to hear that they are.
+        if (o.key != null) continue;
         o.to.removeWhere((id) => g.members[id]?.isIn == false);
       }
       _swept(c);
@@ -259,10 +286,69 @@ extension GroupStore on Store {
     }
   }
 
+  /// Every week another key waits for whoever starts with this phone. The
+  /// others hear of it from here, and new people from an admin.
+  Future<void> _renewKeys() async {
+    final now = await transport?.renewKeys() ?? const {};
+    if (_over || now.isEmpty) return;
+    return _alone(() async {
+      var any = false;
+      for (final c in _groups) {
+        final g = c.group!, me = g.myself, print = now[c.id];
+        if (!g.isIn || me == null || print == null) continue;
+        if (me.print == null || listEquals(me.print, print)) continue;
+        any = true;
+        me
+          ..print = print
+          ..printRev += 1;
+        // One that did not go out yet is of no use to anybody now.
+        g.outbox.removeWhere((o) => o.words?['o'] == 'key');
+        _post(
+          c,
+          {'o': 'key', 'p': base64Encode(print), 'r': me.printRev},
+          {for (final o in g.others) o.id},
+        );
+      }
+      if (any) await _commit(notify: false);
+    });
+  }
+
+  /// The key that waits for [peer] is not the one on the list. They may have
+  /// made another one while this phone was away, so the admins are asked.
+  void _askKey(String to, String peer) {
+    final c = _groupAs(to);
+    if (c == null) return;
+    final g = c.group!, now = DateTime.now(), key = '${c.id}$peer';
+    if (!g.isIn || g.members[peer]?.isIn != true) return;
+    if (now.difference(_askedKey[key] ?? DateTime(2000)) <
+        Store.agreeWithin * 60) {
+      return;
+    }
+    _askedKey[key] = now;
+    _post(
+      c,
+      {'o': 'lost', 'h': ''},
+      {
+        for (final m in g.others)
+          if (m.role == Role.admin && m.id != peer) m.id,
+      },
+    );
+    _commit(notify: false);
+  }
+
   /// Tells the transport who may write here.
   void _settleGroup(Chat c) {
     final g = c.group!;
     if (g.joining != null) return; // knows who to ask already
+    final old = DateTime.now().subtract(Outgoing.patience);
+    for (final o in g.outbox) {
+      o.to.removeWhere(
+        (id) =>
+            (o.unsure[id] ?? old.millisecondsSinceEpoch) <
+            old.millisecondsSinceEpoch,
+      );
+    }
+    _swept(c);
     if (!g.isIn && g.outbox.isEmpty) {
       transport?.leaveGroup(c.id);
       if (c.gone) _remove(c);
@@ -359,6 +445,17 @@ extension GroupStore on Store {
         }
       });
 
+  Future<void> _certain(String to, String from, String doubt) =>
+      _alone(() async {
+        var any = false;
+        for (final m in _groupAs(to)?.messages ?? const <Message>[]) {
+          if (m.from != from || m.doubt != doubt) continue;
+          m.doubt = null;
+          any = true;
+        }
+        if (any) await _commit();
+      });
+
   Future<void> _heedGroup(
     Chat c,
     Group g,
@@ -376,6 +473,7 @@ extension GroupStore on Store {
     }
     if (what == 'list') {
       final first = g.myself == null, title = g.name, life = g.life;
+      final out = !first && !g.isIn; // and the goodbye is still on its way
       final before = first ? <String, Role>{} : _rolesOf(c);
       final early = _early[c.id] ??= {};
       if (!first && g.members[from]?.role != Role.admin) {
@@ -403,7 +501,7 @@ extension GroupStore on Store {
       if (!first && life != g.life) {
         _line(c, Store._lifeLine(_called(g, from), g.life));
       }
-      if (!g.isIn) {
+      if (!g.isIn && !out) {
         // Nothing more is sent, and nothing more comes in.
         g.outbox.clear();
       }
@@ -434,9 +532,25 @@ extension GroupStore on Store {
       _settleGroup(c);
       return _commit();
     }
+    if (what == 'key') {
+      final m = g.members[from], v = words['r'];
+      if (m == null || v is! int || v <= m.printRev || v > 1 << 40) return;
+      final print = base64Decode(words['p'] as String);
+      if (print.length != 32) return;
+      m
+        ..print = print
+        ..printRev = v;
+      _settleGroup(c);
+      return _commit(notify: false);
+    }
     if (what == 'lost') {
       final h = words['h'];
       if (!g.isAdmin || h is! String) return;
+      for (final id in (words['g'] as List? ?? const []).take(20)) {
+        final m = g.members[id];
+        if (m == null || !m.isIn || id == from || id == g.me) continue;
+        (g.claims[m.id] ??= {}).add(from);
+      }
       _compare(c, from, h, asked: true);
       return _commit(notify: false);
     }
@@ -454,6 +568,7 @@ extension GroupStore on Store {
     if (what == 'drop' && wroteIt(from, id)) {
       final gone = c.message(id);
       if (!c.seen.contains(id)) c.seen.add(id); // it may still be coming
+      _found(c, id);
       if (gone != null) {
         c.messages.remove(gone);
         _forgetFile(gone);
@@ -518,8 +633,19 @@ extension GroupStore on Store {
     c.group!.me,
     peer,
     _tag(m.id, peer),
-    () =>
-        Envelope.encode(m, _me(c).name, _drawn(c) ?? '', stamp: c.group!.stamp),
+    () => Envelope.encode(
+      m,
+      _me(c).name,
+      _drawn(c) ?? '',
+      stamp: c.group!.stamp,
+      before: _before(c, m, peer),
+      heard: {
+        for (final id in c.group!.shared)
+          if (c.group!.prints[id] case final print? when !wroteIt(peer, id))
+            id: print,
+      },
+      room: transport!.room(c.group!.me, peer),
+    ),
   );
 
   void _post(
@@ -558,6 +684,7 @@ extension GroupStore on Store {
       for (final o in g.outbox.toList()) {
         for (final id in o.to) {
           if (peer != null && peer != id) continue;
+          if (o.unsure.containsKey(id)) continue; // the server has it
           if (o.words != null) {
             _sendPosted(c, o, id);
           } else if (c.message(o.id) case final m?) {
@@ -586,12 +713,36 @@ extension GroupStore on Store {
       }
       final out = g.outbox.where((o) => o.id == id).firstOrNull;
       if (out == null) continue;
-      out.to.removeWhere((p) => p.startsWith(key));
+      final peer = out.to.where((p) => p.startsWith(key)).firstOrNull;
+      if (peer != null &&
+          out.isFarewell &&
+          (transport?.unanswered(g.me, peer) ?? false)) {
+        // They cannot be certain yet, and will ask. So stay until then.
+        out.unsure[peer] = DateTime.now().millisecondsSinceEpoch;
+        _commit(notify: false);
+        return;
+      }
+      out.to.remove(peer);
+      if (peer != null && out.words == null) g.sentLast[peer] = out.id;
       _swept(c);
       _settleGroup(c);
       _commit();
       return;
     }
+  }
+
+  /// They are certain now, so there is nothing left to stay for.
+  void _groupAnswered(String me, String peer) {
+    final c = _groupAs(me);
+    if (c == null) return;
+    var any = false;
+    for (final o in c.group!.outbox) {
+      if (o.unsure.remove(peer) != null) any = o.to.remove(peer);
+    }
+    if (!any) return;
+    _swept(c);
+    _settleGroup(c);
+    _commit();
   }
 
   /// Takes out what everybody has.
@@ -614,11 +765,45 @@ extension GroupStore on Store {
     if (c.seen.contains(m.id)) return;
     c.seen.add(m.id);
     if (c.seen.length > 2000) c.seen.removeAt(0);
-    if (who.name == newFriend) who.name = e.name;
-    who.face = _facePart(e.face) ?? who.face;
+    _found(c, m.id);
+    if (e.before case final id? when wroteIt(who.id, id)) {
+      _missing(c, id, by: m.id);
+    }
+    if (m.doubt == null) {
+      // Whoever sees the same group wrote it to the same people.
+      if (e.print case final print?) {
+        g.heard(m.id, print, byAll: e.stamp == g.stamp);
+      }
+      if (who.name == newFriend) who.name = e.name;
+      who.face = _facePart(e.face) ?? who.face;
+    }
     m.from = who.id;
     await _deliver(c.id, m);
+    if (m.doubt == null) _compareTexts(c, who, e.heard);
     _compare(c, who.id, e.stamp);
+  }
+
+  /// [who] says what they got from the others. Whoever is lying, the two phones
+  /// do not have the same.
+  void _compareTexts(Chat c, Member who, Map<String, String> heard) {
+    final g = c.group!;
+    for (final MapEntry(key: id, value: print) in heard.entries) {
+      final from = g.others.where((m) => wroteIt(m.id, id)).firstOrNull;
+      if (from == null || from.id == who.id) continue;
+      if (g.prints[id] case final mine?) {
+        final line = 'two.$id';
+        if (mine == print || c.message(line) != null) continue;
+        _note(
+          c,
+          line,
+          '${from.name} wrote something else to you than to ${who.name}, or '
+          '${who.name} says so. One of them may have a changed app.',
+        );
+      } else {
+        // It may still be on its way, if their phone went offline halfway.
+        _missing(c, id, after: const Duration(hours: 1));
+      }
+    }
   }
 
   /// Two phones that see different groups for a while. Every admin tells the
@@ -650,7 +835,8 @@ extension GroupStore on Store {
     _told[key] = (what, now);
     if (g.isAdmin) _post(c, g.list(settle: settle), {from});
     if (asked) return;
-    final ask = {'o': 'lost', 'h': g.stamp};
+    final gone = g.goners;
+    final ask = {'o': 'lost', 'h': g.stamp, if (gone.isNotEmpty) 'g': gone};
     if (keeper != null && keeper != g.me) {
       _post(c, ask, {keeper});
     } else if (keeper == g.me && rules(g.members[from]!)) {

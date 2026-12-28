@@ -338,7 +338,7 @@ class QuietLine extends ChatTransport {
   @override
   void dispose() {}
   @override
-  void send(String to, Message m, String name, String face) {}
+  void send(String to, Message m, String name, String face, {String? before}) {}
   @override
   void sendPart(String to, Part part) {}
   @override

@@ -50,6 +50,12 @@ class Message {
   /// Who wrote it, in a group.
   String? from;
 
+  /// In a group, as long as it is not certain that it was [from]: which start
+  /// it came with. See [Ratchet.doubt].
+  String? get doubt => _doubt;
+  String? _doubt;
+  set doubt(String? v) => _change(_doubt != v, _doubt = v);
+
   /// Emojis of the others in a group, by who put them there.
   Map<String, String> get reactions => _reactions;
   Map<String, String> _reactions;
@@ -123,6 +129,7 @@ class Message {
     this._read = false,
     this.life,
     this._ends,
+    this._doubt,
   }) : at = at ?? DateTime.now(),
        id = id ?? newId();
 
@@ -159,6 +166,7 @@ class Message {
     if (read) 'r': true,
     'lf': ?life,
     'x': ?ends,
+    'du': ?doubt,
   };
   factory Message.fromJson(Map<String, dynamic> j) => Message(
     MsgKind.values.byName(j['k']),
@@ -177,6 +185,7 @@ class Message {
     read: j['r'] ?? false,
     life: j['lf'],
     ends: j['x'],
+    doubt: j['du'],
   );
 }
 
@@ -225,6 +234,40 @@ class Chat {
 
   /// Someone new wrote first. They wait here until you accept.
   bool request;
+
+  /// The newest message of yours that the server has. The next one names it, so
+  /// that they notice when it never came.
+  String? sentLast;
+
+  /// Messages that should be here, by ID: when to say so (0 when it was said),
+  /// and which message told of them.
+  final Map<String, (int, String)> missing = {};
+  static const mostMissing = 50;
+
+  /// How many times something came that this chat cannot open.
+  int unfit = 0;
+
+  /// Perhaps somebody has a copy of one of the two phones. One alone may just
+  /// be a fault on the way.
+  bool get broken => unfit > 1;
+
+  Map<String, dynamic> _doubts() => {
+    'sl': ?sentLast,
+    if (unfit > 0) 'uf': unfit,
+    if (missing.isNotEmpty)
+      'ms2': {
+        for (final MapEntry(:key, value: (at, by)) in missing.entries)
+          key: [at, by],
+      },
+  };
+  void _doubtsFrom(Map<String, dynamic> j) {
+    sentLast = j['sl'];
+    unfit = j['uf'] ?? 0;
+    missing.addAll({
+      for (final MapEntry(:key, :value) in (j['ms2'] as Map? ?? {}).entries)
+        key as String: (value[0] as int, value[1] as String),
+    });
+  }
 
   /// Ids already received, so a repeated message is never shown twice.
   final List<String> seen;
@@ -378,21 +421,26 @@ class Chat {
     'go': ?got,
     'gn': ?gotNote,
     'tf': ?toldFace,
+    'sl': ?sentLast,
+    if (unfit > 0) 'uf': unfit,
   };
-  factory Chat.outside(Map<String, dynamic> j) => Chat(
-    j['id'],
-    newFriend,
-    firstFace,
-    hidden: true,
-    request: j['rq'] ?? false,
-    unread: j['u'] ?? 0,
-    pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
-    told: j['to'],
-    telling: j['tg'],
-    got: j['go'],
-    gotNote: j['gn'],
-    toldFace: j['tf'],
-  )..sealed = true;
+  factory Chat.outside(Map<String, dynamic> j) =>
+      Chat(
+          j['id'],
+          newFriend,
+          firstFace,
+          hidden: true,
+          request: j['rq'] ?? false,
+          unread: j['u'] ?? 0,
+          pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
+          told: j['to'],
+          telling: j['tg'],
+          got: j['go'],
+          gotNote: j['gn'],
+          toldFace: j['tf'],
+        )
+        ..sealed = true
+        .._doubtsFrom(j);
 
   /// The vault opened: this one goes on where [stub] was.
   void takeOver(Chat stub) {
@@ -404,6 +452,8 @@ class Chat {
     got = stub.got;
     gotNote = stub.gotNote;
     toldFace = stub.toldFace;
+    sentLast = stub.sentLast;
+    unfit = stub.unfit;
   }
 
   /// All but the messages.
@@ -442,6 +492,7 @@ class Chat {
     'ls': ?lastSeen?.millisecondsSinceEpoch,
     'gr': ?group?.toJson(),
     'lf': lifetime.toJson(),
+    ..._doubts(),
   };
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
     j['id'],
@@ -486,7 +537,7 @@ class Chat {
     group: j['gr'] == null ? null : Group.fromJson(j['gr']),
     lifetime: Lifetime.fromJson(j['lf']),
     messages: [for (final m in j['ms']) Message.fromJson(m)],
-  );
+  ).._doubtsFrom(j);
 }
 
 class Profile {

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/widgets.dart';
 
 import '../stickers/sticker_data.dart';
@@ -52,6 +53,16 @@ class Envelope {
 
   /// Which ID of this phone it was for.
   final String to;
+
+  /// The message they sent here before this one. If it is not here, the two
+  /// phones do not have the same chat.
+  final String? before;
+
+  /// About all of it as it was sent, so that members can compare.
+  final String? print;
+
+  /// The [print] of what they got from others in the group, by message.
+  final Map<String, String> heard;
   const Envelope(
     this.from,
     this.name,
@@ -59,15 +70,37 @@ class Envelope {
     this.face,
     this.stamp,
     this.to = '',
+    this.before,
+    this.print,
+    this.heard = const {},
   ]);
+
+  /// 160 bits, so that nobody finds two messages with the same one.
+  static String _printOf(Map<String, dynamic> j) => base64Url
+      .encode(
+        sha256
+            .convert(
+              utf8.encode(
+                'nudge-said-v1\n${jsonEncode([
+                  for (final k in const ['id', 'k', 'b', 'q', 'x', 't']) j[k],
+                ])}',
+              ),
+            )
+            .bytes
+            .sublist(0, 20),
+      )
+      .replaceAll('=', '');
 
   static Uint8List encode(
     Message m,
     String myName,
     String myFace, {
     String? stamp,
-  }) => utf8.encode(
-    jsonEncode({
+    String? before,
+    Map<String, String> heard = const {},
+    int room = 0,
+  }) {
+    final what = {
       'v': 1,
       'id': m.id,
       'k': m.kind.name,
@@ -78,8 +111,20 @@ class Envelope {
       if (m.reply != null) 'q': m.reply,
       'x': ?m.life,
       'h': ?stamp,
-    }),
-  );
+      'l': ?before,
+    };
+    final short = utf8.encode(jsonEncode(what));
+    // Only as much as fits without a longer packet.
+    final spare = (room - short.length - 8) ~/ 64;
+    if (spare < 1 || heard.isEmpty) return short;
+    what['w'] = Map.fromEntries(heard.entries.toList().reversed.take(spare));
+    return utf8.encode(jsonEncode(what));
+  }
+
+  static bool _isId(Object? v) =>
+      v is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(v);
+
+  static const mostHeard = 6;
 
   /// How far a phone's clock may be off before its date is not believed.
   static const _slack = Duration(minutes: 10);
@@ -142,6 +187,14 @@ class Envelope {
         face is String && isFace(face) ? face : null,
         j['h'] is String ? j['h'] : null,
         to,
+        _isId(j['l']) ? j['l'] : null,
+        _printOf(j),
+        {
+          if (j['w'] case final Map<String, dynamic> w)
+            for (final MapEntry(:key, :value) in w.entries.take(mostHeard))
+              if (_isId(key) && value is String && value.length == 27)
+                key: value,
+        },
       );
     } catch (_) {
       return null; // malformed content from a stranger is simply dropped
@@ -228,6 +281,16 @@ abstract class ChatTransport {
   late bool Function(String peer) isBlocked;
   late void Function() onSetupChanged;
 
+  /// Something came for the chat with this friend that cannot be opened, and
+  /// that is not a second copy either.
+  void Function(String peer) onUnfit = (_) {};
+
+  /// In a group: another key waits for [peer] than the one on the list.
+  void Function(String to, String peer) onStale = (_, _) {};
+
+  /// How much fits into the shortest packet to [peer].
+  int room(String me, String peer) => 1500;
+
   /// Whether both phones have the ratchet, and know it.
   bool settled(String peer) => false;
 
@@ -286,6 +349,15 @@ abstract class ChatTransport {
   late Future<void> Function(String to, String from, Map<String, dynamic> words)
   onGroup;
 
+  /// The messages from [from] that have this [Message.doubt] were from them.
+  late Future<void> Function(String to, String from, String doubt) onCertain;
+
+  /// [peer] has all they need to know that [me] is who they say.
+  late void Function(String me, String peer) onAnswered;
+
+  /// Whether that is still open: this phone wrote first, and nothing came back.
+  bool unanswered(String me, String peer) => false;
+
   /// Makes this phone somebody in a group. [key] is the secret of a new one.
   /// Whoever comes in later gets it with the list.
   Future<GroupSelf?> enterGroup(
@@ -293,6 +365,10 @@ abstract class ChatTransport {
     Uint8List? key,
     SeenAs? as,
   }) async => null;
+
+  /// Makes new keys to start with where the old ones have waited long enough,
+  /// and says which one the server has now, by chat.
+  Future<Map<String, Uint8List>> renewKeys() async => const {};
 
   /// Ends the mailboxes of all other groups. Nothing is left of those here.
   void onlyGroups(Set<String> chats) {}
@@ -319,7 +395,15 @@ abstract class ChatTransport {
 
   final online = ValueNotifier(false);
   void start();
-  void send(String friendId, Message message, String myName, String myFace);
+
+  /// [before] is the message that they should have by then.
+  void send(
+    String friendId,
+    Message message,
+    String myName,
+    String myFace, {
+    String? before,
+  });
   void sendPart(String friendId, Part part);
 
   /// Waits for a friend who is offline, unless it is a live one.
