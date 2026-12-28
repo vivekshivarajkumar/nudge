@@ -28,9 +28,10 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.1.0 is of
 | Names per friend (2.1.0) | a friend or group with its own name and picture never hears the usual one, also after a profile change; the dice; the screens in every theme | [names](../app/test/names_test.dart), [screens](../app/test/name_screens_test.dart) |
 | Privacy checks (2.1.0) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
 | Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
+| Removed stays removed (built, not published) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists; together with phones that still have 2.1.0 | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_keeper_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 724 tests, and all of them pass. They run on a computer, with a real server and real connections.
+The whole app suite is 730 tests, and all of them pass. This counts the fix that is not published yet. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
@@ -111,7 +112,7 @@ Every invite link makes a new ID with a mailbox of its own. The phone that opens
 - **Friends** who compare your ID find two different ones.
 - **The server** is never told that two mailboxes belong to one phone. Each has its own connection and its own keys.
 - **Mail is handed in without signing in.** The server gets the mailbox and the key to it, never a sender.
-- **A link works once.** After the first answer the mailbox takes mail from that friend only.
+- **A link works once, and for 24 hours** (built, not published). After the first answer the mailbox takes mail from that friend only. A code on the screen has no time limit.
 - **Block or delete** a friend and that mailbox is gone. Nobody else notices.
 
 ## Groups
@@ -134,6 +135,8 @@ These come with the design. They are not on the list of missing parts.
 - **Size.** A short text is 4 KB, of which 2.4 KB are keys and the rest is filling. A voice message of a second is 45 KB, as much as one that fills a whole piece.
 - **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
 - **Groups can be guessed.** The server is not told about them, but a group's mailbox has 32 keys where a friend's has one or two, and one phone sends to several mailboxes at once.
+- **Groups up to 2.1.0:** if the admin who has been there longest misses a removal, their phone brings that person back into the group. The fix is built, but not published.
+- **An admin can miss that somebody left.** If no other admin knows of it, that admin still sees them in the group until they remove them by hand. Everybody else has them out.
 - **"Delivered"** answers most messages within a second, and that helps the server to guess who is talking. It can be turned off in Privacy.
 - **More connections.** One for each friend and group, which costs some battery and data.
 - **The link is a key.** Whoever gets it first can use it, so send it over something you trust, or show it as a code.

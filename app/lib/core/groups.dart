@@ -46,9 +46,13 @@ class Member {
 
   bool get isIn => role != Role.gone;
 
+  /// Being out is final. Whoever is asked again comes in under another ID.
   /// Two admins at once: taking away beats giving.
-  bool beats(Member o) =>
-      rev != o.rev ? rev > o.rev : role.index < o.role.index;
+  bool beats(Member o) => isIn != o.isIn
+      ? o.isIn
+      : rev != o.rev
+      ? rev > o.rev
+      : role.index < o.role.index;
 
   /// [all] is for this phone. Of somebody who is out, others only need to know
   /// that. Those who met them have the name, and nobody new has to hear it.
@@ -221,8 +225,10 @@ class Group {
     keyRev += 1;
   }
 
-  /// What admins send. [exact] is for a phone that got lost.
-  Map<String, dynamic> list({bool exact = false}) => {
+  /// What admins send. [settle] is for the [keeper], when no other way is left
+  /// to agree. Phones up to 2.1.0 only know 1, and let it undo what is newer
+  /// than the list. They read 2 like any other list.
+  Map<String, dynamic> list({bool settle = false}) => {
     'o': 'list',
     'n': name,
     'nr': nameRev,
@@ -240,7 +246,7 @@ class Group {
               .take(_mostGone))
         m.toJson(),
     ],
-    if (exact) 'x': 1,
+    if (settle) 'x': 2,
   };
 
   void change(Member m, Role role) {
@@ -264,26 +270,29 @@ class Group {
     if (!lifetimes.contains(hours) || lr < 1 || lr > 1 << 40) return false;
     final title = cleanTitle(list['n'] as String), rev = list['nr'] as int;
     final all = [for (final j in list['m'] as List) Member.fromJson(j)];
-    // The first one this phone gets counts as it is.
-    final exact = myself == null || list['x'] == 1 && from == keeper?.id;
+    // The keeper may have missed something. So their list settles what is open,
+    // but never lets anybody back in, or gives back a power or an old secret.
+    final first = myself == null;
+    final settle = !first && list['x'] != null && from == keeper?.id;
     if (all.length > most * 20 || title.isEmpty || rev < 1) return false;
-    if (myself == null) {
+    if (first) {
       // Phones up to 2.0.1 still name them.
       for (final m in all.where((m) => !m.isIn)) {
         m.name = newFriend;
       }
     }
-    if (exact) {
+    if (settle || first) {
       final ids = {for (final m in all) m.id};
       if (!ids.contains(me)) return false;
-      members.removeWhere((id, _) => !ids.contains(id));
+      members.removeWhere((id, m) => m.isIn && !ids.contains(id));
     }
     for (final m in all) {
       final mine = members[m.id];
       if (mine == null) {
         members[m.id] = m;
       } else {
-        if (exact || m.beats(mine)) {
+        final less = m.role.index <= mine.role.index;
+        if (m.beats(mine) || settle && less) {
           mine
             ..role = m.role
             ..rev = m.rev;
@@ -305,21 +314,24 @@ class Group {
         mine.face ??= m.face;
       }
     }
-    if (exact || rev > nameRev || rev == nameRev && title.compareTo(name) < 0) {
+    if (first ||
+        settle ||
+        rev > nameRev ||
+        rev == nameRev && title.compareTo(name) < 0) {
       name = title;
       nameRev = rev;
     }
     // Of two changes at the same moment, the one that keeps less.
-    if (exact ||
+    if (first ||
+        settle ||
         lr > lifeRev ||
         lr == lifeRev && lifetimes.indexOf(hours) < lifetimes.indexOf(life)) {
       life = hours;
       lifeRev = lr;
     }
-    if (exact ||
-        key == null ||
+    if (key == null ||
         sr > keyRev ||
-        sr == keyRev && _text(secret).compareTo(_text(key!)) < 0) {
+        sr == keyRev && (settle || _text(secret).compareTo(_text(key!)) < 0)) {
       key = secret;
       keyRev = sr;
     }

@@ -130,42 +130,116 @@ void main() {
 
   test('the longest admin settles a difference, and nobody else', () {
     final lost = group(d);
-    lost.change(lost.members[c]!, Role.gone); // the others never got this
+    lost.change(lost.members[c]!, Role.admin); // the others never got this
     final right = group(a);
-    expect(lost.take(b, wire(right.list(exact: true))), isFalse);
-    expect(lost.take(a, wire(right.list(exact: true))), isTrue);
+    expect(lost.take(a, wire(right.list())), isFalse);
+    expect(lost.take(b, wire(right.list(settle: true))), isFalse);
+    expect(lost.take(a, wire(right.list(settle: true))), isTrue);
     expect(lost.stamp, right.stamp);
+  });
+
+  test('a list that is behind undoes nothing, also when it settles', () {
+    final fresh = Uint8List.fromList(List.filled(16, 7));
+    final newer = group(b);
+    newer.change(newer.members[c]!, Role.gone);
+    newer.rekey(fresh);
+    final phone = group(d)..take(b, wire(newer.list()));
+    // 1 is what phones up to 2.1.0 send.
+    for (final x in [null, 1, 2]) {
+      for (final g in [newer, phone]) {
+        g.take(a, {...wire(group(a).list()), 'x': ?x});
+        expect(g.members[c]!.isIn, isFalse);
+        expect(g.key, fresh);
+      }
+    }
+    // Neither does it give a power back.
+    final less = group(b);
+    less.change(less.members[c]!, Role.admin);
+    less.change(less.members[c]!, Role.member);
+    final behind = group(a);
+    behind.change(behind.members[c]!, Role.admin);
+    phone
+      ..members[c] = Member(c, at: 2, rev: 3)
+      ..take(a, wire(behind.list(settle: true)));
+    expect(phone.members[c]!.role, Role.member);
+    // The one who is behind learns it from the other admin.
+    final keeper = group(a)..take(b, wire(newer.list()));
+    expect(keeper.stamp, newer.stamp);
+  });
+
+  test('being out is final, whatever number a list has', () {
+    final one = group(a), two = group(b);
+    one.change(one.members[c]!, Role.gone);
+    for (final role in [Role.admin, Role.member, Role.admin]) {
+      two.change(two.members[c]!, role);
+    }
+    final (first, second) = (wire(one.list()), wire(two.list()));
+    one.take(b, second);
+    two.take(a, first);
+    expect(one.members[c]!.isIn, isFalse);
+    expect(two.stamp, one.stamp);
   });
 
   test('in any order, at random, phones agree in the end', () {
     final random = Random(7);
-    for (var round = 0; round < 200; round++) {
+    var differ = 0, agreed = 0;
+    for (var round = 0; round < 1000; round++) {
       final phones = {
         for (final id in [a, b, c, d]) id: group(id),
       };
       final mail = <(String, Map<String, dynamic>)>[];
+      final removed = <String>{};
       for (var i = 0; i < 6; i++) {
         final by = phones[random.nextBool() ? a : b]!;
-        if (!by.isAdmin) continue;
         final who = by.members[[b, c, d][random.nextInt(3)]]!;
+        if (!by.isAdmin || !who.isIn || who.id == by.me) continue;
         by.change(who, Role.values[random.nextInt(3)]);
+        if (!who.isIn) {
+          removed.add(who.id);
+          by.rekey(Uint8List.fromList(List.filled(16, random.nextInt(256))));
+        }
         mail.add((by.me, wire(by.list())));
         // Some of it arrives in between.
         final (from, list) = mail[random.nextInt(mail.length)];
         phones[ids[random.nextInt(4)]]!.take(from, list);
       }
-      final keeper = phones[a]!;
+      // Some never comes: a phone was off for too long.
       for (final g in phones.values) {
         for (final (from, list) in [...mail]..shuffle(random)) {
-          g.take(from, list);
+          if (random.nextInt(4) > 0) g.take(from, list);
+        }
+      }
+      final out = {
+        for (final g in phones.values)
+          g.me: {
+            for (final m in g.members.values)
+              if (!m.isIn) m.id,
+          },
+      };
+      // Admins tell each other and everybody else, then the longest settles.
+      final keeper = phones[a]!;
+      for (var i = 0; i < 3; i++) {
+        for (final by in phones.values) {
+          for (final g in phones.values) {
+            if (by != g && by.isAdmin) g.take(by.me, wire(by.list()));
+          }
         }
       }
       for (final g in phones.values) {
-        if (g == keeper) continue;
-        g.take(a, wire(keeper.list(exact: true)));
-        expect(g.stamp, keeper.stamp, reason: 'round $round');
+        if (g != keeper) g.take(a, wire(keeper.list(settle: true)));
+        for (final id in out[g.me]!) {
+          expect(g.members[id]!.isIn, isFalse, reason: 'round $round');
+        }
+        if (!g.isIn || !keeper.members[g.me]!.isIn) continue;
+        if (g.stamp == keeper.stamp) continue;
+        differ++;
+        // Only when an admin lost that role at the same moment as they
+        // removed somebody. The removal is never undone.
+        expect(keeper.members[b]!.role, isNot(Role.admin));
       }
+      agreed += phones.length;
     }
+    expect(differ / agreed, lessThan(.04));
   });
 
   test('damaged lists change nothing', () {

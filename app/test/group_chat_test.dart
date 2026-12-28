@@ -608,6 +608,93 @@ void main() {
     expect(out.has('only us'), isFalse);
   });
 
+  /// What the server still has for phones that are away is gone, as after three
+  /// days.
+  Future<void> threeDays() async {
+    await Future.delayed(const Duration(seconds: 1));
+    final out = Process.runSync('sqlite3', [
+      '${dir.path}/q.db',
+      'select count(*) from mail; delete from mail;',
+    ]);
+    expect(int.parse('${out.stdout}'.trim()), greaterThan(0));
+  }
+
+  test('an admin who missed a removal does not undo it', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    final c = await person('Meena'), r = await person('Rob');
+    await a.store.createGroup('Trip', []);
+    for (final p in [b, c, r]) {
+      await enter(a, p);
+    }
+    await all([a, b, c, r], 4);
+    a.store.setAdmin(a.g, a.of(b), true);
+    await until(() => b.g.group!.isAdmin, 'an admin');
+    await all([a, b, c, r], 4);
+    for (final p in [a, b, c, r]) {
+      await say(p, [...people]..remove(p), 'from ${p.store.profile.name}');
+    }
+    final rob = r.g.group!.me, old = a.g.group!.key;
+    await leave(a);
+    b.store.removeMember(b.g, b.of(r));
+    await until(() => !r.g.group!.isIn, 'out');
+    await all([b, c], 3);
+    await threeDays();
+
+    a.wire.down = false;
+    await until(() => a.store.online, 'back');
+    expect(a.g.group!.members[rob]!.isIn, isTrue, reason: 'does not know yet');
+    await say(a, [b, c], 'I am back');
+    await say(c, [a, b], 'hello Asha');
+    await all([a, b, c], 3);
+    await say(b, [a, c], 'without Rob');
+    for (final p in [a, b, c]) {
+      expect(p.g.group!.members[rob]!.isIn, isFalse);
+      expect(p.g.group!.key, isNot(old));
+      expect(p.says.where((s) => s == 'Rob joined').length, lessThan(2));
+    }
+    expect(a.says, contains('Ravi removed Rob'));
+    expect(r.has('hello Asha') || r.has('without Rob'), isFalse);
+  });
+
+  test('somebody who left stays out, also when the only admin missed it, '
+      'and phones do not go on about it', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    final c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    await enter(a, b);
+    await enter(a, c);
+    await all([a, b, c], 3);
+    for (final p in [a, b, c]) {
+      await say(p, [...people]..remove(p), 'from ${p.store.profile.name}');
+    }
+    final gone = c.g.group!.me;
+    await leave(a);
+    c.store.leaveGroup(c.g);
+    await until(() => !b.g.group!.members[gone]!.isIn, 'left');
+    await threeDays();
+    a.wire.down = false;
+    await until(() => a.store.online, 'back');
+    // As in real life: a minute before anything is said about it.
+    Store.agreeWithin = const Duration(milliseconds: 100);
+    var lists = 0;
+    final before = b.line.sentAs;
+    b.line.sentAs = (peer, as) {
+      lists++;
+      before?.call(peer, as);
+    };
+    for (var i = 0; i < 12; i++) {
+      a.store.send(a.g, MsgKind.text, 'word $i');
+      await until(() => b.has('word $i'), 'word $i');
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
+    expect(lists, lessThan(5));
+    expect(b.g.group!.members[gone]!.isIn, isFalse);
+    expect(b.says.where((s) => s == 'Meena joined').length, lessThan(2));
+    // Asha takes them out by hand, and all is well.
+    a.store.removeMember(a.g, a.g.group!.members[gone]!);
+    await all([a, b], 2);
+  });
+
   test('a phone that lost track is put right again', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');

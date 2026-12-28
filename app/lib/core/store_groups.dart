@@ -390,7 +390,10 @@ extension GroupStore on Store {
       }
       if (first) g.joining = null;
       _takeEarly(c);
-      if (!identical(key, g.key)) _differ.clear();
+      if (!identical(key, g.key)) {
+        _differ.clear();
+        _told.clear();
+      }
       _changed(c, before, by: from);
       if (first) {
         _line(c, 'You joined');
@@ -432,11 +435,10 @@ extension GroupStore on Store {
       return _commit();
     }
     if (what == 'lost') {
-      if (g.keeper?.id == g.me && words['h'] != g.stamp) {
-        _post(c, g.list(exact: true), {from});
-        await _commit(notify: false);
-      }
-      return;
+      final h = words['h'];
+      if (!g.isAdmin || h is! String) return;
+      _compare(c, from, h, asked: true);
+      return _commit(notify: false);
     }
     final id = words['i'];
     if (id is! String || !Files.isId(id)) return;
@@ -619,22 +621,40 @@ extension GroupStore on Store {
     _compare(c, who.id, e.stamp);
   }
 
-  /// Two phones that see different groups for a while: the admin who has been
-  /// one the longest sends their list, and it counts.
-  void _compare(Chat c, String from, String? stamp) {
+  /// Two phones that see different groups for a while. Every admin tells the
+  /// other what they know. What is still different after that, the admin who
+  /// has been one the longest settles. [asked] when the other one wants to know.
+  void _compare(Chat c, String from, String? stamp, {bool asked = false}) {
     final g = c.group!, key = '${c.id}$from';
     if (stamp == null || stamp == g.stamp) {
       _differ.remove(key);
+      _told.remove(key);
       return;
     }
     final now = DateTime.now(), since = _differ.putIfAbsent(key, () => now);
-    if (now.difference(since) < Store.agreeWithin) return;
-    _differ.remove(key);
-    final keeper = g.keeper?.id;
-    if (keeper == g.me) {
-      _post(c, g.list(exact: true), {from});
-    } else if (keeper != null) {
-      _post(c, {'o': 'lost', 'h': g.stamp}, {keeper});
+    final past = now.difference(since), keeper = g.keeper?.id;
+    if (!asked && past < Store.agreeWithin) return;
+    bool rules(Member m) => m.role == Role.admin;
+    // Another admin may know better, so they get the time to say so first.
+    final settle =
+        keeper == g.me &&
+        !rules(g.members[from]!) &&
+        (!g.others.any(rules) || past >= Store.agreeWithin * 10);
+    // Once is enough, until something changes or an hour is over.
+    final what = '$stamp${g.stamp}$settle', told = _told[key];
+    if (!asked &&
+        told?.$1 == what &&
+        now.difference(told!.$2) < Store.agreeWithin * 60) {
+      return;
+    }
+    _told[key] = (what, now);
+    if (g.isAdmin) _post(c, g.list(settle: settle), {from});
+    if (asked) return;
+    final ask = {'o': 'lost', 'h': g.stamp};
+    if (keeper != null && keeper != g.me) {
+      _post(c, ask, {keeper});
+    } else if (keeper == g.me && rules(g.members[from]!)) {
+      _post(c, ask, {from});
     }
     _commit(notify: false);
   }

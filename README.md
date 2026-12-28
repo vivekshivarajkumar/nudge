@@ -64,7 +64,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 2. Open the downloaded file. Android asks you to allow installs from your browser, because Nudge is not in the Play Store.
 3. Tap **Install**, open Nudge, type your name and tap **Continue**. You are on **nudge-main** unless you tap **Edit** and enter another server.
 
-**Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend, so make a new one for each. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
+**Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend and for 24 hours, so make a new one for each. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
 
 **Make a group:** tap the people icon at the top of Chats. Admins can add and remove people, make other admins and share a group link. Up to 32 people.
 

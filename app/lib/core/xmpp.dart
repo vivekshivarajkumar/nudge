@@ -66,6 +66,7 @@ class XmppTransport extends ChatTransport {
   @override
   void start() {
     boxes.all.forEach(_listen);
+    _expiry = Timer.periodic(expiryCheck, (_) => _endExpired());
     // Without a single chat there is nothing to wait for.
     scheduleMicrotask(_count);
   }
@@ -91,8 +92,34 @@ class XmppTransport extends ChatTransport {
   Future<void> _save(Mailbox box) => boxes.save(box);
 
   Timer? _check;
+
+  /// Since when each line is signed in. Mail that waited comes right after.
+  final _readySince = <String, DateTime>{};
+
+  /// How often links that nobody used in time are ended.
+  static var expiryCheck = const Duration(minutes: 10);
+
+  /// How long a line must be up before its link is ended, so that a first
+  /// packet that came in time is read first.
+  static var readFirst = const Duration(minutes: 1);
+  Timer? _expiry;
+
+  void _endExpired() {
+    if (_closed) return;
+    final now = Mailboxes.clock();
+    for (final b in boxes.expiredAt(now)) {
+      final since = _readySince[b.id];
+      if (since != null && now.difference(since) >= readFirst) _end(b);
+    }
+  }
+
   void _changed(Line line) {
     if (_closed) return;
+    if (line.ready) {
+      _readySince.putIfAbsent(line.box.id, Mailboxes.clock);
+    } else {
+      _readySince.remove(line.box.id);
+    }
     final up = _lines.values.where((l) => l.ready).toList();
     if (line.ready) {
       if (line.box.over) unawaited(_end(line.box));
@@ -415,6 +442,18 @@ class XmppTransport extends ChatTransport {
       final r = isBlocked(peer) ? null : ratchets.of(box, peer);
       final plain = r?.open(inside);
       if (plain != null) return _opened(mail, peer, r!, plain);
+    }
+    if (box.offer != null &&
+        Mailboxes.late(
+          box,
+          // Whole hours: the server rounds down, which favours the friend.
+          hour == null
+              ? Mailboxes.clock().millisecondsSinceEpoch
+              : hour * Duration.millisecondsPerHour,
+        )) {
+      // The link was opened after it had ended. They are told it does not work.
+      unawaited(_end(box));
+      return done();
     }
     if (box.offer case final offer?) {
       for (final secret in [?box.secret, ...box.older]) {
@@ -816,6 +855,7 @@ class XmppTransport extends ChatTransport {
   void dispose() {
     _closed = true;
     _check?.cancel();
+    _expiry?.cancel();
     for (final t in _timers) {
       t.cancel();
     }

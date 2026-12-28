@@ -18,7 +18,7 @@ Future<Invite?> _newInvite(BuildContext context, String button) async {
   final yes = await askSeenAs(
     context,
     title: 'Invite a friend',
-    note: 'This link works for one friend.',
+    note: 'This link works for one friend, for 24 hours.',
     button: button,
   );
   if (yes == null || !context.mounted) return null;
@@ -48,7 +48,8 @@ Future<void> copyInvite(BuildContext context) async {
   final invite = await _newInvite(context, 'Copy link');
   if (invite == null) return;
   await Clipboard.setData(ClipboardData(text: invite.link));
-  if (context.mounted) toast(context, 'Link copied. It works for one friend.');
+  if (context.mounted)
+    toast(context, 'Link copied. It works for one friend, for 24 hours.');
 }
 
 const _broken = 'That invite link is not valid. Ask for a new one.';
@@ -166,7 +167,7 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Send your link. It works for one friend, so make a new one for each.',
+              'Send your link. It works for one friend for 24 hours, so make a new one for each.',
               textAlign: TextAlign.center,
               style: TextStyle(color: context.skin.muted, fontSize: 15),
             ),

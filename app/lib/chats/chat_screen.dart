@@ -1227,7 +1227,10 @@ class _Bubble extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Text(
-          m.mine ? 'You added ${chat.name}' : '${chat.name} opened your invite',
+          m.mine
+              ? 'You added ${chat.name}'
+              : '${chat.name} opened your invite'
+                    ' · ${agoText(m.at, DateTime.now())}',
           textAlign: TextAlign.center,
           style: TextStyle(color: skin.muted, fontSize: 14),
         ),

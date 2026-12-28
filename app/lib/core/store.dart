@@ -272,6 +272,9 @@ class Store extends ChangeNotifier {
   /// Since when a member sees another group than this phone.
   final _differ = <String, DateTime>{};
 
+  /// What was last said about it, and when.
+  final _told = <String, (String, DateTime)>{};
+
   /// How long two phones may see different groups. Mostly it is only news that
   /// has not come to one of them yet.
   @visibleForTesting

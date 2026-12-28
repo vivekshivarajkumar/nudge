@@ -163,6 +163,13 @@ class Mailboxes {
   /// is a connection.
   static const mostUnused = 20;
 
+  /// A link nobody used stops working after this, so that a link that leaked
+  /// is of use to a stranger only for a while.
+  static const linkLife = Duration(hours: 24);
+
+  /// The time on this phone. Tests move it.
+  static DateTime Function() clock = DateTime.now;
+
   Mailboxes(this.account, this.prefs) {
     for (final key in prefs.getKeys().where((k) => k.startsWith(_prefix))) {
       final Map<String, dynamic> j = jsonDecode(
@@ -260,7 +267,7 @@ class Mailboxes {
       me,
       seed,
       {if (peer != null) peer: contact ?? Contact()},
-      DateTime.now().millisecondsSinceEpoch,
+      clock().millisecondsSinceEpoch,
       group: group,
       link: link,
       once: once,
@@ -280,6 +287,17 @@ class Mailboxes {
       ..sort((a, b) => a.made.compareTo(b.made));
     return unused.sublist(0, max(0, unused.length - mostUnused));
   }
+
+  /// Links nobody used that are older than [linkLife]. A code shown on this
+  /// phone is left alone.
+  List<Mailbox> expiredAt(DateTime now) => [
+    for (final b in _all.values)
+      if (late(b, now.millisecondsSinceEpoch)) b,
+  ];
+
+  /// Whether something the server took at [time] came too late for link [b].
+  static bool late(Mailbox b, int time) =>
+      b.unused && !b.shown && time > b.made + linkLife.inMilliseconds;
 
   /// This phone in a group.
   Mailbox? inGroup(String chat) => _all.values
