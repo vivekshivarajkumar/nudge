@@ -18,6 +18,8 @@ export function readConfig(env) {
     maxStanza: num('MAX_STANZA', 64 * 1024),
     maxQueue: num('MAX_QUEUE', 1000),
     queueDays: num('QUEUE_DAYS', 3),
+    // Any name. Mail that waits when a mailbox first sees it is erased, once.
+    eraseOnce: env.ERASE_ONCE,
     // Every chat has a mailbox and so a connection, and phones share addresses.
     maxPerIp: num('MAX_PER_IP', 500),
     authMs: num('AUTH_MS', 10_000),

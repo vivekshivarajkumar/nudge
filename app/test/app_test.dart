@@ -118,7 +118,7 @@ class FakeLine extends ChatTransport {
   @override
   dynamic noSuchMethod(Invocation i) => null;
   @override
-  Future<Invite?> freshInvite({bool toShow = false}) async {
+  Future<Invite?> freshInvite({bool toShow = false, SeenAs? as}) async {
     // One that does not answer keeps you waiting first.
     if (!up) await Future.delayed(const Duration(seconds: 12));
     return up ? inviteOf(friendId) : null;

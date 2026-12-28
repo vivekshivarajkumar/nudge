@@ -1,5 +1,6 @@
 // Two or more phones on a real server, each with a wire that sees what the
 // server sees.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -39,8 +40,24 @@ class Wire {
   /// How long everything was that any phone handed in.
   static final sizes = <int>[];
 
+  /// Every byte phones gave to the server, with addresses and headers.
+  static final all = <List<int>>[];
+
   /// Another public key than the one that waits there.
   List<int>? swap;
+
+  /// Mail the phone was given, by the mailbox it was for.
+  final got = <(String, String)>[];
+  final _lines = <String, WebSocket>{};
+
+  /// A hostile server hands over old mail again. False when the phone no
+  /// longer listens for that mailbox.
+  bool again((String, String) mail) {
+    final phone = _lines[mail.$1];
+    if (phone == null || phone.readyState != WebSocket.open) return false;
+    phone.add(mail.$2);
+    return true;
+  }
 
   /// A hostile server says it has these, and throws them away.
   bool Function(int size)? swallow;
@@ -74,11 +91,14 @@ class Wire {
         return up.close(); // the phone hung up meanwhile
       }
       _open.add(phone);
+      _lines[id] = phone;
       phone.listen((d) {
         signed.add((id, '$d'));
+        all.add(utf8.encode('$d'));
         pass(up, d);
       }, onDone: up.close);
       up.listen((d) {
+        if ('$d'.contains(' seq=')) got.add((id, '$d'));
         pass(phone, d);
       }, onDone: phone.close);
     });
@@ -110,6 +130,7 @@ class Wire {
     unsigned.add(r.headers);
     final body = [for (final part in await r.toList()) ...part];
     if (r.method == 'POST') sizes.add(body.length);
+    all.add([...utf8.encode('${r.method} ${r.uri}\n${r.headers}\n'), ...body]);
     if (delay case final d?) await Future.delayed(d);
     var back = const <int>[];
     var status = swallow?.call(body.length) == true ? 204 : answer;

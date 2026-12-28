@@ -22,18 +22,22 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.1 is of
 | Trouble on the way | lost answers, server errors, blocking while offline | [in here](../app/test/hidden_sender_test.dart) |
 | Disappearing messages | [24 hours, 7 days or never](../app/lib/core/ageing.dart) for each chat, only admins in groups, a changed clock, restarts | [in here](../app/test/ageing_test.dart) |
 | ["Nudge is starting fresh"](../app/lib/splash/fresh_start_screen.dart) | nothing is deleted before you tap; name, picture, theme and packs stay; a phone that dies halfway | [5](../app/test/fresh_start_test.dart) |
-| [Server](../server/src) | who gets in, what it stores, limits, sleeping phones | 33 on Node, 25 on local Cloudflare |
+| [Server](../server/src) | who gets in, what it stores, limits, sleeping phones | 35 on Node, 25 on local Cloudflare |
 | Equal sizes (2.0.1) | texts, reactions, receipts, theme, name and time changes, group messages and lists: all exactly 4,096 bytes; voice of any length in equal pieces; the change from 2.0.0, with the original code of 2.0.0 on one side | [in here](../app/test/hidden_sender_test.dart) and [here](../app/test/ratchet_test.dart) |
 | Two switches (2.0.1) | "Delivered" off: everything else goes on as before, also expiry, reconnecting and "seen"; names and messages hidden in notifications | [in here](../app/test/hidden_sender_test.dart), and on the emulator |
+| Names per friend (built, not published) | a friend or group with its own name and picture never hears the usual one, also after a profile change; the dice; the screens in every theme | [names](../app/test/names_test.dart), [screens](../app/test/name_screens_test.dart) |
+| Privacy checks (built, not published) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
+| Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 635 tests, and all of them pass. They run on a computer, with a real server and real connections.
+The whole app suite is 724 tests, and all of them pass. This counts what is built but not published yet. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
 - Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
 - Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
 - Making a group, joining it, writing both ways.
+- Names per friend, installed over the released 2.0.1: a friend sees only the rolled name, the group sees another one, and a message written offline arrives later. The "Add this friend?" screen was changed after that, and has only been tested on the computer.
 - 2.0.1 with 2.0.0, over the live server: the published 2.0.0 with an updated friend (texts, a voice, a reaction, a group), then updating it while mail was waiting, and an updated phone adding a friend who still has 2.0.0. Nothing was lost, and chats, friends and the group stayed.
 - Mail while the app was in the background, and while it was stopped. Nothing stayed on the server afterwards.
 - The new icon and screens in all six themes and their opposites.
@@ -130,7 +134,7 @@ These come with the design. They are not on the list of missing parts.
 - **Size.** A short text is 4 KB, of which 2.4 KB are keys and the rest is filling. A voice message of a second is 45 KB, as much as one that fills a whole piece.
 - **What sizes still say.** Until 12 January 2027 the first packets of a chat are 2 bytes longer. Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
 - **Groups can be guessed.** The server is not told about them, but a group's mailbox has 32 keys where a friend's has one or two, and one phone sends to several mailboxes at once.
-- **"Delivered"** answers most messages within a second, and that helps the server to guess who is talking. It can be turned off in Privacy. A disappearing message then stays up to three days longer on the phone that sent it, as that phone does not hear when its time began.
+- **"Delivered"** answers most messages within a second, and that helps the server to guess who is talking. It can be turned off in Privacy.
 - **More connections.** One for each friend and group, which costs some battery and data.
 - **The link is a key.** Whoever gets it first can use it, so send it over something you trust, or show it as a code.
 - **A robbed phone.** The thief can write in its owner's name until the conversation has gone back and forth.

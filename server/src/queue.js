@@ -16,16 +16,22 @@ const OPEN = 'open';
  * `sql(query, ...values)` runs one statement and returns its rows.
  */
 export class Queue {
-  constructor(sql, { maxQueue, queueDays }) {
+  constructor(sql, { maxQueue, queueDays, eraseOnce }) {
     this.max = maxQueue;
     this.ttl = queueDays * 86_400_000;
     const has = (name) => sql("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", name).length > 0;
     this.made = false;
     // Nothing is made on disk for an ID that only gets knocked on.
     this.sql = (query, ...values) => (this.made ? sql(query, ...values) : []);
+    const erased = () => {
+      sql('CREATE TABLE IF NOT EXISTS erased (name TEXT PRIMARY KEY)');
+      return sql('INSERT OR IGNORE INTO erased (name) VALUES (?) RETURNING name', eraseOnce).length === 0;
+    };
     this.make = () => {
       if (this.made) return;
       this.made = true;
+      // A new mailbox has nothing from before.
+      if (eraseOnce && !has('mail')) erased();
       sql(`CREATE TABLE IF NOT EXISTS mail (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         owner TEXT NOT NULL, via TEXT NOT NULL, mid TEXT NOT NULL,
@@ -39,6 +45,9 @@ export class Queue {
     if (has('mail')) this.make();
     this.raw = sql;
     this.old = has('queue');
+    // Everything that waited when this name was first seen here goes, unread.
+    if (eraseOnce && (this.made || this.old) && !erased())
+      for (const name of ['mail', 'queue']) if (has(name)) sql(`DELETE FROM ${name}`);
   }
   /**
    * Hashes of the keys that open this mailbox: one for each person who has it

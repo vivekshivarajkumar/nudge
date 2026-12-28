@@ -83,7 +83,8 @@ class Message {
   bool _read;
   set read(bool v) => _change(_read != v, _read = v);
 
-  /// How many hours it stays once it has arrived. Null for ever.
+  /// How many hours it stays: theirs from when it came, yours from when the
+  /// server had it. Null for ever.
   int? life;
 
   /// When it goes, by the clock in ageing.dart.
@@ -91,7 +92,7 @@ class Message {
   int? _ends;
   set ends(int? v) => _change(_ends != v, _ends = v);
 
-  /// It arrived, so its time runs from [now]. Never longer than before.
+  /// Its time runs from [now]. Never longer than before.
   void lives(int now) {
     if (life case final hours?) {
       final end = now + hours * 3600000;

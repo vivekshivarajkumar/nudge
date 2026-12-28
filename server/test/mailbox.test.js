@@ -232,6 +232,29 @@ test('an ID that is only knocked on leaves nothing on disk', nodeOnly, async () 
   db.close();
 });
 
+test('mail goes when it is confirmed, or after three days', nodeOnly, async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { Queue } = await import('../src/queue.js');
+  const db = new DatabaseSync(':memory:');
+  const sql = (q, ...v) => db.prepare(q).all(...v);
+  const { maxQueue, queueDays } = readConfig({});
+  assert.equal(queueDays, 3);
+  const queue = new Queue(sql, { maxQueue, queueDays });
+  const { id } = person(), left = () => sql('SELECT body FROM mail').map((r) => r.body);
+  const [one, two] = ['one', 'two'].map((t) => queue.add(id, 'via', t, t).seq);
+  queue.ack(id, one);
+  assert.deepEqual(left(), ['two']);
+  const hours = (n) => sql('UPDATE mail SET at = ?', Date.now() - n * 3600000);
+  hours(71);
+  queue.sweep();
+  assert.deepEqual(left(), ['two'], 'a phone that is off for a weekend');
+  hours(73);
+  queue.sweep();
+  assert.deepEqual(left(), []);
+  assert.ok(two > one);
+  db.close();
+});
+
 test('mail from the version before goes when its time is up', nodeOnly, async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const { Queue } = await import('../src/queue.js');
@@ -285,4 +308,42 @@ test('a database error is answered, not cut off', nodeOnly, async () => {
   } finally {
     await s.stop();
   }
+});
+
+test('waiting mail can be erased once, and what comes later stays', nodeOnly, async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { Queue } = await import('../src/queue.js');
+  const db = new DatabaseSync(':memory:');
+  const sql = (q, ...v) => db.prepare(q).all(...v);
+  const open = (eraseOnce) => new Queue(sql, { maxQueue: 10, queueDays: 3, eraseOnce });
+  const bodies = (queue) => queue.after(id, 0).map((r) => r.body);
+  const { id } = person(), door = newDoor();
+  let queue = open();
+  queue.setDoors(id, { open: hash(door), offer: 'key' });
+  const via = queue.opens(id, door);
+  queue.add(id, via, 'a', 'before');
+  const { seq } = queue.add(id, via, 'b', 'before too');
+  sql('CREATE TABLE queue (seq INTEGER PRIMARY KEY, owner TEXT, body TEXT, at INTEGER)');
+  sql("INSERT INTO queue (owner, body, at) VALUES ('a', 'x', ?)", Date.now());
+
+  queue = open('one');
+  assert.deepEqual(bodies(queue), []);
+  assert.equal(sql('SELECT * FROM queue').length, 0);
+  // The mailbox and its keys are still there, and numbers go on.
+  assert.equal(queue.offer(id, door), 'key');
+  assert.ok(queue.add(id, via, 'c', 'after').seq > seq);
+  for (const name of ['one', 'one', undefined, 'one']) assert.deepEqual(bodies(open(name)), ['after']);
+  assert.deepEqual(bodies(open('two')), []);
+  db.close();
+
+  // A mailbox made after that loses nothing, and knocking still leaves nothing.
+  const fresh = new DatabaseSync(':memory:');
+  const on = (q, ...v) => fresh.prepare(q).all(...v);
+  const start = () => new Queue(on, { maxQueue: 10, queueDays: 3, eraseOnce: 'one' });
+  start().sweep();
+  assert.equal(on("SELECT name FROM sqlite_master WHERE type = 'table'").length, 0);
+  start().setDoors(id, { keys: [hash(door)] });
+  start().add(id, 'x', 'd', 'new');
+  assert.deepEqual(bodies(start()), ['new']);
+  fresh.close();
 });

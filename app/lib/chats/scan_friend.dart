@@ -6,6 +6,7 @@ import '../core/haptics.dart';
 import '../core/identity.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import 'seen_as.dart';
 
 /// A whole ID in blocks of four, so two of them can be compared.
 class IdBlocks extends StatelessWidget {
@@ -171,6 +172,11 @@ class ScanFriendState extends State<ScanFriend> {
               ),
             ),
             if (!_scanning && _mine != null) ...[
+              const SizedBox(height: 18),
+              SeenAsCard(store.invitedAs(_mine!), (v) async {
+                await store.inviteAs(_mine!, v);
+                if (mounted) setState(() {});
+              }, onPage: true),
               const SizedBox(height: 22),
               Text(
                 'The ID in it',

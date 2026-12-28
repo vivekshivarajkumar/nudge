@@ -50,10 +50,11 @@ class Member {
   bool beats(Member o) =>
       rev != o.rev ? rev > o.rev : role.index < o.role.index;
 
-  /// [all] is for this phone. Others need less of somebody who is out.
+  /// [all] is for this phone. Of somebody who is out, others only need to know
+  /// that. Those who met them have the name, and nobody new has to hear it.
   Map<String, dynamic> toJson({bool all = false}) => {
     'id': id,
-    'n': name,
+    if (isIn || all) 'n': name,
     'r': role.index,
     'v': rev,
     'at': at,
@@ -266,6 +267,12 @@ class Group {
     // The first one this phone gets counts as it is.
     final exact = myself == null || list['x'] == 1 && from == keeper?.id;
     if (all.length > most * 20 || title.isEmpty || rev < 1) return false;
+    if (myself == null) {
+      // Phones up to 2.0.1 still name them.
+      for (final m in all.where((m) => !m.isIn)) {
+        m.name = newFriend;
+      }
+    }
     if (exact) {
       final ids = {for (final m in all) m.id};
       if (!ids.contains(me)) return false;

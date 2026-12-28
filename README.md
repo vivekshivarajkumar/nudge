@@ -86,7 +86,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - **Your link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
 - **Verify identity:** scan each other's code in person and a blue tick appears beside your friend's name. Only your own scan can add it.
 - **Strangers:** nobody can write to you without one of your links, and each works once. **Block** deletes the chat and its mailbox and does not tell them.
-- **Disappearing messages:** the time starts when a message arrives. Phones delete their own copies, so a friend can still take a screenshot or use a changed app.
+- **Disappearing messages:** for your friend the time starts when a message arrives, for you when it has left your phone. One that could not be sent yet waits. Phones delete their own copies, so a friend can still take a screenshot or use a changed app.
 - **Hidden chats:** locked with your pattern (Argon2id) and a secret from the phone's secure storage. Which IDs are hidden stays readable, and photos and stickers are only out of sight. A longer pattern holds longer.
 - **On the phone:** chats and media are stored encrypted. Nothing protects what is on screen or in the memory of a hacked phone.
 - **Dates:** a friend can shift a message's time by up to about an hour, and further if they also control the server.

@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'seen_as.dart';
+
 import '../core/ageing.dart';
 import 'lifetime.dart';
 import '../core/groups.dart';
@@ -140,7 +142,22 @@ Future<void> joinGroup(
   Invite invite, [
   String? name,
 ]) async {
-  final chat = await StoreScope.read(context).joinGroup(invite, name);
+  final store = StoreScope.read(context);
+  SeenAs? as;
+  if (!store.inBy(invite)) {
+    final yes = await askSeenAs(
+      context,
+      title: name == null ? 'Join this group?' : 'Join $name?',
+      note:
+          'Everybody in it sees this name. They only know you by an ID made '
+          'for this group.',
+      button: 'Join',
+      card: 'The group will see you as',
+    );
+    if (yes == null || !context.mounted) return;
+    as = yes.as;
+  }
+  final chat = await store.joinGroup(invite, name, as);
   if (!context.mounted) return;
   if (chat == null) {
     return toast(context, _whyNot(context));
@@ -265,6 +282,21 @@ class _PeopleSheetState extends State<_PeopleSheet> {
   final _name = TextEditingController();
   final _chosen = <Chat>{};
   var _busy = false;
+  SeenAs? _as;
+
+  /// Friends who would learn here what they were not told.
+  String? _told(Store store) {
+    final there = widget.chat == null ? _as : store.seenAs(widget.chat!);
+    final mine = there?.name ?? store.profile.name;
+    final other = _chosen
+        .where((c) => store.seenAs(c)?.name != null)
+        .where((c) => store.seenAs(c)!.name != mine)
+        .firstOrNull;
+    return other == null
+        ? null
+        : '${other.title} knows you as ${store.seenAs(other)!.name}. '
+              'In this group you are $mine.';
+  }
 
   @override
   void dispose() {
@@ -279,7 +311,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
     var chat = widget.chat;
     var ok = true;
     if (chat == null) {
-      chat = await store.createGroup(_name.text, _chosen);
+      chat = await store.createGroup(_name.text, _chosen, as: _as);
     } else {
       for (final friend in _chosen) {
         ok = await store.inviteToGroup(chat, friend) && ok;
@@ -330,6 +362,22 @@ class _PeopleSheetState extends State<_PeopleSheet> {
                     setState(() => _chosen.remove(c) ? null : _chosen.add(c)),
               ),
               const SizedBox(height: 12),
+              if (fresh) ...[
+                SeenAsCard(
+                  _as,
+                  (v) => setState(() => _as = v),
+                  title: 'The group will see you as',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_told(StoreScope.of(context)) case final told?) ...[
+                Text(
+                  told,
+                  textAlign: TextAlign.center,
+                  style: context.skin.rowNote,
+                ),
+                const SizedBox(height: 12),
+              ],
               ListenableBuilder(
                 listenable: _name,
                 builder: (_, _) => BigButton(

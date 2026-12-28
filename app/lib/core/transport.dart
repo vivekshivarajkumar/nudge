@@ -249,10 +249,17 @@ abstract class ChatTransport {
 
   /// A new mailbox, for a link that works for one friend. Null without a
   /// connection. The one [toShow] as a code stays the same until it is used.
-  Future<Invite?> freshInvite({bool toShow = false}) async => null;
+  Future<Invite?> freshInvite({bool toShow = false, SeenAs? as}) async => null;
 
   /// Their link was opened here.
-  void meet(Invite invite) {}
+  void meet(Invite invite, {SeenAs? as}) {}
+
+  /// What this phone is called in a chat, when not by its profile. [chat] is
+  /// the ID of a friend, a group, or an invite nobody has opened.
+  SeenAs? seenAs(String chat) => null;
+
+  /// Another choice for an invite nobody has opened.
+  Future<void> inviteAs(String invite, SeenAs? as) async {}
 
   /// After blocking somebody, or not any more: their key stops or works again.
   void locksChanged(String peer) {}
@@ -281,7 +288,11 @@ abstract class ChatTransport {
 
   /// Makes this phone somebody in a group. [key] is the secret of a new one.
   /// Whoever comes in later gets it with the list.
-  Future<GroupSelf?> enterGroup(String chat, {Uint8List? key}) async => null;
+  Future<GroupSelf?> enterGroup(
+    String chat, {
+    Uint8List? key,
+    SeenAs? as,
+  }) async => null;
 
   /// Ends the mailboxes of all other groups. Nothing is left of those here.
   void onlyGroups(Set<String> chats) {}

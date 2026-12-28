@@ -6,7 +6,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/identity.dart';
+import 'package:nudge/core/mailbox.dart';
 import 'package:nudge/core/models.dart';
+import 'package:nudge/core/ratchet.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/xmpp.dart';
@@ -258,6 +260,7 @@ void main() {
     await all([a, b, c], 3);
     await say(c, [a, b], 'hello');
 
+    final ravi = b.g.group!.me;
     a.store.removeMember(a.g, a.of(b));
     await until(() => !b.g.group!.isIn, 'Ravi is out');
     expect(b.says.last, 'Asha removed you');
@@ -278,6 +281,15 @@ void main() {
     final d = await person('Divya');
     await enter(a, d);
     await all([a, c, d], 3);
+    // Whoever comes later does not hear who was here, only that they are out.
+    expect(d.g.group!.members[ravi]!.name, newFriend);
+    expect(d.g.group!.members[ravi]!.isIn, isFalse);
+    expect(d.says.join(), isNot(contains('Ravi')));
+    for (final p in [a, c]) {
+      expect(p.g.group!.members[ravi]!.name, 'Ravi');
+    }
+    await d.restart();
+    await say(d, [a, c], 'hello from me');
     final old = (await a.store.groupLink(a.g))!;
     await a.store.resetGroupLink(a.g);
     final e = await person('Esha');
@@ -448,6 +460,152 @@ void main() {
     );
     final all_ = b.g.messages.map((m) => m.body).toList();
     expect(all_.where((t) => t == 'c0'), hasLength(1));
+  });
+
+  /// The first packets of a ratchet among what [p] was given, as those are
+  /// the only ones that a key which stays can open again.
+  List<(String, String)> firsts(Person p, bool Function(Mailbox) where) => [
+    for (final mail in p.wire.got)
+      if (p.boxes.where((b) => b.id == mail.$1 && where(b)).firstOrNull
+          case final box?)
+        if (RegExp(' seq="[^>]*>([^<]+)<').firstMatch(mail.$2)
+            case final found?)
+          if (box.account.unseal(base64Decode(found[1]!)) case final inside?)
+            if (!Ratchet.isNameless(inside)) mail,
+  ];
+
+  /// Everything a phone keeps about the group and those in it.
+  String state(Person p) => jsonEncode([
+    p.g.group!.stamp,
+    p.g.group!.list(),
+    [for (final m in p.g.messages) '${m.id} ${m.kind} ${m.body}'],
+    p.groups.length,
+    p.store.visibleChats.length,
+    for (final box in p.boxes.where((b) => b.group != null && !b.link))
+      for (final m in p.g.group!.others) p.line.ratchets.of(box, m.id),
+  ]);
+
+  Future<void> quiet() => Future.delayed(const Duration(milliseconds: 1200));
+
+  test('old first packets between members change nothing', () async {
+    final a = await person('Asha');
+    final b = await person('Ravi'), c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    await enter(a, b);
+    await enter(a, c);
+    await all([a, b, c], 3);
+    for (var i = 0; i < 3; i++) {
+      await say(b, [a, c], 'b$i');
+      await say(c, [a, b], 'c$i');
+      await say(a, [b, c], 'a$i');
+    }
+    await quiet();
+    final before = [for (final p in people) state(p)];
+    var replayed = 0;
+    for (final p in people) {
+      for (final mail in firsts(p, (box) => !box.link && box.group != null)) {
+        expect(p.wire.again(mail), isTrue);
+        replayed++;
+      }
+    }
+    expect(replayed, greaterThanOrEqualTo(3), reason: 'one for each pair');
+    await quiet();
+    expect([for (final p in people) state(p)], before);
+    await say(b, [a, c], 'still b');
+    await say(c, [a, b], 'still c');
+    await say(a, [b, c], 'still a');
+    for (final p in people) {
+      expect(p.g.messages.where((m) => m.body == 'b0'), hasLength(1));
+    }
+  });
+
+  test('an old request to join changes nothing', () async {
+    final a = await person('Asha');
+    final b = await person('Ravi'), c = await person('Meena');
+    await a.store.createGroup('Trip', []);
+    final link = Invite.parse((await a.store.groupLink(a.g))!)!;
+    await b.store.joinGroup(link);
+    await c.store.joinGroup(link);
+    await all([a, b, c], 3);
+    for (var i = 0; i < 2; i++) {
+      await say(b, [a, c], 'b$i');
+      await say(c, [a, b], 'c$i');
+      await say(a, [b, c], 'a$i');
+    }
+    final door = a.boxes.singleWhere((box) => box.link);
+    await until(
+      () =>
+          [b, c].every((p) => a.line.ratchets.of(door, p.g.group!.me) == null),
+      'the ratchets of the link are forgotten',
+    );
+    await quiet();
+    final before = [for (final p in people) state(p)];
+    final knocks = firsts(a, (box) => box.link);
+    expect(knocks, hasLength(greaterThanOrEqualTo(2)));
+    for (final mail in knocks) {
+      expect(a.wire.again(mail), isTrue);
+    }
+    await quiet();
+    expect([for (final p in people) state(p)], before);
+    await say(b, [a, c], 'still b');
+    await say(c, [a, b], 'still c');
+    await say(a, [b, c], 'still a');
+
+    // One of the two started with the other. That one is removed, and the
+    // server tries to bring them back.
+    bool from(Person p, Person who, (String, String) mail) {
+      final box = p.boxes.singleWhere((x) => x.id == mail.$1);
+      final sealed = RegExp(' seq="[^>]*>([^<]+)<').firstMatch(mail.$2)![1]!;
+      final inside = box.account.unseal(base64Decode(sealed))!;
+      return [?box.secret, ...box.older].any(
+        (secret) =>
+            Ratchet.accept(
+              box.account,
+              box.offer!,
+              inside,
+              secret: secret,
+            )?.peer ==
+            who.g.group!.me,
+      );
+    }
+
+    List<(String, String)> started(Person p, Person who) => [
+      for (final mail in firsts(p, (x) => !x.link && x.group != null))
+        if (from(p, who, mail)) mail,
+    ];
+    final (out, stays) = started(c, b).isNotEmpty ? (b, c) : (c, b);
+    final old = {
+      for (final p in [a, stays]) p: started(p, out),
+    };
+    expect(old[stays], isNotEmpty);
+    final id = out.g.group!.me, name = out.store.profile.name;
+    a.store.removeMember(a.g, a.of(out));
+    await until(() => !out.g.group!.isIn, 'out');
+    await all([a, stays], 2);
+    await until(() => !a.boxes.any((x) => x.id == door.id), 'link is closed');
+    await quiet();
+    final after = [
+      for (final p in [a, stays]) state(p),
+    ];
+    for (final mail in knocks) {
+      expect(a.wire.again(mail), isFalse, reason: 'nobody listens there');
+    }
+    for (final MapEntry(key: p, value: mails) in old.entries) {
+      for (final mail in mails) {
+        expect(p.wire.again(mail), isTrue);
+      }
+    }
+    // Even if the request still got through.
+    final answer = await a.line.onKnock(a.g.id, id, {'o': 'knock', 'n': name});
+    expect(answer, {'o': 'no'});
+    await quiet();
+    expect([
+      for (final p in [a, stays]) state(p),
+    ], after);
+    expect(a.g.group!.members[id]!.isIn, isFalse);
+    await say(a, [stays], 'only us');
+    await say(stays, [a], 'yes');
+    expect(out.has('only us'), isFalse);
   });
 
   test('a phone that lost track is put right again', () async {

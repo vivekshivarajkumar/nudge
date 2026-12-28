@@ -9,6 +9,10 @@ import 'mailbox.dart';
 /// What a friend is called until their first encrypted word tells their name.
 const newFriend = 'New friend';
 
+/// A name and a picture for one friend or one group, instead of those in
+/// Profile. Whoever gets it never hears the other ones.
+typedef SeenAs = ({String name, String face});
+
 /// Longest name, in letters.
 const maxName = 24;
 

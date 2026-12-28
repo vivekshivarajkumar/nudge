@@ -43,8 +43,11 @@ class Yes extends ChatTransport {
   @override
   void sendNote(String to, Note note) {}
   @override
-  Future<GroupSelf?> enterGroup(String chat, {Uint8List? key}) async =>
-      (id: made(_n++).id, print: Uint8List(32));
+  Future<GroupSelf?> enterGroup(
+    String chat, {
+    Uint8List? key,
+    SeenAs? as,
+  }) async => (id: made(_n++).id, print: Uint8List(32));
   @override
   Future<Invite?> groupLink(String chat, {required bool once}) async =>
       inviteOf(made(_n++).id, group: true);

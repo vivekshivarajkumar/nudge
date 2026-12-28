@@ -191,12 +191,12 @@ class XmppTransport extends ChatTransport {
   Future<Invite?>? _showing;
 
   @override
-  Future<Invite?> freshInvite({bool toShow = false}) async {
+  Future<Invite?> freshInvite({bool toShow = false, SeenAs? as}) async {
     if (toShow) {
       // Asked for again while it is being made.
       return await (_showing ??= _shown().whenComplete(() => _showing = null));
     }
-    final box = await boxes.make();
+    final box = await boxes.make(as: as);
     boxes.stale.forEach(_end);
     return _ready(box);
   }
@@ -227,9 +227,30 @@ class XmppTransport extends ChatTransport {
   }
 
   @override
-  void meet(Invite invite) {
+  SeenAs? seenAs(String chat) {
+    Mailbox? found;
+    for (final b in boxes.all) {
+      final fits = b.group == null
+          ? b.id == chat || b.people.containsKey(chat)
+          : b.group == chat && !b.link;
+      // One on its way out still says who this phone was.
+      if (fits && (found == null || found.over)) found = b;
+    }
+    return found?.as;
+  }
+
+  @override
+  Future<void> inviteAs(String invite, SeenAs? as) async {
+    final box = boxes[invite];
+    if (box == null || !box.unused) return;
+    box.as = as;
+    await boxes.save(box);
+  }
+
+  @override
+  void meet(Invite invite, {SeenAs? as}) {
     if (boxes.of(invite.id) != null) return;
-    boxes.make(peer: invite.id, contact: invite.contact).then((box) {
+    boxes.make(peer: invite.id, contact: invite.contact, as: as).then((box) {
       _listen(box);
       _greet(box, invite.id);
     }, onError: (_) {});
@@ -615,6 +636,7 @@ class XmppTransport extends ChatTransport {
     // Save the next key before this one leaves.
     if (!await _keep(box, peer, r)) return;
     sentAs?.call(peer, box.id);
+    said?.call(peer, plain);
     final letter = _Letter(
       id,
       // The same when it is sent again, and it says nothing to the server.
@@ -644,6 +666,10 @@ class XmppTransport extends ChatTransport {
   /// Who hears from which ID of this phone.
   @visibleForTesting
   void Function(String peer, String as)? sentAs;
+
+  /// Everything they are told, before it is locked.
+  @visibleForTesting
+  void Function(String peer, List<int> plain)? said;
 
   /// Waiting to go out, in order. One at a time for each person.
   final _lanes = <String, _Lane>{};
@@ -702,9 +728,14 @@ class XmppTransport extends ChatTransport {
   // Groups -------------------------------------------------------------------
 
   @override
-  Future<GroupSelf> enterGroup(String chat, {Uint8List? key}) async {
+  Future<GroupSelf> enterGroup(
+    String chat, {
+    Uint8List? key,
+    SeenAs? as,
+  }) async {
     final box =
-        boxes.inGroup(chat) ?? await boxes.make(group: chat, secret: key);
+        boxes.inGroup(chat) ??
+        await boxes.make(group: chat, secret: key, as: as);
     _listen(box);
     return (id: box.id, print: Ratchet.fingerprint(box.offer!.public));
   }

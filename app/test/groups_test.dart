@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/groups.dart';
+import 'package:nudge/core/identity.dart';
 
 void main() {
   final ids = [
@@ -70,6 +71,36 @@ void main() {
     expect(x.members[c]!.isIn, isFalse);
     expect(x.members[d]!.role, Role.admin);
     expect(x.name, 'Goa');
+  });
+
+  test('whoever comes later does not hear the names of who left', () {
+    final admin = group(a);
+    admin.change(admin.members[c]!, Role.gone);
+    final list = wire(admin.list());
+    expect(jsonEncode(list), isNot(contains('P2')));
+    // Those who were there keep it, also after a restart.
+    final there = group(b);
+    expect(there.take(a, list), isTrue);
+    expect((there.members[c]!.name, there.members[c]!.isIn), ('P2', false));
+    final saved = Group.fromJson(wire(there.toJson()));
+    expect(saved.members[c]!.name, 'P2');
+    // Somebody new knows that they are out, and nothing brings them back.
+    for (final old in [false, true]) {
+      final j = wire(admin.list());
+      // Phones up to 2.0.1 still say the name.
+      if (old) {
+        (j['m'] as List).firstWhere((m) => m['id'] == c)['n'] = 'P2';
+      }
+      final late = Group(me: d, joining: a);
+      expect(late.take(a, j), isTrue);
+      expect(
+        (late.members[c]!.name, late.members[c]!.isIn),
+        (newFriend, false),
+      );
+      late.take(a, wire(group(a).list()));
+      expect(late.members[c]!.isIn, isFalse);
+      expect(late.stamp, admin.stamp);
+    }
   });
 
   test('removing beats promoting', () {

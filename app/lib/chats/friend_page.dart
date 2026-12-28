@@ -288,6 +288,17 @@ class FriendPage extends StatelessWidget {
                           child: Column(
                             children: [
                               card([
+                                if (store.seenAs(chat) case final me?) ...[
+                                  ListTile(
+                                    leading: skin.kit.picture(
+                                      context,
+                                      Person(me.face, me.name),
+                                      24,
+                                    ),
+                                    title: Text('They see you as ${me.name}'),
+                                  ),
+                                  divider(),
+                                ],
                                 ListTile(
                                   leading: CuteIcon(
                                     Cute.edit,

@@ -7,15 +7,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/chats/add_friend.dart';
 import 'package:nudge/chats/chat_screen.dart';
+import 'package:nudge/chats/chats_screen.dart';
 import 'package:nudge/chats/friend_page.dart';
 import 'package:nudge/chats/group_page.dart';
+import 'package:nudge/chats/scan_friend.dart';
 import 'package:nudge/chats/typing_hearts.dart';
 import 'package:nudge/core/crypto.dart';
+import 'package:nudge/core/files.dart';
 import 'package:nudge/core/groups.dart';
+import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
+import 'package:nudge/core/transport.dart';
 import 'package:nudge/home.dart';
 import 'package:nudge/looks/all_looks.dart';
 import 'package:nudge/looks/look_chooser.dart';
@@ -212,6 +218,74 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       await settle(t);
     },
   ),
+  // Another name and picture for one friend or one group.
+  'name for a link': (
+    [],
+    (t, s) async {
+      await t.tap(find.text('Profile').last);
+      await settle(t);
+      await t.tap(find.text('Invite friends'));
+      await settle(t);
+      expect(find.text('Share link'), findsOneWidget);
+    },
+  ),
+  'another name': (
+    [],
+    (t, s) async {
+      await t.tap(find.text('Profile').last);
+      await settle(t);
+      await t.tap(find.text('Invite friends'));
+      await settle(t);
+      await t.tap(find.byTooltip('Surprise name and picture'));
+      await settle(t);
+      expect(find.byTooltip('Back to my own name'), findsOneWidget);
+    },
+  ),
+  'name for a code': (
+    [],
+    (t, s) async {
+      s.transport = QuietLine();
+      await _push((s) => const ScanFriend())(t, s);
+      // Below the code on a small phone.
+      await t.scrollUntilVisible(
+        find.text('Disco Otter'),
+        80,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Disco Otter'), findsOneWidget);
+    },
+  ),
+  'opened a link': (
+    [],
+    (t, s) async {
+      openInvite(
+        t.element(find.byType(ChatsScreen)),
+        'nudge://add#${QuietLine.invite.link.split('#').last}',
+      );
+      await settle(t);
+      expect(find.text('Add friend'), findsOneWidget);
+    },
+  ),
+  'opened a group': (
+    [],
+    (t, s) async {
+      joinGroup(
+        t.element(find.byType(ChatsScreen)),
+        QuietLine.invite,
+        'Trip to Goa',
+      );
+      await settle(t);
+      expect(find.text('Join Trip to Goa?'), findsOneWidget);
+    },
+  ),
+  'friend with another name': (
+    [],
+    (t, s) async {
+      s.transport = QuietLine();
+      await _push((s) => FriendPage(s.chatById('demo-meera')!))(t, s);
+      expect(find.text('They see you as Disco Otter'), findsOneWidget);
+    },
+  ),
   'blocked': (['BlockedPeople'], _push((s) => const BlockedPeople())),
   'dialog': (
     [],
@@ -248,6 +322,35 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
   'chooser': ([], _push((s) => const LookChooser())),
   'fresh': (['FreshStartScreen'], _push((s) => const FreshStartScreen())),
 };
+
+/// Everybody knows this phone as Disco Otter.
+class QuietLine extends ChatTransport {
+  static final invite = inviteOf(
+    Account.fromSeed(
+      SodiumSumoInit.init() as SodiumSumo,
+      Uint8List(32)..fillRange(0, 32, 99),
+    ).id,
+  );
+  @override
+  void start() {}
+  @override
+  void wake() {}
+  @override
+  void dispose() {}
+  @override
+  void send(String to, Message m, String name, String face) {}
+  @override
+  void sendPart(String to, Part part) {}
+  @override
+  void sendNote(String to, Note note) {}
+  @override
+  bool isUnused(String id) => true;
+  @override
+  Future<Invite?> freshInvite({bool toShow = false, SeenAs? as}) async =>
+      invite;
+  @override
+  SeenAs? seenAs(String chat) => (name: 'Disco Otter', face: 'mix-10014~9');
+}
 
 /// Five people, and one of everything they can write.
 Chat _group(Store s) {

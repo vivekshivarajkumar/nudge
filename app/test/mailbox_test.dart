@@ -253,8 +253,10 @@ void main() {
     addTearDown(() => XmppTransport.patience = const Duration(seconds: 10));
     final a = await person('Asha');
     await a.wire.cut();
-    expect(await a.store.newInvite(), isNull);
-    expect(a.store.online, isFalse);
+    // Afterwards there is no mailbox left that could be offline.
+    final making = a.store.newInvite();
+    await until(() => !a.store.online, 'offline');
+    expect(await making, isNull);
     expect(a.boxes.where((b) => !b.over), isEmpty);
   });
 

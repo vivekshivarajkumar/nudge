@@ -132,7 +132,10 @@ class Store extends ChangeNotifier {
   bool _dropOld(int now) {
     var any = false;
     for (final c in _chats) {
-      final old = c.messages.where((m) => (m.ends ?? now + 1) <= now).toSet();
+      // What never left stays, with its clock, until it does.
+      final old = c.messages
+          .where((m) => (m.ends ?? now + 1) <= now && (!m.mine || m.sent))
+          .toSet();
       if (old.isEmpty) continue;
       any = true;
       final theirs = c.messages.reversed.where(
@@ -456,6 +459,7 @@ class Store extends ChangeNotifier {
       _forgetPhoto(face);
       // Friends who miss this learn it with your next message.
       for (final c in _chats.where((c) => c.direct && !c.request)) {
+        if (seenAs(c) != null) continue; // not their business
         _tellFace(c);
       }
     }
@@ -485,9 +489,9 @@ class Store extends ChangeNotifier {
 
   /// Adds a friend from an invite, or returns the chat they already have.
   /// Null when [takes] says no.
-  Chat? addFriend(Invite invite) {
+  Chat? addFriend(Invite invite, {SeenAs? as}) {
     if (!takes(invite)) return null;
-    transport?.meet(invite);
+    transport?.meet(invite, as: as);
     for (final c in _chats) {
       if (c.id != invite.id) continue;
       if (c.request) accept(c);
@@ -510,8 +514,21 @@ class Store extends ChangeNotifier {
 
   /// For a link that works for one friend. Null when there is no connection to
   /// make one with.
-  Future<Invite?> newInvite({bool toShow = false}) async =>
-      (await transport?.freshInvite(toShow: toShow))?.on(server?.host);
+  Future<Invite?> newInvite({bool toShow = false, SeenAs? as}) async =>
+      (await transport?.freshInvite(toShow: toShow, as: as))?.on(server?.host);
+
+  /// The name and picture you chose for this chat. Null when they get those in
+  /// Profile.
+  SeenAs? seenAs(Chat c) => transport?.seenAs(c.id);
+
+  /// The same for an invite nobody has used.
+  SeenAs? invitedAs(Invite invite) => transport?.seenAs(invite.id);
+  Future<void> inviteAs(Invite invite, SeenAs? as) async =>
+      transport?.inviteAs(invite.id, as);
+
+  /// What the people in a chat are told. The only way to a name or a picture
+  /// of yours that leaves this phone.
+  SeenAs _me(Chat c) => seenAs(c) ?? (name: profile.name, face: profile.face);
 
   /// Whether nobody has used [invite] yet.
   bool waits(Invite invite) => transport?.isUnused(invite.id) ?? false;
@@ -1588,7 +1605,8 @@ class Store extends ChangeNotifier {
     final to = transport;
     if (to == null) return;
     final file = m.file;
-    if (file == null) return to.send(c.id, m, profile.name, profile.face);
+    final me = _me(c);
+    if (file == null) return to.send(c.id, m, me.name, me.face);
     _pieces[m.id] = {};
     for (var i = 0; i < file.$2; i++) {
       final bytes = await files?.part(file.$1, i);
@@ -1611,7 +1629,7 @@ class Store extends ChangeNotifier {
       if (m == null) continue;
       if (got.length < (m.file?.$2 ?? 0)) return;
       _pieces.remove(message);
-      transport?.send(c.id, m, profile.name, profile.face);
+      transport?.send(c.id, m, _me(c).name, _me(c).face);
       return;
     }
   }
@@ -1679,21 +1697,14 @@ class Store extends ChangeNotifier {
     Message(kind, body, mine: true, reply: reply?.id, id: _idFor(c)),
   );
 
-  /// Mail waits three days for a phone that is off.
-  static const _waits = 72 * 3600000;
-
   String _idFor(Chat c) =>
       c.group == null ? newId() : groupMessageId(c.group!.me);
 
   void _send(Chat c, Message m) {
     final kind = m.kind;
     if (c.group != null && !c.group!.isIn) return;
-    if (c.life > 0) {
-      // Counted anew when it is known that it arrived.
-      m
-        ..life = c.life
-        ..ends = _ageing.now + _waits + c.life * 3600000;
-    }
+    // Its time runs once the server has it.
+    if (c.life > 0) m.life = c.life;
     if (!c.hidden) trayHistory.sent(m, myStickers);
     _relist(c);
     c.messages.add(m);
@@ -1832,7 +1843,7 @@ class Store extends ChangeNotifier {
   /// make it is sent again on the next connection.
   Future<void> _tellFace(Chat c) async {
     c.toldFace = null;
-    final face = profile.face, photo = PhotoRef.parse(face);
+    final face = _me(c).face, photo = PhotoRef.parse(face);
     if (photo == null) return _sayFace(c, face);
     final id = newId();
     _photos[id] = (
@@ -1883,7 +1894,7 @@ class Store extends ChangeNotifier {
   }
 
   void _tellName(Chat c) =>
-      transport?.sendNote(c.id, Note(NoteKind.name, newId(), profile.name));
+      transport?.sendNote(c.id, Note(NoteKind.name, newId(), _me(c).name));
 
   final _typing = <String, Timer>{};
   DateTime? _typedAt;
@@ -2018,7 +2029,7 @@ class Store extends ChangeNotifier {
       // Not sure they have your name until you have written.
       if (!c.sealed && !c.messages.any((m) => m.mine)) _tellName(c);
       _sendDelivered(c);
-      if (c.toldFace != profile.face) _tellFace(c);
+      if (c.toldFace != _me(c).face) _tellFace(c);
       if (c.nickNote != null) _sendNick(c);
       if (c.verified && !c.toldVerified) _sendVerified(c);
       if (c.id == openChatId) _ask(c);
@@ -2082,10 +2093,12 @@ class Store extends ChangeNotifier {
         return;
       }
       if (m.id != id || !m.mine) continue;
-      m.sent = true;
+      m
+        ..sent = true
+        ..lives(_ageing.now);
       if (c.sealed) {
         c.messages.remove(m);
-        _vault!.put({'p': c.id, 's': id}).ignore();
+        _vault!.put({'p': c.id, 's': id, 'a': _ageing.now}).ignore();
       }
       _commit();
       return;
@@ -2401,7 +2414,9 @@ class Store extends ChangeNotifier {
             Envelope(c.id, what['n'], Message.fromJson(m), what['f']),
           );
         } else if (what['s'] case final String id) {
-          c.message(id)?.sent = true;
+          c.message(id)
+            ?..sent = true
+            ..lives(what['a'] as int? ?? _ageing.now);
         } else {
           final kind = NoteKind.values.byName(what['k']);
           await _heed(Note(kind, what['i'], what['b'], c.id), at: what['a']);

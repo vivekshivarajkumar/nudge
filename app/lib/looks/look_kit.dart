@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../faces/creature.dart';
 import '../faces/face.dart';
 import '../faces/photo.dart';
 import '../stickers/sticker_data.dart';
@@ -65,12 +66,18 @@ class Person {
   /// Always the same for a name. Use it to pick one of a look's colours.
   int get tint => name.codeUnits.fold(7, (a, c) => (a * 31 + c) & 0xffffff);
 
-  /// Their own photo or sticker, [size] wide and high. Null when they only have
+  /// Their own photo, creature or sticker, [size] wide and high. Null when they only have
   /// one of the built-in characters: draw [initial] then. Those belong to
   /// Bubble alone.
   Widget? picture(double size) {
     if (PhotoRef.parse(face) case final photo?) {
       return PhotoView(photo, size: size, round: false);
+    }
+    if (creatureOf(face) case (final creature, final color)?) {
+      return ColoredBox(
+        color: color,
+        child: CreatureView(creature, size: size),
+      );
     }
     return !isFace(face) || isAvatar(face)
         ? null

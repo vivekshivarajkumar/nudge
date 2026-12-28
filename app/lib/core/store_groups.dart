@@ -20,17 +20,22 @@ extension GroupStore on Store {
   };
 
   /// A photo stays between friends: a drawn picture travels, or none.
-  String? get _drawn => profile.face.contains('|') ? null : profile.face;
+  String? _drawn(Chat c) => _drawnOnly(_me(c).face);
+  static String? _drawnOnly(String face) => face.contains('|') ? null : face;
 
   // Making, joining and leaving ----------------------------------------------
 
   /// Null when the server cannot do groups.
-  Future<Chat?> createGroup(String title, Iterable<Chat> friends) async {
+  Future<Chat?> createGroup(
+    String title,
+    Iterable<Chat> friends, {
+    SeenAs? as,
+  }) async {
     final name = Group.cleanTitle(title);
     if (name.isEmpty) return null;
     final id = 'g${newId()}';
     final key = account.fresh(16);
-    final me = await transport?.enterGroup(id, key: key);
+    final me = await transport?.enterGroup(id, key: key, as: as);
     if (me == null) return null;
     final c = Chat(
       id,
@@ -43,11 +48,11 @@ extension GroupStore on Store {
         members: {
           me.id: Member(
             me.id,
-            name: profile.name,
+            name: as?.name ?? profile.name,
             role: Role.admin,
             at: DateTime.now().millisecondsSinceEpoch,
             print: me.print,
-            face: _drawn,
+            face: _drawnOnly(as?.face ?? profile.face),
           ),
         },
       ),
@@ -91,9 +96,16 @@ extension GroupStore on Store {
     await _commit();
   }
 
+  /// Whether [joinGroup] only goes back to a group you know.
+  bool inBy(Invite invite) => _groups.any(
+    (c) =>
+        c.group!.cameBy == invite.id &&
+        (c.group!.isIn || c.group!.joining != null),
+  );
+
   /// The group this link was opened for before, or a new one that waits to be
   /// let in. Null when the server cannot do groups.
-  Future<Chat?> joinGroup(Invite invite, [String? title]) async {
+  Future<Chat?> joinGroup(Invite invite, [String? title, SeenAs? as]) async {
     if (!invite.group || !account.reaches(invite.id) || isMine(invite.id)) {
       return null;
     }
@@ -105,7 +117,7 @@ extension GroupStore on Store {
       return c;
     }
     final id = 'g${newId()}';
-    final me = await transport?.enterGroup(id);
+    final me = await transport?.enterGroup(id, as: as);
     if (me == null) return null;
     final name = Group.cleanTitle(title);
     final c = Chat(
@@ -308,8 +320,8 @@ extension GroupStore on Store {
     if (me == null || link == null || g.joining != link) return;
     final words = {
       'o': 'knock',
-      'n': profile.name,
-      'f': ?_drawn,
+      'n': _me(c).name,
+      'f': ?_drawn(c),
       'p': base64Encode(me.print),
     };
     transport?.sendRaw(g.me, link, 'knock', () => _wordsOf(newId(), words));
@@ -504,7 +516,8 @@ extension GroupStore on Store {
     c.group!.me,
     peer,
     _tag(m.id, peer),
-    () => Envelope.encode(m, profile.name, _drawn ?? '', stamp: c.group!.stamp),
+    () =>
+        Envelope.encode(m, _me(c).name, _drawn(c) ?? '', stamp: c.group!.stamp),
   );
 
   void _post(
@@ -582,7 +595,7 @@ extension GroupStore on Store {
   /// Takes out what everybody has.
   void _swept(Chat c) {
     for (final o in c.group!.outbox.where((o) => o.to.isEmpty)) {
-      // Nobody says when it arrived, so it counts from when all mail was in.
+      // Its time runs once the server has it for everybody.
       if (o.words == null) {
         c.message(o.id)
           ?..sent = true

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'crypto.dart';
+import 'identity.dart';
 import 'ratchet.dart';
 
 /// Keys that open a mailbox: 16 bytes, as text in links and in headers.
@@ -71,6 +72,9 @@ class Mailbox {
   /// In a group: the secrets from before, for whoever has not heard yet.
   final List<Uint8List> older;
 
+  /// Another name and picture for whoever writes to it. Null for the profile.
+  SeenAs? as;
+
   /// Whether it is shown as a code on this phone.
   bool shown;
 
@@ -98,6 +102,7 @@ class Mailbox {
     this.over = false,
     this.told,
     this.shown = false,
+    this.as,
     List<Uint8List>? older,
   }) : older = older ?? [];
 
@@ -185,6 +190,10 @@ class Mailboxes {
         over: j['over'] ?? false,
         told: j['told'],
         shown: j['shown'] ?? false,
+        as: switch (j['as']) {
+          [final String name, final String face] => (name: name, face: face),
+          _ => null,
+        },
         older: [for (final s in j['older'] ?? const []) base64Decode(s)],
       );
       if (_slot(box.id) != key) throw StateError('Incorrect mailbox');
@@ -224,6 +233,7 @@ class Mailboxes {
         if (b.over) 'over': true,
         'told': ?b.told,
         if (b.shown) 'shown': true,
+        if (b.as case final me?) 'as': [me.name, me.face],
         if (b.older.isNotEmpty)
           'older': [for (final s in b.older) base64Encode(s)],
       }),
@@ -242,6 +252,7 @@ class Mailboxes {
     Uint8List? secret,
     bool link = false,
     bool once = false,
+    SeenAs? as,
   }) async {
     final seed = account.fresh(32), me = account.another(seed);
     final open = peer == null;
@@ -256,6 +267,7 @@ class Mailboxes {
       offer: open ? Ratchet.invitation(me) : null,
       secret: open ? secret ?? account.fresh(Ratchet.secretBytes) : null,
       open: open,
+      as: as,
     );
     _all[b.id] = b;
     await save(b);

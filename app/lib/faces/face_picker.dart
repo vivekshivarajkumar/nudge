@@ -1,36 +1,51 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../emoji/emoji_art.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
+import 'creature.dart';
 import 'face.dart';
 import 'photo.dart';
 
-/// Returns the new picture, or null when closed.
-Future<String?> pickFace(BuildContext context, String now) =>
-    showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) =>
-          FractionallySizedBox(heightFactor: .88, child: _Picker(now)),
-    );
+/// Returns the new picture, or null when closed. With [drawn], only what comes
+/// with the app.
+Future<String?> pickFace(
+  BuildContext context,
+  String now, {
+  bool drawn = false,
+}) => showModalBottomSheet<String>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  builder: (_) =>
+      FractionallySizedBox(heightFactor: .88, child: _Picker(now, drawn)),
+);
 
 class _Picker extends StatefulWidget {
   final String now;
-  const _Picker(this.now);
+  final bool drawn;
+  const _Picker(this.now, this.drawn);
   @override
   State<_Picker> createState() => _PickerState();
 }
 
 class _PickerState extends State<_Picker> {
-  static final _avatars = [
+  static final _random = Random();
+  late final _avatars = [
+    if (widget.drawn) ...{
+      if (Creature.parse(faceBase(widget.now)) != null) faceBase(widget.now),
+      for (var i = 0; i < 23; i++) Creature.random(_random).id,
+    },
     ...orbFaces.keys,
     for (final e in NudgeEmoji.values) 'heart-${e.name}',
   ];
-  late final _photo = PhotoRef.parse(widget.now) == null ? null : widget.now;
+  late final _photo = widget.drawn || PhotoRef.parse(widget.now) == null
+      ? null
+      : widget.now;
 
   /// Null while your photo is still the one.
   late String? _base = _photo != null
@@ -61,18 +76,22 @@ class _PickerState extends State<_Picker> {
         children: [
           Face(_id, size: 116),
           const SizedBox(height: 16),
-          FilledButton.tonalIcon(
-            onPressed: _upload,
-            style: FilledButton.styleFrom(
-              foregroundColor: skin.ink,
-              backgroundColor: skin.page,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-              textStyle: Theme.of(context).textTheme.titleMedium!
-                  .copyWith(fontSize: 16.5, fontWeight: FontWeight.w700),
+          if (!widget.drawn)
+            FilledButton.tonalIcon(
+              onPressed: _upload,
+              style: FilledButton.styleFrom(
+                foregroundColor: skin.ink,
+                backgroundColor: skin.page,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 13,
+                ),
+                textStyle: Theme.of(context).textTheme.titleMedium!
+                    .copyWith(fontSize: 16.5, fontWeight: FontWeight.w700),
+              ),
+              icon: CuteIcon(Cute.camera, size: 22, color: skin.accent),
+              label: const Text('Upload a photo'),
             ),
-            icon: CuteIcon(Cute.camera, size: 22, color: skin.accent),
-            label: const Text('Upload a photo'),
-          ),
           const SizedBox(height: 18),
           SizedBox(
             height: 44,

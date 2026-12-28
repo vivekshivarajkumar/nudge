@@ -217,7 +217,7 @@ void main() {
       expect(await onDisk(s, 'kakka'), isFalse);
     });
 
-    test('yours goes a day after it arrived, or three days later', () async {
+    test('yours goes a day after it was sent, "delivered" or not', () async {
       final s = await start();
       await hear('hi');
       final c = s.friends.single;
@@ -226,20 +226,56 @@ void main() {
         ..send(c, MsgKind.text, 'one')
         ..send(c, MsgKind.text, 'two');
       expect(line.sent.map((m) => m.life), [24, 24]);
+      final [one, two] = line.sent;
+      line.onStored(one.id);
+      line.onStored(two.id);
       pass(20 * hour);
-      final one = line.sent.first;
       await line.onNote(Note(NoteKind.delivered, newId(), one.id, friend));
-      pass(23 * hour);
+      pass(3 * hour);
       await s.expire();
-      expect(texts(s), ['one', 'two']);
-      // A repeated receipt does not start it anew.
-      await line.onNote(Note(NoteKind.delivered, newId(), one.id, friend));
+      expect(texts(s), ['hi', 'one', 'two']);
       pass(hour);
       await s.expire();
-      expect(texts(s), ['two']);
-      pass(4 * day);
+      expect(texts(s), isEmpty, reason: 'the receipt did not start it anew');
+      expect(await onDisk(s, 'two'), isFalse);
+    });
+
+    test('what never left stays until it does, also after a restart', () async {
+      var s = await start();
+      await hear('hi');
+      s
+        ..accept(s.friends.single)
+        ..send(s.friends.single, MsgKind.text, 'no signal');
+      pass(10 * day);
+      await s.expire();
+      expect(texts(s), ['no signal']);
+      s = await start();
+      expect(texts(s), ['no signal']);
+      final m = s.friends.single.messages.last;
+      expect((m.sent, m.ends), (false, null));
+      line.onStored(m.id);
+      pass(23 * hour);
+      await s.expire();
+      expect(texts(s), ['no signal']);
+      pass(hour);
       await s.expire();
       expect(texts(s), isEmpty);
+    });
+
+    test('2.0.1 gave unsent ones an end: they wait as well', () async {
+      final s = await start();
+      await hear('hi');
+      final c = s.friends.single;
+      s
+        ..accept(c)
+        ..send(c, MsgKind.text, 'old');
+      final m = c.messages.last..ends = shown + 4 * day;
+      pass(6 * day);
+      await s.expire();
+      expect(texts(s), ['old']);
+      line.onStored(m.id);
+      await s.expire();
+      expect(texts(s), isEmpty, reason: 'its time was over long ago');
     });
 
     test('kept ones stay, and a change counts from then on', () async {
@@ -295,7 +331,8 @@ void main() {
           [for (final f in dir.listSync(recursive: true)) f.path]
               .where((p) => p.contains(file));
       expect(found(), isNotEmpty);
-      pass(5 * day);
+      line.onStored(c.messages.last.id);
+      pass(day);
       await s.expire();
       await s.settled();
       await Future.delayed(const Duration(milliseconds: 100));

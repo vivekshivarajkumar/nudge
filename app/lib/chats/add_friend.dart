@@ -6,15 +6,23 @@ import '../core/identity.dart';
 import '../core/models.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
-import '../faces/face.dart';
 import '../widgets/common.dart';
 import 'chat_screen.dart';
 import 'group_page.dart';
 import 'scan_friend.dart';
+import 'seen_as.dart';
 
-/// A new link every time, for one friend. Null, and says so, without a server.
-Future<Invite?> _newInvite(BuildContext context) async {
-  final made = await StoreScope.read(context).newInvite();
+/// A new link every time, for one friend. Null when they changed their mind, or
+/// without a server, and then it says so.
+Future<Invite?> _newInvite(BuildContext context, String button) async {
+  final yes = await askSeenAs(
+    context,
+    title: 'Invite a friend',
+    note: 'This link works for one friend.',
+    button: button,
+  );
+  if (yes == null || !context.mounted) return null;
+  final made = await StoreScope.read(context).newInvite(as: yes.as);
   if (made == null && context.mounted) {
     toast(context, 'You need to be connected to make an invite link.');
   }
@@ -22,7 +30,7 @@ Future<Invite?> _newInvite(BuildContext context) async {
 }
 
 Future<void> shareInvite(BuildContext context) async {
-  final invite = await _newInvite(context);
+  final invite = await _newInvite(context, 'Share link');
   if (invite == null || !context.mounted) return;
   final box = context.findRenderObject() as RenderBox?;
   await SharePlus.instance.share(
@@ -37,7 +45,7 @@ Future<void> shareInvite(BuildContext context) async {
 }
 
 Future<void> copyInvite(BuildContext context) async {
-  final invite = await _newInvite(context);
+  final invite = await _newInvite(context, 'Copy link');
   if (invite == null) return;
   await Clipboard.setData(ClipboardData(text: invite.link));
   if (context.mounted) toast(context, 'Link copied. It works for one friend.');
@@ -62,104 +70,27 @@ Future<void> openInvite(BuildContext context, String text) async {
     );
   }
   if (invite.group && !store.isMine(invite.id)) {
-    if (await _askJoin(context) && context.mounted) {
-      await joinGroup(context, invite);
-    }
-    return;
+    return joinGroup(context, invite);
   }
   if (store.isMine(invite.id)) {
     return toast(context, 'That is your own invite. Send it to a friend.');
   }
-  final yes = await showModalBottomSheet<bool>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Face(friendFace(invite.id), size: 116),
-            const SizedBox(height: 10),
-            const Text(
-              'Add this friend?',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Their name appears once you are connected.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: sheet.skin.muted, fontSize: 15),
-            ),
-            const SizedBox(height: 14),
-            IdBlocks(invite.id),
-            // Only the web page behind a link opens the app this way.
-            if (text.trim().startsWith('nudge://')) ...[
-              const SizedBox(height: 10),
-              Text(
-                'A web page opened this. Only add them if a friend just sent '
-                'you their link.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: sheet.skin.ink, fontSize: 15),
-              ),
-            ],
-            const SizedBox(height: 20),
-            BigButton(
-              'Add friend',
-              onPressed: () => Navigator.pop(sheet, true),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(sheet, false),
-              child: const Text('Not now'),
-            ),
-          ],
-        ),
-      ),
-    ),
+  // Only the web page behind a link opens the app this way.
+  final fromPage = text.trim().startsWith('nudge://');
+  final yes = await askSeenAs(
+    context,
+    title: 'Add this friend?',
+    note:
+        '${fromPage ? 'Only if a friend just sent you this link. ' : ''}'
+        'You see their name once you are connected.',
+    button: 'Add friend',
   );
-  if (yes != true || !context.mounted) return;
-  final chat = store.addFriend(invite);
+  if (yes == null || !context.mounted) return;
+  final chat = store.addFriend(invite, as: yes.as);
   if (chat == null) return toast(context, _broken);
   Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }
-
-Future<bool> _askJoin(BuildContext context) async =>
-    await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Join this group?',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Everybody in it sees your name. They only know you by an ID '
-                'made for this group.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: sheet.skin.muted, fontSize: 15),
-              ),
-              const SizedBox(height: 20),
-              BigButton('Join', onPressed: () => Navigator.pop(sheet, true)),
-              TextButton(
-                onPressed: () => Navigator.pop(sheet, false),
-                child: const Text('Not now'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ) ??
-    false;
 
 /// For a row. The last eight are only a checksum, so most of it is the start.
 String shortId(String id) =>

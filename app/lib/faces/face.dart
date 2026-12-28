@@ -9,6 +9,7 @@ import '../emoji/emoji_art.dart';
 import '../emoji/emoji_view.dart';
 import '../stickers/sticker_data.dart';
 import '../stickers/sticker_view.dart';
+import 'creature.dart';
 import 'photo.dart';
 
 /// Backgrounds to choose from. New ones go last: pictures keep the number.
@@ -45,12 +46,22 @@ const orbFaces = {
   'orb-blue': Orb.grape, // looked too much like the logo
 };
 
+/// A little creature on one of the colours that it stands out from.
+String randomFace(Random random) {
+  final creature = Creature.random(random);
+  final colors = [
+    for (final (i, color) in faceColors.indexed)
+      if (creature.standsOutOn(color)) i,
+  ];
+  return '${creature.id}~${colors[random.nextInt(colors.length)]}';
+}
+
 /// False for anything this app cannot draw, as it may come from a friend.
 bool isFace(String id) {
   if (PhotoRef.parse(id) != null) return true;
   final (base, color) = _read(id);
   if (id.contains('~') && color == null) return false;
-  return orbFaces.containsKey(base) || isSticker(base) || _heart(base) != null;
+  return isAvatar(base) || isSticker(base);
 }
 
 /// What new people start with, until they choose.
@@ -63,10 +74,19 @@ String friendFace(String id) {
       '${n ~/ _characters.length % faceColors.length}';
 }
 
+/// Null when it is another kind of picture.
+(Creature, Color)? creatureOf(String id) {
+  final (base, color) = _read(id);
+  final creature = Creature.parse(base);
+  return creature == null ? null : (creature, color ?? faceColors.first);
+}
+
 String faceBase(String id) => _read(id).$1;
 bool isAvatar(String id) {
   final base = faceBase(id);
-  return orbFaces.containsKey(base) || _heart(base) != null;
+  return orbFaces.containsKey(base) ||
+      _heart(base) != null ||
+      Creature.parse(base) != null;
 }
 
 /// Round profile picture.
@@ -88,6 +108,13 @@ class Face extends StatelessWidget {
       );
       if (color == null) return orb;
       return CircleAvatar(radius: size / 2, backgroundColor: color, child: orb);
+    }
+    if (creatureOf(id) case (final creature, final back)?) {
+      return CircleAvatar(
+        radius: size / 2,
+        backgroundColor: back,
+        child: CreatureView(creature, size: size * .86),
+      );
     }
     final heart = _heart(base);
     return Container(
