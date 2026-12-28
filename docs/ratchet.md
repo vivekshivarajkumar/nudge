@@ -9,7 +9,7 @@ One post-quantum double ratchet for every pair of phones, and a separate ID and 
 
 ## What is done and what is missing
 
-As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.1 is offered to everybody as an update. It has **equal sizes** and two new switches.
+As of 28 December 2026. It is live: the server is updated, and Nudge 2.1.0 is offered to everybody as an update. It has **another name and picture for each friend or group**.
 
 **Built, and its tests pass**
 
@@ -25,19 +25,19 @@ As of 28 December 2026. It is live: the server is updated, and Nudge 2.0.1 is of
 | [Server](../server/src) | who gets in, what it stores, limits, sleeping phones | 35 on Node, 25 on local Cloudflare |
 | Equal sizes (2.0.1) | texts, reactions, receipts, theme, name and time changes, group messages and lists: all exactly 4,096 bytes; voice of any length in equal pieces; the change from 2.0.0, with the original code of 2.0.0 on one side | [in here](../app/test/hidden_sender_test.dart) and [here](../app/test/ratchet_test.dart) |
 | Two switches (2.0.1) | "Delivered" off: everything else goes on as before, also expiry, reconnecting and "seen"; names and messages hidden in notifications | [in here](../app/test/hidden_sender_test.dart), and on the emulator |
-| Names per friend (built, not published) | a friend or group with its own name and picture never hears the usual one, also after a profile change; the dice; the screens in every theme | [names](../app/test/names_test.dart), [screens](../app/test/name_screens_test.dart) |
-| Privacy checks (built, not published) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
+| Names per friend (2.1.0) | a friend or group with its own name and picture never hears the usual one, also after a profile change; the dice; the screens in every theme | [names](../app/test/names_test.dart), [screens](../app/test/name_screens_test.dart) |
+| Privacy checks (2.1.0) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
 | Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 724 tests, and all of them pass. This counts what is built but not published yet. They run on a computer, with a real server and real connections.
+The whole app suite is 724 tests, and all of them pass. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
 - Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
 - Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
 - Making a group, joining it, writing both ways.
-- Names per friend, installed over the released 2.0.1: a friend sees only the rolled name, the group sees another one, and a message written offline arrives later. The "Add this friend?" screen was changed after that, and has only been tested on the computer.
+- 2.1.0 installed over the released 2.0.1, with the live server: the chat stayed, a message that waited arrived, and both went on writing in it. A friend who was added with a rolled name sees only that name. The group sees another one.
 - 2.0.1 with 2.0.0, over the live server: the published 2.0.0 with an updated friend (texts, a voice, a reaction, a group), then updating it while mail was waiting, and an updated phone adding a friend who still has 2.0.0. Nothing was lost, and chats, friends and the group stayed.
 - Mail while the app was in the background, and while it was stopped. Nothing stayed on the server afterwards.
 - The new icon and screens in all six themes and their opposites.
