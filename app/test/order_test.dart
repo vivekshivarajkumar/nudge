@@ -69,7 +69,7 @@ void main() {
 
   Future<List<Person>> group(List<String> names) async {
     final who = [for (final n in names) await person(n)];
-    await who.first.store.createGroup('Trip', const []);
+    await who.first.store.createGroup('Trip');
     for (final p in who.skip(1)) {
       final link = await who.first.store.groupLink(who.first.g, review: false);
       await p.store.joinGroup(Invite.parse(link!)!);

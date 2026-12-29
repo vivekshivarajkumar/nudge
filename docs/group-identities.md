@@ -1,20 +1,20 @@
 # Who sees which name?
 
-Suppose you create a group as **VK**. Rahul knows you as **Raja** and Radha knows you as **Maharaja**. The group shows VK to both. Each person can still call you something else in their private chat.
+Vivek creates a group as **VK**. A receives the group link inside Nudge, B receives a copy in WhatsApp, and C receives the same link elsewhere. Everyone who joins sees **VK**. Each person chooses their own name for this group. The invitation channel can reveal the sender but does not choose anyone’s group identity.
 
 ## Invitation matrix
 
-| Situation | How the invitation works on elegance | What the recipient can learn |
+| Action | Who gets a message? | What happens to membership? |
 | --- | --- | --- |
-| Rahul’s chat and the group use the same saved VK | Select Rahul to send a one-use card through that chat. | VK sent the invitation. Rahul can join with his current name or choose another. |
-| Rahul’s chat uses Raja and the group uses VK | Select Rahul. His Raja chat receives one private link. | Sending it through Raja can connect Raja with VK. |
-| Radha’s chat uses Maharaja and the group uses VK | Select Radha. Her Maharaja chat receives a different private link. | Radha sees VK in the group. She does not receive Rahul’s private chat name from the app. |
-| Two separate identities both say VK and use the same picture | Keep them separate. Choose a saved identity by checking the chats listed under it. | Matching names and pictures do not establish identity. |
-| You know Rahul through two different chats | Pick the intended chat once. | The app cannot infer that two independent contacts are one human. Sending two invitations can create two memberships. |
-| No existing chat | Share a one-use link privately or use a group link with owner review. | A one-use link preapproves its first successful user. A local label is no proof of who used it. |
-| Rahul opens the same invitation again while joining or after joining | Reopen the corresponding group on that device. | No second membership is needed. |
-| VK is renamed Vivek | Update the chats and groups using that saved identity. | Raja, Maharaja and any independently created VK keep their names. Offline peers see the change after delivery on an updated app. |
-| Rahul leaves and joins again through a fresh invite | Create a fresh membership and new pairwise connections. | Reusing a display name does not restore previous membership or verification. |
+| Make group | Nobody | Only the owner belongs to the group. |
+| Make group and copy link | Nobody | The owner can paste the link anywhere and approve each request. |
+| Copy group link | Nobody | Copies the same reusable link until it is turned off. |
+| Send link to chats | Only the chats selected when the owner taps Send link | The same group link is delivered. The recipient chooses to join and the owner reviews the request. |
+| Copy a one-use link | Nobody | Each copy creates a fresh link. The first person to use it can join without approval. |
+| Open the same link again on the same device while joining or already in the group | Nobody else | The app returns to the existing group. |
+| Turn off group link | Nobody | The reusable link stops working. Current members stay in the group. |
+| Leave, then join via a fresh invitation | No private message is sent automatically | A new membership and new pairwise connections are created. |
+| Rename VK to Vivek | The app updates chats and groups using the saved identity | Membership is unchanged. Other identities, even another VK, keep their names. |
 
 ## Why keep the IDs separate?
 
@@ -24,6 +24,6 @@ In a group with VK, Rahul and Radha there are three pairs and six mailbox endpoi
 
 ## Convenience and privacy
 
-Select the chats and tap **Send private links**. Each selected chat receives a distinct one-use invite. People choose whether to join. The invitation carries the group title and a link. It omits the group creator’s saved identity reference and any explanation of how the names relate. The private conversation still identifies who sent it. After joining, Rahul may recognize VK as Raja. To share outside these chats, use **Group link → Copy a one-use link**. Sharing through another channel can also reveal the sender. A forwarded invitation proves possession of a link, so a recipient should never treat an invitation alone as proof that two contacts are the same person.
+Rahul might know you as Raja and Radha as Maharaja. Sending a group link through those chats can help them recognize VK. Nudge never announces how those names relate. A forwarded link proves possession of the link, so it cannot verify a person's identity.
 
 Profile → My identities is a local view. Locked chats are excluded from names and counts. Someone with the unlocked app can expand the visible list. The same name, picture, timing or message content can still let people recognize each other.

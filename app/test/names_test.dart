@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
-import 'package:nudge/core/transport.dart' show groupInviteOf;
 import 'package:nudge/core/xmpp.dart';
 import 'package:nudge/faces/face.dart';
 import 'package:nudge/text/fun_names.dart';
@@ -108,10 +107,7 @@ void main() {
         final friend = a.chat(b)!;
         a.store.accept(friend);
         await until(() => b.chat(a)!.name == 'Vivian', 'accepted');
-        final group = (await a.store.createGroup('Private trip', [
-          friend,
-        ], as: otter))!;
-        expect(await a.store.inviteToGroup(group, friend), isFalse);
+        final group = (await a.store.createGroup('Private trip', as: otter))!;
         expect(
           friend.messages.where((m) => m.kind == MsgKind.invited),
           isEmpty,
@@ -199,14 +195,11 @@ void main() {
           await until(() => p.chat(a)?.name == 'VK', 'accepted');
         }
         final direct = a.chat(b)!, other = a.chat(c)!;
-        final group = (await a.store.createGroup('Team', [], as: vk))!;
+        final group = (await a.store.createGroup('Team', as: vk))!;
         final me = group.group!.me;
         expect(a.store.identityChats.keys, unorderedEquals([vk, twin]));
-        expect(await a.store.inviteToGroup(group, other), isFalse);
-        expect(await a.store.inviteToGroup(group, direct), isTrue);
-        await until(() => b.chat(a)?.last?.kind == MsgKind.invited, 'invite');
-        final (link, title) = groupInviteOf(b.chat(a)!.last!.body)!;
-        final joined = (await b.store.joinGroup(link, title))!;
+        final link = Invite.parse((await a.store.privateGroupLink(group))!)!;
+        final joined = (await b.store.joinGroup(link))!;
         await until(() => joined.group!.isIn, 'joined');
         final route = a.line.boxes.pair(group.id, joined.group!.me)!.id;
         expect(route, isNot(link.id));
@@ -225,13 +218,10 @@ void main() {
         expect(other.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
         expect(group.group!.me, me);
         expect(a.line.boxes.pair(group.id, joined.group!.me)!.id, route);
+        expect(a.store.seenAs(direct)!.localId, a.store.seenAs(group)!.localId);
         expect(
-          a.store.groupInviteChoice(direct, group: group)!.differentIdentities,
-          isFalse,
-        );
-        expect(
-          a.store.groupInviteChoice(other, group: group)!.differentIdentities,
-          isTrue,
+          a.store.seenAs(other)!.localId,
+          isNot(a.store.seenAs(group)!.localId),
         );
         expect(await a.store.renameIdentity(vk, 'Stale'), isFalse);
         b.store.saveProfile((p) => p.name = 'Rahul Kumar');
@@ -292,29 +282,14 @@ void main() {
         () => first.name == otter.name && second.name == yeti.name,
         'accepted both',
       );
-      final group = (await a.store.createGroup('Trip', [], as: owner))!;
-      final choice = a.store.groupInviteChoice(one, group: group)!;
-      expect(choice.sender, otter);
-      expect(choice.member, owner);
-      expect(
-        await a.store.inviteToGroup(group, two, expected: choice),
-        isFalse,
-      );
-      expect(await a.store.inviteToGroup(group, one), isFalse);
-      final other = a.store.groupInviteChoice(two, group: group)!;
-      expect(await a.store.inviteToGroup(group, one, expected: choice), isTrue);
-      expect(await a.store.inviteToGroup(group, two, expected: other), isTrue);
-      await until(
-        () =>
-            first.last?.kind == MsgKind.invited &&
-            second.last?.kind == MsgKind.invited,
-        'both one-use invitations',
-      );
-      final (link, _) = groupInviteOf(first.last!.body)!;
-      final (spare, _) = groupInviteOf(second.last!.body)!;
+      final group = (await a.store.createGroup('Trip', as: owner))!;
+      final link = Invite.parse((await a.store.privateGroupLink(group))!)!;
+      final spare = Invite.parse((await a.store.privateGroupLink(group))!)!;
       expect(spare.id, isNot(link.id));
       expect(a.boxes.where((b) => b.link && b.once).length, 2);
-      expect(Invite.parse(first.last!.body.split('|').first)!.id, link.id);
+      for (final chat in [one, two, first, second]) {
+        expect(chat.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+      }
       final joined = (await b.store.joinGroup(link, null, pancake))!;
       await until(() => joined.group!.isIn, 'private link accepted');
       expect(joined.group!.owner!.name, owner.name);
@@ -420,7 +395,7 @@ void main() {
             p.store.visibleChats.firstWhere((c) => c.group != null);
         // The one with nothing to hide, whose picture is in every list.
         c.store.saveProfile((p) => p.face = 'heart-love~1');
-        await a.store.createGroup('Trip', [], as: otter);
+        await a.store.createGroup('Trip', as: otter);
         final link = Invite.parse(
           (await a.store.groupLink(in_(a), review: false))!,
         )!;

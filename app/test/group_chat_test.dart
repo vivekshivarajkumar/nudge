@@ -178,7 +178,7 @@ void main() {
       final a = await person('Asha'),
           b = await person('Ravi'),
           c = await person('Meena');
-      await a.store.createGroup('Team', []);
+      await a.store.createGroup('Team');
       final link = Invite.parse((await a.store.groupLink(a.g, review: true))!)!;
       await b.store.joinGroup(link);
       final g = a.g.group!;
@@ -203,7 +203,7 @@ void main() {
       final a = await person('Asha'), b = await person('Ravi');
       await befriend(a, b);
       a.store.saveProfile((p) => p.defaultHours = 168);
-      await a.store.createGroup('Team', []);
+      await a.store.createGroup('Team');
       await enter(a, b);
       await all([a, b], 2);
       expect(b.g.life, 168);
@@ -273,7 +273,7 @@ void main() {
       final a = await person('Asha'),
           b = await person('Ravi'),
           c = await person('Meena');
-      await a.store.createGroup('Team', []);
+      await a.store.createGroup('Team');
       await enter(a, b);
       await enter(a, c);
       await all([a, b, c], 3);
@@ -333,7 +333,7 @@ void main() {
     final a = await person('Asha'),
         b = await person('Ravi'),
         c = await person('Meena');
-    await a.store.createGroup('Study', []);
+    await a.store.createGroup('Study');
     await enter(a, b);
     await all([a, b], 2);
     await say(a, [b], 'First version');
@@ -358,12 +358,76 @@ void main() {
     expect(received.body, 'Corrected | version');
   });
 
+  test(
+    'A B and C see VK through one reusable link with distinct mailboxes',
+    () async {
+      final vk = await person('Vivek');
+      final a = await person('A'), b = await person('B'), c = await person('C');
+      await befriend(vk, a);
+      await vk.store.createGroup(
+        'Trip',
+        as: (localId: 'vk-local', name: 'VK', face: 'orb-mint~7'),
+      );
+      final copied = (await vk.store.groupLink(vk.g))!;
+      expect(
+        await vk.store.sendGroupLink(vk.g, [
+          vk.store.groupLinkTarget(vk.g, vk.chat(a)!)!,
+        ], stillOpen: () => true),
+        isTrue,
+      );
+      await until(
+        () => a.chat(vk)!.last?.kind == MsgKind.invited,
+        'A received group card',
+      );
+      final (inChat, _) = groupInviteOf(a.chat(vk)!.last!.body)!;
+      expect(inChat.id, Invite.parse(copied)!.id);
+      for (final p in [a, b, c]) {
+        final invite = p == a ? inChat : Invite.parse(copied)!;
+        final joining = await p.store.joinGroup(invite);
+        expect(await p.store.joinGroup(invite), same(joining));
+        await until(() => vk.g.group!.requests.length == 1, 'request');
+        await vk.store.reviewRequest(
+          vk.g,
+          vk.g.group!.requests.values.single,
+          allow: true,
+        );
+        await until(() => p.g.group!.isIn, 'admitted');
+        expect(await p.store.joinGroup(invite), same(joining));
+      }
+      await all(people, 4);
+      await say(vk, [a, b, c], 'Hello everyone', as: 'VK');
+      expect(a.chat(vk)!.name, 'Vivek');
+      expect(b.chat(vk), isNull);
+      expect(c.chat(vk), isNull);
+      expect(
+        {
+          for (final p in [a, b, c]) p.g.group!.owner!.name,
+        },
+        {'VK'},
+      );
+      expect({
+        for (final p in [a, b, c]) vk.edge(p).id,
+      }, hasLength(3));
+      expect({
+        for (final p in [a, b, c]) p.edge(vk).id,
+      }, hasLength(3));
+      expect(await vk.store.groupLink(vk.g), copied);
+    },
+  );
+
   test('friends are asked, come in, and everybody hears everybody', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
     await befriend(a, b);
     await befriend(a, c);
-    await a.store.createGroup('  Trip  to Goa ', [a.chat(b)!, a.chat(c)!]);
+    await a.store.createGroup('  Trip  to Goa ');
+    final shared = await a.store.groupLink(a.g);
+    expect(
+      await a.store.sendGroupLink(a.g, [
+        for (final p in [b, c]) a.store.groupLinkTarget(a.g, a.chat(p)!)!,
+      ], stillOpen: () => true),
+      isTrue,
+    );
     expect(a.g.title, 'Trip to Goa');
     for (final p in [b, c]) {
       await until(
@@ -372,8 +436,19 @@ void main() {
       );
       expect(p.groups, isEmpty, reason: 'nobody is put in without asking');
       final (invite, name) = groupInviteOf(p.chat(a)!.last!.body)!;
+      expect(invite.id, Invite.parse(shared!)!.id);
       await p.store.joinGroup(invite, name);
       expect(p.g.title, 'Trip to Goa');
+      await until(
+        () => a.g.group!.requests.length == 1,
+        'waiting for approval',
+      );
+      expect(p.g.group!.isIn, isFalse);
+      await a.store.reviewRequest(
+        a.g,
+        a.g.group!.requests.values.single,
+        allow: true,
+      );
     }
     final everyone = [a, b, c];
     await all(everyone, 3);
@@ -410,13 +485,9 @@ void main() {
     final a = await person('Asha'), b = await person('Ravi');
     await befriend(a, b);
     for (var n = 0; n < 6; n++) {
-      final g = (await a.store.createGroup('G$n', [a.chat(b)!]))!;
-      await until(
-        () => b.chat(a)!.last!.body.endsWith('|G$n'),
-        'the invitation',
-      );
-      final (invite, name) = groupInviteOf(b.chat(a)!.last!.body)!;
-      final h = (await b.store.joinGroup(invite, name))!;
+      final g = (await a.store.createGroup('G$n'))!;
+      final invite = Invite.parse((await a.store.privateGroupLink(g))!)!;
+      final h = (await b.store.joinGroup(invite))!;
       await until(() => h.group!.isIn, 'in group $n');
       // Out again, while words are still under way to them.
       b.store.send(h, MsgKind.text, 'hello $n');
@@ -435,10 +506,9 @@ void main() {
     () async {
       final a = await person('Asha'), b = await person('Ravi');
       await befriend(a, b);
-      final g = (await a.store.createGroup('Hills', [a.chat(b)!]))!;
-      await until(() => b.chat(a)!.last!.body.endsWith('|Hills'), 'invitation');
-      final (invite, name) = groupInviteOf(b.chat(a)!.last!.body)!;
-      var h = (await b.store.joinGroup(invite, name))!;
+      final g = (await a.store.createGroup('Hills'))!;
+      final invite = Invite.parse((await a.store.privateGroupLink(g))!)!;
+      var h = (await b.store.joinGroup(invite))!;
       await until(() => h.group!.isIn, 'in');
       for (var n = 0; n < 4; n++) {
         final old = h;
@@ -473,7 +543,7 @@ void main() {
   test('a link for anybody, until somebody is removed', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     final link = (await a.store.groupLink(a.g, review: false))!;
     expect(await a.store.groupLink(a.g, review: false), link);
     await b.store.joinGroup(Invite.parse(link)!);
@@ -524,7 +594,7 @@ void main() {
   test('only the owner can transfer authority, explicitly', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -565,7 +635,7 @@ void main() {
   test('stickers, answers, hearts and deleting reach everybody', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -598,7 +668,7 @@ void main() {
   test('somebody who was away catches up on everything', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -630,7 +700,7 @@ void main() {
     // Both ways round, as it once depended on whose ID was lower.
     for (var round = 0; round < 4; round++) {
       final a = await person('Asha'), c = await person('Meena$round');
-      await a.store.createGroup('Trip', []);
+      await a.store.createGroup('Trip');
       await enter(a, c);
       await all([a, c], 2);
       await leave(c);
@@ -671,7 +741,7 @@ void main() {
   test('two who start at the same moment lose nothing', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await all([a, b], 2);
     await leave(b);
@@ -699,7 +769,7 @@ void main() {
 
   test('somebody with the Ed25519 key of a member gets nowhere', () async {
     final a = await person('Asha'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, c);
     await all([a, c], 2);
     final d = await person('Divya');
@@ -787,7 +857,7 @@ void main() {
 
   test('leaving and removing wait for the check of somebody away', () async {
     final a = await person('Asha'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, c);
     await all([a, c], 2);
     await say(c, [a], 'hello');
@@ -842,7 +912,7 @@ void main() {
 
   test('nobody waits forever for somebody who never comes back', () async {
     final a = await person('Asha'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, c);
     await all([a, c], 2);
     await leave(c);
@@ -886,7 +956,7 @@ void main() {
   test('old first packets between members change nothing', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -919,7 +989,7 @@ void main() {
   test('an old request to join changes nothing', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     final link = Invite.parse((await a.store.groupLink(a.g, review: false))!)!;
     await b.store.joinGroup(link);
     await c.store.joinGroup(link);
@@ -1021,7 +1091,7 @@ void main() {
     'a successor can recover an expired handoff after the sender restarts',
     () async {
       final a = await person('Asha'), b = await person('Ravi');
-      await a.store.createGroup('Trip', []);
+      await a.store.createGroup('Trip');
       await enter(a, b);
       await all([a, b], 2);
       await say(a, [b], 'one');
@@ -1054,7 +1124,7 @@ void main() {
           p.account,
         );
       }
-      await a.store.createGroup('Team', []);
+      await a.store.createGroup('Team');
       await enter(a, b);
       await enter(a, c);
       await all(people, 3);
@@ -1094,7 +1164,6 @@ void main() {
     await befriend(a, b);
     await a.store.createGroup(
       'Team',
-      [],
       as: (localId: 'saved-orb-mint~7', name: 'VK', face: 'orb-mint~7'),
     );
     await enter(a, b);
@@ -1140,7 +1209,7 @@ void main() {
       final a = await person('One'),
           b = await person('Two'),
           c = await person('Three');
-      await a.store.createGroup('Team', []);
+      await a.store.createGroup('Team');
       await enter(a, b);
       await enter(a, c);
       await all(people, 3);
@@ -1177,7 +1246,7 @@ void main() {
   test('the owner who missed a removal does not undo it', () async {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena'), r = await person('Rob');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     for (final p in [b, c, r]) {
       await enter(a, p);
     }
@@ -1215,7 +1284,7 @@ void main() {
       'and phones do not go on about it', () async {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -1252,7 +1321,7 @@ void main() {
   test('a phone that lost track is put right again', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -1275,12 +1344,11 @@ void main() {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena');
     await befriend(a, b);
-    await a.store.createGroup('Trip', [a.chat(b)!]);
-    await until(() => b.chat(a)!.last?.kind == MsgKind.invited, 'asked');
-    final (invite, name) = groupInviteOf(b.chat(a)!.last!.body)!;
-    await b.store.joinGroup(invite, name);
+    await a.store.createGroup('Trip');
+    final invite = Invite.parse((await a.store.privateGroupLink(a.g))!)!;
+    await b.store.joinGroup(invite);
     await all([a, b], 2);
-    await c.store.joinGroup(invite, name); // passed on
+    await c.store.joinGroup(invite); // passed on
     await Future.delayed(const Duration(seconds: 1));
     expect(a.g.group!.people, hasLength(2));
     expect(c.g.group!.isIn, isFalse);
@@ -1294,7 +1362,7 @@ void main() {
     });
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
@@ -1384,7 +1452,7 @@ void main() {
       Mailboxes.clock = DateTime.now;
     });
     final a = await person('Asha'), b = await person('Ravi');
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     await enter(a, b);
     await all([a, b], 2);
     await say(b, [a], 'here');

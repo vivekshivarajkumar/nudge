@@ -503,7 +503,7 @@ void main() {
     test('in a group admins choose, for everybody', () async {
       final a = await person('Asha');
       final b = await person('Ravi'), c = await person('Meena');
-      await a.store.createGroup('Trip', []);
+      await a.store.createGroup('Trip');
       Chat g(Person p) => p.store.friends.singleWhere((c) => c.group != null);
       final link = await a.store.groupLink(g(a), review: false);
       for (final p in [b, c]) {

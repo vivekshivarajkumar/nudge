@@ -1,12 +1,13 @@
 part of 'store.dart';
 
-/// Captured for one selected conversation. A profile and a custom alias
-/// remain separate choices even if they have identical names and pictures.
-typedef GroupInviteChoice = ({Chat friend, SeenAs sender, SeenAs member});
-
-extension GroupInviteIdentity on GroupInviteChoice {
-  bool get differentIdentities => sender.localId != member.localId;
-}
+/// A snapshot of the specific private chat the owner selected for sharing.
+typedef GroupLinkTarget = ({
+  Chat friend,
+  String contact,
+  String title,
+  SeenAs sender,
+  SeenAs member,
+});
 
 /// Groups: who is in, and getting every word to each of them. The rules are in
 /// groups.dart.
@@ -34,12 +35,8 @@ extension GroupStore on Store {
 
   // Making, joining and leaving ----------------------------------------------
 
-  /// Null when the server cannot do groups.
-  Future<Chat?> createGroup(
-    String title,
-    Iterable<Chat> friends, {
-    SeenAs? as,
-  }) async {
+  /// Creating a group never contacts anyone. The owner copies a link separately.
+  Future<Chat?> createGroup(String title, {SeenAs? as}) async {
     final name = Group.cleanTitle(title);
     if (name.isEmpty) return null;
     final id = 'g${newId()}';
@@ -71,109 +68,102 @@ extension GroupStore on Store {
     _chats.add(c);
     _line(c, 'You made this group');
     await _commit();
-    for (final f in friends) {
-      await inviteToGroup(c, f);
-    }
     return c;
   }
 
-  /// The invite card always travels in the selected private chat.
-  /// Members see the group name and picture chosen separately.
-  GroupInviteChoice? groupInviteChoice(
-    Chat friend, {
-    Chat? group,
-    SeenAs? creatingAs,
-  }) {
-    if (!friend.direct ||
-        friend.request ||
+  GroupLinkTarget? groupLinkTarget(Chat group, Chat friend) {
+    final g = group.group;
+    if (g == null ||
+        !g.isOwner ||
+        g.full ||
+        group.sealed ||
+        chatById(group.id) != group ||
+        transport?.groupIdentity(group.id)?.id != g.me ||
+        !friend.direct ||
+        !friend.open ||
         friend.sealed ||
+        !friend.listed ||
         _blocked.contains(friend.id) ||
         chatById(friend.id) != friend ||
         transport?.reaches(friend.id) != true) {
       return null;
     }
-    final custom = group == null ? creatingAs : seenAs(group);
-    final member = custom ?? _profileIdentity;
-    if (custom != null && custom.localId.isEmpty) return null;
-    final sender = seenAs(friend);
-    if (sender != null && sender.localId.isEmpty) return null;
-    if (group != null) {
-      final g = group.group;
-      if (g == null ||
-          !g.isOwner ||
-          g.full ||
-          group.sealed ||
-          chatById(group.id) != group ||
-          transport?.groupIdentity(group.id)?.id != g.me) {
-        return null;
-      }
-    }
-    return (friend: friend, sender: sender ?? _profileIdentity, member: member);
+    return (
+      friend: friend,
+      contact: friend.title,
+      title: group.title,
+      sender: _me(friend),
+      member: _me(group),
+    );
   }
 
-  /// One private link per selected chat. Crossing identities requires
-  /// the exact choice reviewed in the picker, never an implicit send.
-  Future<bool> inviteToGroup(
-    Chat c,
-    Chat friend, {
-    GroupInviteChoice? expected,
+  /// Send the same reviewed link the owner can copy. This never adds a member.
+  Future<bool> sendGroupLink(
+    Chat group,
+    List<GroupLinkTarget> selection, {
+    required bool Function() stillOpen,
   }) async {
-    final choice = groupInviteChoice(friend, group: c);
-    if (choice == null ||
-        expected != null && expected != choice ||
-        choice.differentIdentities && expected == null) {
+    final targets = selection.toList();
+    bool valid() =>
+        stillOpen() &&
+        targets.every(
+          (target) => groupLinkTarget(group, target.friend) == target,
+        );
+    if (targets.isEmpty ||
+        targets.map((t) => t.friend).toSet().length != targets.length ||
+        !valid()) {
       return false;
     }
-    final line = transport!, title = c.name;
-    final made = await line.groupLink(c.id, once: true);
-    if (made == null) return false;
-    if (line != transport ||
-        title != c.name ||
-        choice != groupInviteChoice(friend, group: c)) {
-      await line.dropLinks(c.id, only: made.id);
+    final link = await groupLink(group);
+    if (link == null ||
+        !valid() ||
+        group.group!.link != link ||
+        !group.group!.review) {
       return false;
     }
-    final link = made.on(server?.host).link;
-    _send(friend, Message(MsgKind.invited, '$link|${c.name}', mine: true));
+    for (final target in targets) {
+      _send(
+        target.friend,
+        Message(MsgKind.invited, '$link|${group.name}', mine: true),
+      );
+    }
     return true;
   }
 
-  /// A preapproved invitation that can be shared independently of a DM.
-  Future<String?> privateGroupLink(
+  /// Every one-use link is independent of the reusable, reviewed link.
+  Future<String?> privateGroupLink(Chat c) => _makeGroupLink(c, once: true);
+
+  Future<String?> groupLink(Chat c, {bool review = true}) =>
+      _makeGroupLink(c, once: false, review: review);
+
+  Future<String?> _makeGroupLink(
     Chat c, {
-    GroupInviteChoice? expected,
+    required bool once,
+    bool review = true,
   }) async {
     final g = c.group, line = transport;
-    bool changed() =>
-        expected != null &&
-        expected != groupInviteChoice(expected.friend, group: c);
-    if (g == null || line == null || !g.isOwner || g.full || changed()) {
-      return null;
-    }
-    final made = await line.groupLink(c.id, once: true);
+    if (g == null || line == null) return null;
+    bool allowed() =>
+        transport == line &&
+        c.group == g &&
+        g.isOwner &&
+        !g.full &&
+        !c.sealed &&
+        chatById(c.id) == c;
+    if (!allowed()) return null;
+    if (!once && g.link != null) return g.link;
+    final made = await line.groupLink(c.id, once: once);
     if (made == null) return null;
-    if (line != transport ||
-        !g.isOwner ||
-        g.full ||
-        chatById(c.id) != c ||
-        changed()) {
+    if (!allowed() || !once && g.link != null) {
       await line.dropLinks(c.id, only: made.id);
-      return null;
+      return allowed() && !once ? g.link : null;
     }
-    return made.on(server?.host).link;
-  }
-
-  /// The link anybody can come in with. Null without a connection.
-  Future<String?> groupLink(Chat c, {bool review = true}) async {
-    final g = c.group;
-    if (g == null || !g.isOwner || g.full) return null;
-    if (g.link != null) return g.link;
-    final made = await transport?.groupLink(c.id, once: false);
-    if (made == null || !g.isOwner) return null;
+    final link = made.on(server?.host).link;
+    if (once) return link;
     g.review = review;
-    g.link = made.on(server?.host).link;
+    g.link = link;
     await _commit();
-    return g.link;
+    return allowed() && g.link == link ? link : null;
   }
 
   /// The old link stops working at once.

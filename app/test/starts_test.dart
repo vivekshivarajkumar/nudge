@@ -142,7 +142,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
     /// the wire between them was cut.
     Future<(Person a, Person b, Person c)> strangers() async {
       final a = await person('Asha');
-      await a.store.createGroup('Trip', []);
+      await a.store.createGroup('Trip');
       final b = await person('Ravi'), c = await person('Meena');
       await enter(a, b);
       await all([a, b], 2);
@@ -364,7 +364,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
 
       test('in a group', () async {
         final a = await person('Asha');
-        await a.store.createGroup('Trip', []);
+        await a.store.createGroup('Trip');
         final b = await person('Ravi');
         await enter(a, b);
         await all([a, b], 2);

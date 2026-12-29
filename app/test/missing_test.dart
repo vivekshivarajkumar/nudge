@@ -252,7 +252,7 @@ void main() {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena');
     Chat g(Person p) => p.store.friends.firstWhere((c) => c.group != null);
-    await a.store.createGroup('Trip', []);
+    await a.store.createGroup('Trip');
     for (final p in [b, c]) {
       await p.store.joinGroup(
         Invite.parse((await a.store.groupLink(g(a), review: false))!)!,

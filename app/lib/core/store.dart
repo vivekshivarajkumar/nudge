@@ -2034,7 +2034,7 @@ class Store extends ChangeNotifier {
   }
 
   void send(Chat c, MsgKind kind, String body, {Message? reply}) {
-    // Invitation cards must pass the identity checks in inviteToGroup.
+    // Group cards can only be created by the explicit link-sharing action.
     if (kind == MsgKind.invited) return;
     _send(c, Message(kind, body, mine: true, reply: reply?.id, id: _idFor(c)));
   }

@@ -113,7 +113,7 @@ void main() {
       a.store.accept(a.chat(b)!);
       await until(() => b.chat(a)!.name != newFriend, 'accepted');
 
-      await a.store.createGroup('Secret garden party', []);
+      await a.store.createGroup('Secret garden party');
       Chat of(Person p) =>
           p.store.visibleChats.firstWhere((c) => c.group != null);
       for (final p in [b, c]) {

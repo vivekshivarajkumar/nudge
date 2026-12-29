@@ -4,8 +4,6 @@ import 'activity_settings.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'seen_as.dart';
 
@@ -121,7 +119,7 @@ class GroupCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            m.mine ? 'You invited them to' : 'Join the group',
+            m.mine ? 'You shared a group link' : 'Group invitation',
             style: skin.rowNote,
           ),
           const SizedBox(height: 2),
@@ -231,85 +229,29 @@ class NotInGroup extends StatelessWidget {
   }
 }
 
-/// Picks friends.
-class _Friends extends StatelessWidget {
-  final Set<Chat> chosen;
-  final ValueChanged<Chat> onTap;
-  final List<Chat> friends;
-  final Map<Chat, GroupInviteChoice> choices;
-  const _Friends(this.friends, this.chosen, this.choices, this.onTap);
-
-  static List<Chat> of(Store store) => [
-    for (final c in store.friends)
-      if (c.direct && !c.request) c,
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    if (friends.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        child: Text(
-          'No friends to add yet. You can share a link to the group.',
-          textAlign: TextAlign.center,
-          style: context.skin.rowNote,
-        ),
-      );
-    }
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .38,
-      ),
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          for (final c in friends)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: chosen.contains(c),
-              onChanged: chosen.contains(c) || choices.containsKey(c)
-                  ? (_) => onTap(c)
-                  : null,
-              subtitle: Text(switch (choices[c]) {
-                null => 'Chat unavailable',
-                final choice => 'They know you as ${choice.sender.name}',
-              }),
-              secondary: ProfilePicture(c.face, c.title, size: 44),
-              title: Text(c.title, style: context.skin.rowTitle),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A name and who to ask.
 Future<void> newGroupSheet(BuildContext context) async {
   final chat = await showModalBottomSheet<Chat>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => const _PeopleSheet(null),
+    builder: (_) => const _NewGroupSheet(),
   );
   if (chat == null || !context.mounted) return;
   Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }
 
-class _PeopleSheet extends StatefulWidget {
-  /// Null to make a new one.
-  final Chat? chat;
-  const _PeopleSheet(this.chat);
+class _NewGroupSheet extends StatefulWidget {
+  const _NewGroupSheet();
 
   @override
-  State<_PeopleSheet> createState() => _PeopleSheetState();
+  State<_NewGroupSheet> createState() => _NewGroupSheetState();
 }
 
-class _PeopleSheetState extends State<_PeopleSheet> {
+class _NewGroupSheetState extends State<_NewGroupSheet> {
   final _name = TextEditingController();
-  final _chosen = <Chat, GroupInviteChoice>{};
-  var _busy = false;
+  bool _busy = false;
   SeenAs? _as;
 
   @override
@@ -318,187 +260,91 @@ class _PeopleSheetState extends State<_PeopleSheet> {
     super.dispose();
   }
 
-  GroupInviteChoice? _choice(Store store, Chat c) =>
-      store.groupInviteChoice(c, group: widget.chat, creatingAs: _as);
-
-  void _toggle(Chat friend) {
-    final choice = _choice(StoreScope.read(context), friend);
-    setState(() {
-      if (_chosen.remove(friend) == null && choice != null) {
-        _chosen[friend] = choice;
-      }
-    });
-  }
-
-  Future<void> _done({bool showLink = false}) async {
+  Future<void> _make({bool copy = false}) async {
     if (_busy) return;
     final store = StoreScope.read(context);
-    if (!store.online) return toast(context, _offline);
-    final chosen = _chosen.values.toList();
-    if (chosen.any((choice) => choice != _choice(store, choice.friend))) {
-      setState(
-        () => _chosen.removeWhere(
-          (friend, choice) => choice != _choice(store, friend),
-        ),
-      );
-      return toast(context, 'Identity changed. Select the chat again.');
-    }
+    final route = ModalRoute.of(context);
     setState(() => _busy = true);
-    var chat = widget.chat;
-    final failed = <String>[];
     try {
-      chat ??= await store.createGroup(_name.text, const [], as: _as);
-      if (!mounted) return;
+      final chat = await store.createGroup(_name.text, as: _as);
+      if (!mounted || route?.isCurrent != true) return;
       if (chat == null) return toast(context, _whyNot(context));
-      for (final choice in chosen) {
-        try {
-          if (await store.inviteToGroup(
-            chat,
-            choice.friend,
-            expected: choice,
-          )) {
-            _chosen.remove(choice.friend);
-            continue;
-          }
-        } on Exception {
-          // A relay or storage error for one chat must not resend earlier invites.
-        }
-        failed.add(choice.friend.title);
-      }
-      if (!mounted) return;
-      if (failed.isNotEmpty) {
-        toast(
-          context,
-          'Couldn’t invite ${failed.join(', ')}. Try again in Add people.',
-        );
-        if (widget.chat != null) return;
-      } else if (showLink) {
-        await _showGroupLink(context, chat);
-        if (!mounted) return;
-      } else if (widget.chat != null && chosen.isNotEmpty) {
-        toast(
-          context,
-          chosen.length == 1 ? 'Invitation sent' : 'Invitations sent',
-        );
-      }
-      Navigator.pop(context, chat);
+      if (copy) await _copyGroupLink(context, chat);
+      if (mounted && route?.isCurrent == true) Navigator.pop(context, chat);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final fresh = widget.chat == null;
-    final store = StoreScope.of(context);
-    final friends = _Friends.of(store);
-    final choices = {
-      for (final friend in friends) friend: ?_choice(store, friend),
-    };
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: AbsorbPointer(
-          absorbing: _busy,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  fresh ? 'New group' : 'Add people',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                if (fresh) ...[
-                  PillField(
-                    controller: _name,
-                    hint: 'Name of the group',
-                    maxLength: Group.longestName,
-                    words: true,
-                    onCard: true,
-                  ),
-                  const SizedBox(height: 8),
-                  SeenAsCard(
-                    _as,
-                    (v) => setState(() {
-                      _as = v;
-                      _chosen.clear();
-                    }),
-                    title: 'The group will see you as',
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (!fresh) ...[
-                  Text(
-                    'In the group you’re ${widget.chat!.group!.myself?.name ?? store.profile.name}',
-                    style: context.skin.rowNote,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Text(
-                  'Everyone sees the same name. Each member gets a separate connection with you.',
-                  textAlign: TextAlign.center,
-                  style: context.skin.rowNote,
-                ),
-                const SizedBox(height: 8),
-                _Friends(friends, _chosen.keys.toSet(), choices, _toggle),
-                const SizedBox(height: 12),
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      child: AbsorbPointer(
+        absorbing: _busy,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'New group',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 14),
+              PillField(
+                controller: _name,
+                hint: 'Name of the group',
+                maxLength: Group.longestName,
+                words: true,
+                onCard: true,
+              ),
+              const SizedBox(height: 8),
+              SeenAsCard(
+                _as,
+                (v) => setState(() => _as = v),
+                title: 'The group will see you as',
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Everyone sees the same name. Each member gets a separate connection with you.',
+                textAlign: TextAlign.center,
+                style: context.skin.rowNote,
+              ),
+              const SizedBox(height: 16),
+              if (_busy)
+                const LinkProgress()
+              else
                 ListenableBuilder(
                   listenable: _name,
-                  builder: (_, _) => BigButton(
-                    _busy
-                        ? (_chosen.isEmpty
-                              ? 'Preparing…'
-                              : 'Sending private links…')
-                        : fresh && _chosen.isEmpty
-                        ? 'Make group'
-                        : _chosen.length == 1
-                        ? 'Send private link'
-                        : 'Send private links',
-                    onPressed:
-                        _busy ||
-                            (fresh
-                                ? Group.cleanTitle(_name.text).isEmpty
-                                : _chosen.isEmpty)
-                        ? null
-                        : _done,
-                  ),
+                  builder: (_, _) {
+                    final ready = Group.cleanTitle(_name.text).isNotEmpty;
+                    return Column(
+                      children: [
+                        BigButton(
+                          'Make group',
+                          onPressed: ready ? _make : null,
+                        ),
+                        TextButton.icon(
+                          onPressed: ready ? () => _make(copy: true) : null,
+                          icon: const Icon(Icons.copy_rounded),
+                          label: const Text('Make group and copy link'),
+                        ),
+                        Text(
+                          'You approve each request. Nothing is sent automatically.',
+                          textAlign: TextAlign.center,
+                          style: context.skin.rowNote,
+                        ),
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 6),
-                if (_chosen.isEmpty)
-                  ListenableBuilder(
-                    listenable: _name,
-                    builder: (_, _) => TextButton(
-                      onPressed:
-                          _busy ||
-                              (fresh && Group.cleanTitle(_name.text).isEmpty)
-                          ? null
-                          : fresh
-                          ? () => _done(showLink: true)
-                          : () => _showGroupLink(context, widget.chat!),
-                      child: Text(
-                        fresh ? 'Make group and show link' : 'Show group link',
-                      ),
-                    ),
-                  ),
-                if (_chosen.isNotEmpty)
-                  Text(
-                    'Each selected chat gets its own one-use link. People can see which chat sent it.',
-                    textAlign: TextAlign.center,
-                    style: context.skin.rowNote,
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// The people in a group, and what the owner can do.
@@ -739,23 +585,9 @@ class GroupPage extends StatelessWidget {
                   if (owner)
                     card([
                       ListTile(
-                        leading: const Icon(
-                          Icons.person_add_alt_1_outlined,
-                          size: 23,
-                        ),
-                        title: const Text('Add people'),
-                        onTap: () => showModalBottomSheet<Chat>(
-                          context: context,
-                          showDragHandle: true,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          builder: (_) => _PeopleSheet(chat),
-                        ),
-                      ),
-                      ListTile(
                         leading: const Icon(Icons.link_rounded, size: 23),
                         title: const Text('Group link'),
-                        subtitle: const Text('You approve each request'),
+                        subtitle: const Text('Copy or send a link'),
                         trailing: arrow,
                         onTap: () => _showGroupLink(context, chat),
                       ),
@@ -890,38 +722,61 @@ class _LinkSheet extends StatefulWidget {
   State<_LinkSheet> createState() => _LinkSheetState();
 }
 
+Future<void> _copyGroupLink(
+  BuildContext context,
+  Chat chat, {
+  bool once = false,
+}) async {
+  final store = StoreScope.read(context);
+  final route = ModalRoute.of(context);
+  try {
+    final link = await (once
+        ? store.privateGroupLink(chat)
+        : store.groupLink(chat));
+    if (!context.mounted || route?.isCurrent != true) return;
+    if (link == null) {
+      toast(
+        context,
+        store.online
+            ? 'Couldn’t create a link. Try again in Group link.'
+            : _offline,
+      );
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: link));
+    if (context.mounted && route?.isCurrent == true) {
+      toast(context, once ? 'One-use link copied' : 'Group link copied');
+    }
+  } on Exception {
+    if (context.mounted && route?.isCurrent == true) {
+      toast(context, 'Couldn’t copy the link. Try again in Group link.');
+    }
+  }
+}
+
 class _LinkSheetState extends State<_LinkSheet> {
   Chat get chat => widget.chat;
-  bool _creating = false, _failed = false;
+  bool _busy = false;
 
-  @override
-  void initState() {
-    super.initState();
-    if (chat.group?.link == null) _makeLink();
-  }
-
-  Future<void> _makeLink() async {
-    if (_creating) return;
-    setState(() => _creating = true);
-    String? link;
+  Future<void> _copy({bool once = false}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
-      link = await StoreScope.read(context).groupLink(chat, review: true);
-    } on Exception {
-      // A failed request can be retried from this sheet.
+      await _copyGroupLink(context, chat, once: once);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (!mounted) return;
-    setState(() {
-      _creating = false;
-      _failed = link == null;
-    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context), link = chat.group?.link;
+    final store = StoreScope.of(context), group = chat.group!;
+    final name = store.displayedIdentity(chat)?.person.name;
+    Widget note(String text) =>
+        Text(text, textAlign: TextAlign.center, style: context.skin.rowNote);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -930,98 +785,179 @@ class _LinkSheetState extends State<_LinkSheet> {
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 14),
-            if (_creating)
+            const SizedBox(height: 8),
+            if (!group.isOwner || name == null)
+              note('Group links are unavailable.')
+            else if (_busy)
               const LinkProgress()
-            else if (link == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 30),
-                child: Text(
-                  _failed ? _offline : 'The old link is off.',
-                  style: context.skin.rowNote,
+            else ...[
+              note('Everyone who joins sees you as $name.'),
+              const SizedBox(height: 18),
+              if (group.full)
+                note('This group is full.')
+              else ...[
+                BigButton('Copy group link', onPressed: _copy),
+                const SizedBox(height: 8),
+                note(
+                  'Use the same link for everyone. You approve each request.',
                 ),
+                TextButton.icon(
+                  icon: const Icon(Icons.send_outlined),
+                  label: const Text('Send link to chats'),
+                  onPressed: () async {
+                    final sent = await showModalBottomSheet<bool>(
+                      context: context,
+                      showDragHandle: true,
+                      useSafeArea: true,
+                      isScrollControlled: true,
+                      builder: (_) => _SendGroupLink(chat),
+                    );
+                    if (sent == true && context.mounted) {
+                      toast(context, 'Group link sent');
+                      Navigator.pop(context);
+                    }
+                  },
+                ),
+                const Divider(),
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  icon: const Icon(Icons.copy_rounded),
+                  label: const Text('Copy a one-use link'),
+                  onPressed: () => _copy(once: true),
+                ),
+                note(
+                  'Each copy creates a new link. The first person to use it joins without approval.',
+                ),
+              ],
+              if (group.link != null)
+                TextButton(
+                  onPressed: () async {
+                    if (await confirm(
+                      context,
+                      'Turn off the group link?',
+                      'The reusable link will stop working. Current members stay in the group.',
+                      'Turn off',
+                    )) {
+                      await store.resetGroupLink(chat);
+                    }
+                  },
+                  child: const Text('Turn off group link'),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SendGroupLink extends StatefulWidget {
+  final Chat group;
+  const _SendGroupLink(this.group);
+
+  @override
+  State<_SendGroupLink> createState() => _SendGroupLinkState();
+}
+
+class _SendGroupLinkState extends State<_SendGroupLink> {
+  final _selected = <Chat, GroupLinkTarget>{};
+  bool _busy = false;
+
+  Future<void> _send() async {
+    if (_busy || _selected.isEmpty) return;
+    final route = ModalRoute.of(context);
+    final store = StoreScope.read(context);
+    setState(() => _busy = true);
+    try {
+      final sent = await store.sendGroupLink(
+        widget.group,
+        _selected.values.toList(),
+        stillOpen: () => mounted && route?.isCurrent == true,
+      );
+      if (!mounted || route?.isCurrent != true) return;
+      if (sent) return Navigator.pop(context, true);
+      _selected.clear();
+      toast(
+        context,
+        store.online
+            ? 'Check the group and select your chats again.'
+            : _offline,
+      );
+    } on Exception {
+      if (mounted) toast(context, 'Couldn’t share the link. Check your chats.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context), group = widget.group;
+    final choices = [
+      for (final c in store.visibleChats) ?store.groupLinkTarget(group, c),
+    ];
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Send link to chats',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            if (choices.isEmpty)
+              const Text(
+                'No chats available. You can copy the group link instead.',
               )
-            else
-              ClipRRect(
-                borderRadius: context.skin.round(24),
-                child: SizedBox.square(
-                  dimension: 230,
-                  child: QrImageView(
-                    data: link,
-                    backgroundColor: Colors.white,
-                    padding: const EdgeInsets.all(16),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 16),
-            if (!_creating && link != null) ...[
+            else ...[
               Text(
-                'Sharing in an existing chat reveals who sent the link.',
+                'In ${group.title} you’re ${choices.first.member.name}. Each link is sent from the chat you select. You approve who joins.',
                 style: context.skin.rowNote,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 12),
-              Builder(
-                builder: (button) => BigButton(
-                  'Share link',
-                  onPressed: () {
-                    final box = button.findRenderObject() as RenderBox?;
-                    SharePlus.instance.share(
-                      ShareParams(
-                        text: 'Join “${chat.title}” on ${Brand.name}: $link',
-                        sharePositionOrigin: box == null
-                            ? null
-                            : box.localToGlobal(Offset.zero) & box.size,
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .48,
+                ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: choices.length,
+                  itemBuilder: (_, i) {
+                    final target = choices[i], friend = target.friend;
+                    return CheckboxListTile(
+                      key: ObjectKey(friend),
+                      contentPadding: EdgeInsets.zero,
+                      value: _selected[friend] == target,
+                      onChanged: _busy
+                          ? null
+                          : (checked) => setState(() {
+                              if (checked == true) {
+                                _selected[friend] = target;
+                              } else {
+                                _selected.remove(friend);
+                              }
+                            }),
+                      secondary: IgnorePointer(
+                        child: ProfilePicture(
+                          friend.face,
+                          friend.title,
+                          size: 40,
+                        ),
                       ),
+                      title: Text(target.contact, style: context.skin.rowTitle),
+                      subtitle: Text('They know you as ${target.sender.name}'),
                     );
                   },
                 ),
               ),
-              TextButton(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: link));
-                  if (context.mounted) toast(context, 'Link copied');
-                },
-                child: const Text('Copy link'),
+              const SizedBox(height: 12),
+              BigButton(
+                _busy ? 'Sending link…' : 'Send link',
+                onPressed: _busy || _selected.isEmpty ? null : _send,
               ),
-              TextButton.icon(
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                label: const Text('Copy a one-use link'),
-                onPressed: () async {
-                  setState(() => _creating = true);
-                  try {
-                    final private = await store.privateGroupLink(chat);
-                    if (private == null) throw StateError('Offline');
-                    await Clipboard.setData(ClipboardData(text: private));
-                    if (context.mounted) toast(context, 'One-use link copied');
-                  } catch (_) {
-                    if (context.mounted)
-                      toast(context, 'Could not copy a one-use link');
-                  } finally {
-                    if (mounted) setState(() => _creating = false);
-                  }
-                },
-              ),
-              Text(
-                'The first person to use this link joins without approval.',
-                style: context.skin.rowNote,
-                textAlign: TextAlign.center,
-              ),
-              TextButton(
-                onPressed: () async {
-                  if (await confirm(
-                    context,
-                    'Turn off this link?',
-                    'Nobody can join with it any more. People who are in stay in.',
-                    'Turn off',
-                  )) {
-                    await store.resetGroupLink(chat);
-                  }
-                },
-                child: const Text('Turn off link'),
-              ),
-            ] else if (!_creating)
-              BigButton('Make a new link', onPressed: _makeLink),
+            ],
           ],
         ),
       ),
