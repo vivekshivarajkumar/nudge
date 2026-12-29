@@ -236,6 +236,98 @@ void main() {
     },
   );
 
+  testWidgets(
+    'chat filter follows the identity across groups and renames and resets when locked',
+    (t) async {
+      await start(t);
+      final a = store.addFriend(inviteOf(made(21).id))!..name = 'Minty Bubble';
+      final b = store.addFriend(inviteOf(made(22).id))!..name = 'Rahul';
+      final hidden = store.addFriend(inviteOf(made(23).id))!..name = 'Secret';
+      const known = (
+        localId: 'bagel',
+        name: 'Groovy Bagel',
+        face: 'heart-love~4',
+      );
+      line.aliases[a.id] = known;
+      line.aliases[hidden.id] = (
+        localId: 'hidden',
+        name: 'Star Wolf',
+        face: 'orb-mint~7',
+      );
+      store.setHidden(hidden, true);
+      final group = (await store.createGroup('Film Guys', as: known))!;
+      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+      await tap(t, 'All identities');
+      expect(find.text('Star Wolf'), findsNothing);
+      expect(find.text('Default'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      await tap(t, 'Groovy Bagel');
+      expect(find.text('Minty Bubble'), findsOneWidget);
+      expect(find.text('Film Guys'), findsOneWidget);
+      expect(find.text('Rahul'), findsNothing);
+      expect(await store.renameIdentity(known, 'Bagel'), isTrue);
+      await t.pump();
+      expect(find.text('Bagel'), findsOneWidget);
+      expect(find.text('Rahul'), findsNothing);
+      await tap(t, 'Bagel');
+      await tap(t, 'Default');
+      expect(find.text('Rahul'), findsOneWidget);
+      expect(find.text('Film Guys'), findsNothing);
+      expect(store.seenAs(b), isNull);
+      expect(store.seenAs(group)!.localId, known.localId);
+      expect(store.seenAs(a)!.localId, known.localId);
+      await tap(t, 'Asha');
+      await tap(t, 'All identities');
+      expect(find.text('Film Guys'), findsOneWidget);
+      store.hiddenOpen = true;
+      store.saveProfile((_) {});
+      await t.pump();
+      await tap(t, 'All identities');
+      await tap(t, 'Star Wolf');
+      expect(find.text('Secret'), findsOneWidget);
+      await tap(t, 'Star Wolf');
+      store.hiddenOpen = false;
+      store.saveProfile((_) {});
+      await t.pumpAndSettle();
+      expect(find.text('Secret'), findsNothing);
+      expect(find.text('Star Wolf'), findsNothing);
+      expect(find.byType(MenuItemButton), findsNothing);
+      expect(find.text('All identities'), findsOneWidget);
+      await close(t);
+    },
+  );
+
+  testWidgets('same-name identities have separate chat filters in every look', (
+    t,
+  ) async {
+    await start(t);
+    final a = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+    final b = store.addFriend(inviteOf(made(22).id))!..name = 'Radha';
+    line.aliases[a.id] = (localId: 'one', name: 'VK', face: 'orb-mint~7');
+    line.aliases[b.id] = (localId: 'two', name: 'VK', face: 'orb-mint~7');
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final kit in allLooks) {
+      store.saveProfile((p) => p.wear(kit));
+      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+      await t.binding.setSurfaceSize(const Size(320, 640));
+      await t.pump();
+      await tap(t, 'All identities');
+      expect(find.text('VK'), findsNWidgets(2));
+      await t.tap(
+        find.descendant(
+          of: find.byType(MenuItemButton),
+          matching: find.text('Rahul'),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text(kit.rowName('Rahul')), findsOneWidget);
+      expect(find.text(kit.rowName('Radha')), findsNothing);
+      await close(t);
+    }
+  });
+
   testWidgets('the owner edits the title beside the name', (t) async {
     await start(t);
     final group = (await store.createGroup('Film Guys'))!;

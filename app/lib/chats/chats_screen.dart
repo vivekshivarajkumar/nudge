@@ -22,6 +22,7 @@ import 'add_friend.dart';
 import 'chat_screen.dart';
 import 'chat_themes.dart';
 import 'group_page.dart';
+import 'identity_filter.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/colours.dart';
 import '../looks/look_kit.dart';
@@ -60,6 +61,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _tell() => widget.locking?.value = _isLocking || _isColouring;
 
+  // Only a local selection. Null includes every visible chat and the empty
+  // local ID selects the main profile. Never change a chat's identity here.
+  String? _filter;
   double _colourDrag = 0;
 
   void _finishColourDrag(DragEndDetails details) {
@@ -160,7 +164,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
-    final chats = store.visibleChats;
+    final all = store.visibleChats;
+    final selected = _filter == null
+        ? null
+        : chatIdentities(store, all)[_filter];
+    if (selected == null) _filter = null;
+    final chats = selected?.chats ?? all;
     // Hidden chats have a colour of their own.
     final colours =
         skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
@@ -196,19 +205,26 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       onTap: _tapMascot,
                     ),
                     Expanded(
-                      child: Row(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Flexible(child: Wordmark(width: 92)),
-                          if (!store.hiddenOpen && !_locking && !colouring)
-                            IconButton(
-                              tooltip: 'Choose theme',
-                              onPressed: () => widget.dropped.value = true,
-                              icon: Icon(
-                                Icons.expand_more_rounded,
-                                size: 20,
-                                color: skin.onBackdrop,
+                          if (!_locking && !colouring && !store.hiddenOpen)
+                            Tooltip(
+                              message: 'Choose theme',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onDoubleTap: () => widget.dropped.value = true,
+                                child: const Wordmark(width: 84),
                               ),
+                            )
+                          else
+                            const Wordmark(width: 84),
+                          if (!_locking && !colouring)
+                            IdentityFilter(
+                              key: ValueKey(store.hiddenOpen),
+                              selected: selected?.person,
+                              onChanged: (id) => setState(() => _filter = id),
                             ),
                         ],
                       ),
@@ -313,6 +329,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
                   : null,
               child: CustomScrollView(
+                key: ValueKey(_filter),
                 physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),

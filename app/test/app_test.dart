@@ -1471,14 +1471,11 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
-    // Only the arrow next to Nudge opens the chooser.
-    await t.tap(find.text('Chats'));
-    await t.pump(const Duration(seconds: 1));
-    expect(find.byType(LookChooser), findsNothing);
+    // A single tap on the wordmark does nothing. Re-select Chats for themes.
     await t.tap(find.byType(Wordmark));
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
-    await t.tap(find.byTooltip('Choose theme'));
+    await t.tap(find.text('Chats'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsOneWidget);

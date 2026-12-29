@@ -433,6 +433,8 @@ void main() {
     await settle(t);
     expect(find.byType(LookChooser), findsNothing);
     await t.tap(find.byTooltip('Choose theme'));
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tap(find.byTooltip('Choose theme'));
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     if (allLooks.length > 1) {
@@ -462,9 +464,6 @@ void main() {
     await settle(t);
     await t.tap(find.text('Chats').last);
     await settle(t);
-    expect(find.byType(LookChooser), findsNothing);
-    await t.tap(find.byTooltip('Choose theme'));
-    await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     await t.tapAt(const Offset(195, 400));
     await settle(t, 1600);
@@ -472,6 +471,12 @@ void main() {
     expect(s.look, shownLooks[1]);
 
     await t.tap(find.byIcon(Icons.expand_more_rounded));
+    await settle(t);
+    expect(find.byType(LookChooser), findsNothing);
+    expect(find.byType(MenuItemButton), findsWidgets);
+    await t.tap(find.text('All identities').last);
+    await settle(t);
+    await t.tap(find.text('Chats').last);
     await settle(t);
     await t.tap(find.text(allLooks.last.group.label).first);
     await settle(t, 1600);

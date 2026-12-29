@@ -83,7 +83,8 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - Long-press a message and choose **Forward** to send a single copy. Check the destination and the name you will use before confirming.
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- Tap the down arrow beside Nudge to browse themes. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
+- Tap **All identities** under Nudge to filter the chat list by the name you use. Choose **All identities** again to see everything. Filtering leaves your identities and connections unchanged.
+- Tap **Chats** again while it is selected, or double-tap **Nudge**, to browse themes. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
 - In Bubble, tap the multicoloured circle to choose a colour. Swipe up over the colours or the chat list to close the panel and keep your choice.
 - Tap the palette in a chat for a theme you both see.
 - Tap the grid beside a sticker, GIF, video preview, large emoji or lettering to cover just that message on this phone. Illustrated themes use their own patterns. Plain chats use a grid. Tap the eye to reveal it again. Anyone who can open the chat can undo the cover.
