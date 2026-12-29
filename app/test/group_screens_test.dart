@@ -155,6 +155,25 @@ void main() {
     await close(t);
   });
 
+  testWidgets('either picture in the chat list opens the group', (t) async {
+    await start(t);
+    final c = (await store.createGroup('Trip', []))!;
+    await arrive(c, 'Ravi', 11);
+    await arrive(c, 'Meena', 12);
+    await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+    final pictures = find.byType(MemberPicture);
+    expect(pictures, findsNWidgets(2));
+    for (var i = 0; i < 2; i++) {
+      await t.tapAt(t.getCenter(pictures.at(i)));
+      await t.pumpAndSettle();
+      expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chat, same(c));
+      expect(find.byType(InteractiveViewer), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
+    await close(t);
+  });
+
   testWidgets('make one from the + button', (t) async {
     await start(t);
     await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));

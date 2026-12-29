@@ -2330,6 +2330,45 @@ void main() {
     await t.pump(const Duration(seconds: 6));
   });
 
+  testWidgets(
+    'the chat list picture opens its chat and the header picture zooms',
+    (t) async {
+      final s = await makeStore();
+      final c = s.visibleChats.first;
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(s.skin),
+            home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+          ),
+        ),
+      );
+      await t.pump(const Duration(seconds: 1));
+      final picture = find.byWidgetPredicate(
+        (w) => w is ProfilePicture && w.name == c.title,
+      );
+      expect(
+        find.bySemanticsLabel('View profile picture of ${c.title}'),
+        findsNothing,
+      );
+      await t.longPressAt(t.getCenter(picture));
+      await t.pumpAndSettle();
+      expect(find.text('Delete chat'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tapAt(t.getCenter(picture));
+      await t.pumpAndSettle();
+      expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chat, same(c));
+      expect(find.byType(InteractiveViewer), findsNothing);
+      await t.tap(picture);
+      await t.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    },
+  );
+
   testWidgets('hidden chats stand out, and only while they show', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.625;
@@ -2353,12 +2392,13 @@ void main() {
     );
     expect(badge, findsOneWidget);
     expect(find.text(c.title), findsOneWidget);
-    // The badge does not get in the way of the picture.
+    // The badge and picture belong to the same chat row.
     await t.tapAt(t.getCenter(badge));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
-    expect(find.byType(CloseButton), findsOneWidget);
-    await t.tap(find.byType(CloseButton));
+    expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chat, same(c));
+    expect(find.byType(InteractiveViewer), findsNothing);
+    await t.pageBack();
     await t.pump();
     await t.pump(const Duration(seconds: 1));
 

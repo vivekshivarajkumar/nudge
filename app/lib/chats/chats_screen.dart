@@ -1,6 +1,5 @@
 import '../stickers/added.dart';
 import '../core/alerts.dart';
-import '../faces/face.dart';
 
 import 'dart:async';
 import 'dart:math';
@@ -645,6 +644,12 @@ class _ChatRow extends StatelessWidget {
       MsgKind.voice ||
       MsgKind.added => '$you${Alerts.describe(m!)}',
     };
+    // The row owns taps and long presses, including both faces in a group.
+    final picture = ExcludeSemantics(
+      child: IgnorePointer(
+        child: ChatPicture(chat, size: 54, fresh: unread && !chat.hidden),
+      ),
+    );
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -652,9 +657,7 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         child: Row(
           children: [
-            chat.hidden
-                ? _HiddenPicture(chat)
-                : ChatPicture(chat, size: 54, fresh: unread),
+            chat.hidden ? _HiddenPicture(picture) : picture,
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -731,8 +734,8 @@ class _ChatRow extends StatelessWidget {
 /// Only seen while hidden mode is open: says at a glance which chats are gone
 /// again once it is locked.
 class _HiddenPicture extends StatelessWidget {
-  final Chat chat;
-  const _HiddenPicture(this.chat);
+  final Widget picture;
+  const _HiddenPicture(this.picture);
 
   @override
   Widget build(BuildContext context) {
@@ -740,7 +743,7 @@ class _HiddenPicture extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        ProfilePicture(chat.face, chat.title, size: 54),
+        picture,
         // Around the picture, so it stays as big as the others.
         Positioned.fill(
           left: -5,
