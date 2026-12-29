@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'seen_as.dart';
+import 'friend_page.dart' show renameChatIdentity;
 
 import '../core/ageing.dart';
 import 'lifetime.dart';
@@ -484,6 +485,7 @@ class GroupPage extends StatelessWidget {
     StoreScope.of(context);
     final store = StoreScope.read(context), skin = context.skin;
     final owner = group.isIn && group.isOwner;
+    final me = store.displayedIdentity(chat)?.person;
     final flat = skin.kit is BubbleKit;
     final danger = skin.isLight
         ? const Color(0xffbd3441)
@@ -623,7 +625,22 @@ class GroupPage extends StatelessWidget {
                     for (final m in group.people)
                       ListTile(
                         leading: MemberPicture(m, size: 44),
-                        title: Text(m.id == group.me ? 'You' : m.name),
+                        title: m.id == group.me && me != null
+                            ? Row(
+                                children: [
+                                  Flexible(child: Text('You · ${me.name}')),
+                                  const SizedBox(width: 8),
+                                  Tooltip(
+                                    message: 'Rename identity',
+                                    child: Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                      color: skin.muted,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Text(m.id == group.me ? 'You' : m.name),
                         subtitle: switch (store.memberActivity(chat, m)) {
                           final String text => Text(text),
                           null => null,
@@ -634,9 +651,13 @@ class GroupPage extends StatelessWidget {
                                 style: note.copyWith(color: skin.accent),
                               )
                             : null,
-                        onTap: group.isIn && m.id != group.me
+                        onTap: !group.isIn
+                            ? null
+                            : m.id != group.me
                             ? () => _options(context, m)
-                            : null,
+                            : me == null
+                            ? null
+                            : () => renameChatIdentity(context, chat, me),
                       ),
                   ]),
                   if (group.isIn && group.others.isNotEmpty)

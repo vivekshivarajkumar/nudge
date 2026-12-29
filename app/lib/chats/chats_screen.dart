@@ -10,6 +10,7 @@ import '../emoji/emoji_view.dart';
 import '../widgets/cute_icons.dart';
 
 import '../core/models.dart';
+import '../core/identity.dart' show SeenAs;
 import '../widgets/verified_tick.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
@@ -61,6 +62,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void _tell() => widget.locking?.value = _isLocking || _isColouring;
 
   double _colourDrag = 0;
+
+  // Local IDs only. Clear the filter when entering hidden chats or when
+  // the last matching relationship is removed.
+  Set<String> _filter = {};
+  void _select(Set<String> ids) => setState(() => _filter = ids);
 
   void _finishColourDrag(DragEndDetails details) {
     if (_colourDrag <= -56 || (details.primaryVelocity ?? 0) < -550) {
@@ -160,7 +166,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
-    final chats = store.visibleChats;
+    final visible = store.visibleChats;
+    final identities = <String, (SeenAs, List<Chat>)>{};
+    if (!store.hiddenOpen) {
+      for (final c in visible) {
+        final me = store.displayedIdentity(c)?.person;
+        if (me != null) (identities[me.localId] ??= (me, <Chat>[])).$2.add(c);
+      }
+    }
+    _filter.removeWhere((id) => !identities.containsKey(id));
+    final chats = _filter.isEmpty
+        ? visible
+        : visible
+              .where(
+                (c) => _filter.contains(
+                  store.displayedIdentity(c)?.person.localId,
+                ),
+              )
+              .toList();
     // Hidden chats have a colour of their own.
     final colours =
         skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
@@ -198,16 +221,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     Expanded(
                       child: Row(
                         children: [
-                          Flexible(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onDoubleTap:
-                                  !store.hiddenOpen && !_locking && !colouring
-                                  ? () => widget.dropped.value = true
-                                  : null,
-                              child: const Wordmark(width: 92),
-                            ),
-                          ),
+                          const Flexible(child: Wordmark(width: 92)),
                           if (!store.hiddenOpen && !_locking && !colouring)
                             IconButton(
                               tooltip: 'Choose theme',
@@ -284,7 +298,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: _card(store, skin, chats, _locking || colouring),
+                      child: _card(
+                        store,
+                        skin,
+                        chats,
+                        identities,
+                        _locking || colouring,
+                      ),
                     ),
                   ],
                 ),
@@ -302,100 +322,253 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The chat list lowers while the pattern lock or colours are open.
   /// The pattern grid handles drawing, so its dismissal stays on this card.
-  Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) =>
-      skin.kit.sheet(
-        context,
-        title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
-        child: GestureDetector(
-          onTap: _locking ? _raise : null,
-          onVerticalDragEnd: !_locking
-              ? null
-              : (d) {
-                  if ((d.primaryVelocity ?? 0) < 0) _raise();
-                },
-          child: AbsorbPointer(
-            absorbing: dropped,
-            child: CustomPaint(
-              // Only Bubble draws behind its text.
-              painter: store.hiddenOpen && skin.kit is BubbleKit
-                  ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
-                  : null,
-              child: CustomScrollView(
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                slivers: [
-                  if (store.hiddenOpen)
-                    SliverToBoxAdapter(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          // In the colours of the sheet, not of the page.
-                          child: Builder(
-                            builder: (context) {
-                              final skin = context.skin;
-                              return TextButton.icon(
-                                onPressed: store.lock,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: skin.ink,
-                                  backgroundColor: skin.card,
-                                  shape: skin.pill(40),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                  ),
-                                ),
-                                icon: CuteIcon(
-                                  Cute.unlock,
-                                  size: 22,
-                                  color: skin.accent,
-                                ),
-                                label: const Text('Lock now'),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (chats.isEmpty && !store.hiddenOpen)
-                    const SliverToBoxAdapter(
-                      child: Column(children: [SetUpCard(), AddressRow()]),
-                    ),
-                  if (chats.isEmpty)
-                    SliverFillRemaining(hasScrollBody: false, child: _Empty())
-                  else ...[
-                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                    SliverList.builder(
-                      itemCount: chats.length,
-                      itemBuilder: (context, i) => skin.kit.row(
-                        context,
-                        index: i,
-                        last: i == chats.length - 1,
-                        child: _ChatRow(
-                          chats[i],
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ChatScreen(chats[i]),
+  Widget _card(
+    Store store,
+    Skin skin,
+    List<Chat> chats,
+    Map<String, (SeenAs, List<Chat>)> identities,
+    bool dropped,
+  ) => skin.kit.sheet(
+    context,
+    title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
+    child: GestureDetector(
+      onTap: _locking ? _raise : null,
+      onVerticalDragEnd: !_locking
+          ? null
+          : (d) {
+              if ((d.primaryVelocity ?? 0) < 0) _raise();
+            },
+      child: AbsorbPointer(
+        absorbing: dropped,
+        child: CustomPaint(
+          // Only Bubble draws behind its text.
+          painter: store.hiddenOpen && skin.kit is BubbleKit
+              ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
+              : null,
+          child: CustomScrollView(
+            key: ObjectKey(_filter),
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            slivers: [
+              if (store.hiddenOpen)
+                SliverToBoxAdapter(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      // In the colours of the sheet, not of the page.
+                      child: Builder(
+                        builder: (context) {
+                          final skin = context.skin;
+                          return TextButton.icon(
+                            onPressed: store.lock,
+                            style: TextButton.styleFrom(
+                              foregroundColor: skin.ink,
+                              backgroundColor: skin.card,
+                              shape: skin.pill(40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                              ),
                             ),
-                          ),
-                          onLongPress: () => _options(chats[i]),
-                        ),
+                            icon: CuteIcon(
+                              Cute.unlock,
+                              size: 22,
+                              color: skin.accent,
+                            ),
+                            label: const Text('Lock now'),
+                          );
+                        },
                       ),
                     ),
-                    if (!store.hiddenOpen) ...const [
-                      SliverToBoxAdapter(child: SetUpCard()),
-                      SliverToBoxAdapter(child: AddressRow()),
-                      SliverToBoxAdapter(child: _InviteRow()),
-                    ],
-                  ],
+                  ),
+                ),
+              if (chats.isEmpty && !store.hiddenOpen)
+                const SliverToBoxAdapter(
+                  child: Column(children: [SetUpCard(), AddressRow()]),
+                ),
+              if (chats.isEmpty)
+                SliverFillRemaining(hasScrollBody: false, child: _Empty())
+              else ...[
+                if (_filter.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _IdentityFilter(identities, _filter, _select),
+                  )
+                else
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                SliverList.builder(
+                  itemCount: chats.length,
+                  itemBuilder: (context, i) => skin.kit.row(
+                    context,
+                    index: i,
+                    last: i == chats.length - 1,
+                    child: _ChatRow(
+                      chats[i],
+                      showBadge: _filter.length != 1,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => ChatScreen(chats[i])),
+                      ),
+                      onLongPress: () => _options(chats[i]),
+                    ),
+                  ),
+                ),
+                if (!store.hiddenOpen) ...const [
+                  SliverToBoxAdapter(child: SetUpCard()),
+                  SliverToBoxAdapter(child: AddressRow()),
+                  SliverToBoxAdapter(child: _InviteRow()),
+                ],
+                if (_filter.isEmpty && identities.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _IdentityFilter(identities, _filter, _select),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// An empty selection includes requests and chats without an active identity.
+class _IdentityFilter extends StatefulWidget {
+  final Map<String, (SeenAs, List<Chat>)> identities;
+  final Set<String> selected;
+  final ValueChanged<Set<String>> select;
+  const _IdentityFilter(this.identities, this.selected, this.select);
+
+  @override
+  State<_IdentityFilter> createState() => _IdentityFilterState();
+}
+
+class _IdentityFilterState extends State<_IdentityFilter> {
+  Set<String> _draft = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final entries = widget.identities.values.toList()
+      ..sort(
+        (a, b) => a.$1.name.toLowerCase().compareTo(b.$1.name.toLowerCase()),
+      );
+    final chosen = [
+      for (final (me, _) in entries)
+        if (widget.selected.contains(me.localId)) me,
+    ];
+    final all = chosen.isEmpty;
+    final title = all
+        ? 'All identities'
+        : chosen.map((me) => me.name).join(', ');
+    final width = min(214.0, MediaQuery.sizeOf(context).width - 125);
+    return MenuAnchor(
+      onOpen: () => setState(() => _draft = {...widget.selected}),
+      menuChildren: [
+        MenuItemButton(
+          onPressed: () => widget.select({}),
+          leadingIcon: Icon(Icons.people_outline, color: skin.accent),
+          child: Text('All identities', style: skin.rowTitle),
+        ),
+        for (final (me, chats) in entries)
+          CheckboxMenuButton(
+            value: _draft.contains(me.localId),
+            closeOnActivate: false,
+            onChanged: (yes) => setState(() {
+              if (yes == true) {
+                _draft.add(me.localId);
+              } else {
+                _draft.remove(me.localId);
+              }
+            }),
+            child: SizedBox(
+              width: width,
+              child: Row(
+                children: [
+                  ChatIdentityPicture(
+                    me,
+                    group: chats.first.group != null,
+                    size: 32,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          me.name,
+                          style: skin.rowTitle,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          '${chats.length} ${chats.length == 1 ? 'chat' : 'chats'} · ${chats.first.title}',
+                          style: skin.rowNote,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
+        MenuItemButton(
+          onPressed: () => widget.select({..._draft}),
+          leadingIcon: Icon(Icons.check_rounded, color: skin.accent),
+          child: Text(
+            'Show chats',
+            style: skin.rowTitle.copyWith(color: skin.accent),
+          ),
         ),
-      );
+      ],
+      builder: (context, menu, _) => InkWell(
+        onTap: () => menu.isOpen ? menu.close() : menu.open(),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: all ? 12 : 4),
+          child: Row(
+            children: [
+              if (chosen.length == 1)
+                ChatIdentityPicture(
+                  chosen.single,
+                  group:
+                      widget
+                          .identities[chosen.single.localId]!
+                          .$2
+                          .first
+                          .group !=
+                      null,
+                  size: 34,
+                )
+              else
+                skin.kit.inviteMark(
+                  context,
+                  all ? 54 : 34,
+                  icon: CuteIcon(Cute.profile, size: 25, color: skin.accent),
+                ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  title,
+                  style: skin.rowTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(Icons.expand_more_rounded, color: skin.accent),
+              if (!all)
+                IconButton(
+                  tooltip: 'Show all chats',
+                  onPressed: () => widget.select({}),
+                  icon: Icon(Icons.close_rounded, color: skin.muted),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-/// The last row of the list, lined up with the chats above it.
+/// Invite friends, lined up with the chats above it.
 class _InviteRow extends StatelessWidget {
   const _InviteRow();
 
@@ -404,7 +577,7 @@ class _InviteRow extends StatelessWidget {
     return context.skin.kit.row(
       context,
       index: -1,
-      last: true,
+      last: false,
       // In the colours of the row, which may differ from the page's.
       child: Builder(
         builder: (row) {
@@ -606,7 +779,13 @@ class _FlyingDots extends CustomPainter {
 class _ChatRow extends StatelessWidget {
   final Chat chat;
   final VoidCallback onTap, onLongPress;
-  const _ChatRow(this.chat, {required this.onTap, required this.onLongPress});
+  final bool showBadge;
+  const _ChatRow(
+    this.chat, {
+    required this.showBadge,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -676,7 +855,7 @@ class _ChatRow extends StatelessWidget {
                 clipBehavior: Clip.none,
                 children: [
                   chat.hidden ? _HiddenPicture(picture) : picture,
-                  if (me != null)
+                  if (showBadge && me != null)
                     Positioned(
                       right: -6,
                       bottom: -5,

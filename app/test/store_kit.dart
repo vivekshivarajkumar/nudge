@@ -32,6 +32,8 @@ class _File implements File {
   @override
   final String path;
   _File(this._all, this.path);
+  @override
+  Uri get uri => Uri.file(path);
   List<int> get _data =>
       _all[path] ?? (throw FileSystemException('No such file', path));
 
@@ -110,6 +112,11 @@ class _Folder implements Directory {
   @override
   final String path;
   _Folder(this._all, this.path);
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => Stream.fromIterable(_in.toList().map((p) => _File(_all, p)));
   Iterable<String> get _in => _all.keys.where((k) => k.startsWith('$path/'));
 
   @override

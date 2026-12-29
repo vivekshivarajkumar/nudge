@@ -121,7 +121,23 @@ class Phone {
     return [...packs, if (single.isNotEmpty) ('', single)];
   }
 
-  /// One photo, empty when it could not be read, null when none was chosen.
+  static Future<bool> protectMedia(bool active) async =>
+      await _ask<bool>('protectMedia', active) ?? false;
+  static Future<List?> videoInfo(Uint8List bytes) =>
+      _ask<List>('videoInfo', bytes);
+  static Future<int?> startVideo(Uint8List bytes, {required bool limited}) =>
+      _ask<int>('startVideo', {'bytes': bytes, 'limited': limited});
+  static Future<List?> videoControl(
+    int id,
+    String action, [
+    int position = 0,
+  ]) => _ask<List>('videoControl', {
+    'id': id,
+    'action': action,
+    'position': position,
+  });
+
+  /// One file, false when it could not be read, null when none was chosen.
   static Future<Object?> pickDocument() => _ask<Object>('pickDocument');
   static Future<bool?> saveDocument(String name, Uint8List bytes) =>
       _ask<bool>('saveDocument', {'name': name, 'bytes': bytes});

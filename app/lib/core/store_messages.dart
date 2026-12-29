@@ -138,7 +138,35 @@ extension MessageActions on Store {
     _editNote(c, from, NoteKind.edited, '${m.id}|$version');
   }
 
+  bool attachmentAvailable(Chat c, Message m) =>
+      !_over && !_emptying && _available(c, m) && m.kind == MsgKind.document;
+
+  /// Reserve the opening only after successful verification and decoding.
+  /// The viewer waits for the write before exposing any pixels.
+  Future<bool> openMedia(Chat c, Message m, Uint8List bytes) async {
+    final doc = m.document;
+    if (doc == null ||
+        doc.views == 0 ||
+        m.mine ||
+        m.exhausted ||
+        !attachmentAvailable(c, m) ||
+        !doc.matches(bytes)) {
+      return false;
+    }
+    m.countOpening();
+    try {
+      await _commit();
+    } catch (_) {
+      // The write may have partially succeeded. Keep the reservation in
+      // memory and fail closed, without displaying the image.
+      return false;
+    }
+    if (m.exhausted && !_filesInUse.contains(m.id)) await files?.remove(m.id);
+    return attachmentAvailable(c, m);
+  }
+
   bool canForward(Chat c, Message m) =>
+      (m.document?.views ?? 0) == 0 &&
       !m.blurred &&
       m.doubt == null &&
       _available(c, m) &&

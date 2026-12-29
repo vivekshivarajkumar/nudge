@@ -1889,11 +1889,18 @@ class Store extends ChangeNotifier {
   Chat? chatById(String id) =>
       _chats.where((c) => c.id == id && (hiddenOpen || !c.hidden)).firstOrNull;
 
-  Future<bool> sendDocument(Chat c, String name, Uint8List bytes) async {
+  Future<bool> sendDocument(
+    Chat c,
+    String name,
+    Uint8List bytes, {
+    int views = 0,
+  }) async {
     final storage = files;
     if (storage == null ||
         bytes.isEmpty ||
         bytes.length > DocumentRef.limit ||
+        views < 0 ||
+        views > DocumentRef.maxViews ||
         !c.open ||
         c.sealed ||
         c.isDemo ||
@@ -1908,7 +1915,7 @@ class Store extends ChangeNotifier {
           c,
           Message(
             MsgKind.document,
-            DocumentRef.of(name, bytes).toString(),
+            DocumentRef.of(name, bytes, views: views).toString(),
             mine: true,
             id: id,
           ),
@@ -2057,6 +2064,7 @@ class Store extends ChangeNotifier {
     }
     // A voice message is named after its message, which only the two of you know.
     final file = p.isMessageFile ? p.file : _fileOf(p.from, p.file);
+    if (p.isMessageFile && c.message(file)?.exhausted == true) return;
     if (c.sealed) _secretFiles.add(file);
     await files?.savePart(
       file,
@@ -3045,7 +3053,8 @@ class Store extends ChangeNotifier {
       return; // it stays where it is until the vault opens
     }
     for (final m in c.messages.where(
-      (m) => m.kind == MsgKind.voice || m.kind == MsgKind.document,
+      (m) =>
+          m.kind == MsgKind.voice || m.kind == MsgKind.document && !m.exhausted,
     )) {
       final (id, parts) = m.file!;
       await files?.settle(id, parts, secret: true);
@@ -3065,7 +3074,9 @@ class Store extends ChangeNotifier {
     for (final c in [..._chats.where((c) => !c.sealed)]) {
       for (final m in [
         ...c.messages.where(
-          (m) => m.kind == MsgKind.voice || m.kind == MsgKind.document,
+          (m) =>
+              m.kind == MsgKind.voice ||
+              m.kind == MsgKind.document && !m.exhausted,
         ),
       ]) {
         final (id, parts) = m.file!;

@@ -21,6 +21,7 @@ import '../core/phone.dart';
 import '../core/theme.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
+import '../looks/look_chooser.dart';
 import '../widgets/common.dart';
 import '../widgets/nudge_orb.dart';
 import 'battery_page.dart';
@@ -221,6 +222,13 @@ class ProfileScreen extends StatelessWidget {
                       _Card(
                         title: 'App',
                         children: [
+                          if (!store.hiddenOpen)
+                            _Row(
+                              Cute.palette,
+                              'Theme',
+                              note: store.kit.group.label,
+                              onTap: () => showLooks(context),
+                            ),
                           _Row(
                             Cute.profile,
                             'Dark mode',

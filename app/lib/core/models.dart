@@ -253,9 +253,24 @@ class Message {
     this.wrote = wrote ?? _at;
   }
 
+  /// Local only. A view never produces a read receipt or a network message.
+  int _opened = 0;
+  int get opened => _opened;
+  void countOpening() {
+    _opened++;
+    saved = false;
+  }
+
+  DocumentRef? get document =>
+      kind == MsgKind.document ? DocumentRef.parse(body) : null;
+  bool get exhausted {
+    final limit = document?.views ?? 0;
+    return limit > 0 && opened >= limit;
+  }
+
   /// The file it needs and how many pieces that has.
   (String, int)? get file => switch (kind) {
-    MsgKind.document => (id, DocumentRef.parse(body)?.parts ?? 0),
+    MsgKind.document => exhausted ? null : (id, document?.parts ?? 0),
     MsgKind.voice => (id, Voice.parse(body)?.parts ?? 0),
     MsgKind.added => switch (AddedRef.parse(body)) {
       final r? => (r.file, r.parts),
@@ -273,6 +288,7 @@ class Message {
   Map<String, dynamic> toJson() => {
     'k': kind.name,
     'b': original,
+    if (opened > 0) 'opened': opened,
     if (edits.isNotEmpty) 'edits': [for (final e in edits) e.toJson()],
     if (audience.isNotEmpty) 'audience': audience.toList(),
     'm': mine,
@@ -325,6 +341,7 @@ class Message {
           late: Late.values[j['lt'] ?? 0],
           tor: j['tr'],
         )
+        .._opened = j['opened'] ?? 0
         ..edits = [
           for (final e in j['edits'] ?? const []) MessageEdit.fromJson(e),
         ]

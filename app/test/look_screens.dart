@@ -340,7 +340,8 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
     [],
     (t, s) async {
       s.transport = QuietLine();
-      await _push((s) => FriendPage(s.chatById('demo-meera')!))(t, s);
+      final friend = s.addFriend(QuietLine.invite)!..name = 'Asha';
+      await _push((s) => FriendPage(friend))(t, s);
       expect(find.text('They see you as Disco Otter'), findsOneWidget);
     },
   ),

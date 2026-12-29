@@ -38,6 +38,7 @@ import '../links/gif_card.dart';
 import '../links/video_link.dart';
 import '../widgets/common.dart';
 import 'add_friend.dart';
+import 'attachments.dart';
 import 'scan_friend.dart' show IdBlocks;
 import 'chat_themes.dart';
 import '../voice/recorder.dart';
@@ -97,63 +98,37 @@ class _ChatIdentity extends StatelessWidget {
         : group
         ? 'In ${chat.title} you’re '
         : '${chat.title} knows you as ';
-    final text = skin.rowNote.copyWith(fontSize: 12.5, color: skin.ink);
-    return Material(
-      color: skin.card,
-      child: InkWell(
-        onTap: () async {
-          final value = await askText(
-            context,
-            'Rename in all chats and groups using this identity?',
-            initial: me.name,
-            button: 'Rename',
-          );
-          if (!context.mounted ||
-              value == null ||
-              store.displayedIdentity(chat)?.person != me) {
-            return;
-          }
-          try {
-            if (await store.renameIdentity(me, value)) return;
-          } on Exception {
-            // Keep the current chat open if saving failed.
-          }
-          if (context.mounted) {
-            toast(context, 'Couldn’t rename this identity. Try again.');
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Row(
-            children: [
-              ChatIdentityPicture(me, group: group, size: 20),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text.rich(
+    final line = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                text: prefix,
+                children: [
                   TextSpan(
-                    text: prefix,
-                    children: [
-                      TextSpan(
-                        text: me.name,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                    text: me.name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  style: text,
-                  maxLines: compact ? 1 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  semanticsLabel: group
-                      ? 'In ${chat.title} you’re ${me.name}. Rename identity'
-                      : '${chat.title} knows you as ${me.name}. Rename identity',
-                ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Icon(Icons.edit_outlined, size: 17, color: skin.muted),
-            ],
+              style: skin.rowNote.copyWith(fontSize: 12.5, color: skin.ink),
+              textAlign: TextAlign.center,
+              maxLines: compact ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+              semanticsLabel: group
+                  ? 'In ${chat.title} you’re ${me.name}'
+                  : '${chat.title} knows you as ${me.name}',
+            ),
           ),
-        ),
+          const SizedBox(width: 7),
+          ChatIdentityPicture(me, group: group, size: 20),
+        ],
       ),
     );
+    return Material(color: skin.card, child: line);
   }
 }
 
@@ -274,16 +249,13 @@ class _ChatScreenState extends State<ChatScreen>
     if (!mounted || file == null) return;
     if (file case [final String raw, final Uint8List bytes]) {
       final name = DocumentRef.clean(raw);
-      if (!await confirm(
-        context,
-        'Send $name?',
-        'Share this file with ${chat.title}? Copies saved outside Nudge will remain after messages expire.',
-        'Send',
-      )) {
-        return;
-      }
-      if (!mounted) return;
-      final sent = await _store.sendDocument(chat, name, bytes);
+      final views = await Navigator.of(context).push<int>(
+        MaterialPageRoute(
+          builder: (_) => AttachmentViewer(chat, picked: bytes, name: name),
+        ),
+      );
+      if (!mounted || views == null) return;
+      final sent = await _store.sendDocument(chat, name, bytes, views: views);
       if (!sent && mounted) toast(context, 'Could not send the file');
     } else {
       toast(context, 'Choose a non-empty file up to 600 KB');
@@ -655,15 +627,6 @@ class _ChatScreenState extends State<ChatScreen>
                             onTap: chat.request ? null : _openFriend,
                           ),
                         ),
-                        if (Phone.android && chat.open && !chat.isDemo)
-                          IconButton(
-                            tooltip: 'Send a file',
-                            icon: Icon(
-                              Icons.attach_file,
-                              color: skin.onBackdrop,
-                            ),
-                            onPressed: _attach,
-                          ),
                         if (!chat.request) ...[
                           RoundButton.onColor(
                             Cute.search,
@@ -780,6 +743,7 @@ class _ChatScreenState extends State<ChatScreen>
                       focus: _focus,
                       trayOpen: _tray,
                       onToggleTray: _toggleTray,
+                      onAttach: Phone.android && !chat.isDemo ? _attach : null,
                       onSend: _sendText,
                       onWords: (style) {
                         _send(
@@ -1346,6 +1310,7 @@ class _Composer extends StatelessWidget {
   /// Asks the keyboard to learn nothing from what is written here.
   final bool secret;
   final VoidCallback onToggleTray, onSend;
+  final VoidCallback? onAttach;
   final ValueChanged<String> onSuggestion, onEmoji;
   final ValueChanged<WordStyle> onWords;
   const _Composer({
@@ -1355,6 +1320,7 @@ class _Composer extends StatelessWidget {
     required this.focus,
     required this.trayOpen,
     required this.onToggleTray,
+    required this.onAttach,
     required this.onSend,
     required this.onSuggestion,
     required this.onEmoji,
@@ -1500,6 +1466,16 @@ class _Composer extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            if (onAttach != null && !recorder.on)
+                              IconButton(
+                                tooltip: 'Send a file',
+                                icon: Icon(
+                                  Icons.attach_file_rounded,
+                                  size: 22,
+                                  color: skin.muted,
+                                ),
+                                onPressed: onAttach,
+                              ),
                             if (Phone.android &&
                                 (recorder.on || text.text.trim().isEmpty))
                               MicButton(recorder)
@@ -1800,30 +1776,7 @@ class _Bubble extends StatelessWidget {
       spacing: 10,
       children: [
         if (m.kind == MsgKind.document)
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: m.mine ? skin.onStrong : skin.ink,
-            ),
-            icon: const Icon(Icons.save_alt),
-            label: Text(
-              DocumentRef.parse(m.body)!.name,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            onPressed: () async {
-              final ref = DocumentRef.parse(m.body)!;
-              final bytes = await StoreScope.read(context).files
-                  ?.read(m.id, ref.parts);
-              if (!context.mounted) return;
-              if (bytes == null || !ref.matches(bytes)) {
-                return toast(context, 'File incomplete or unavailable');
-              }
-              final saved = await Phone.saveDocument(ref.name, bytes);
-              if (context.mounted && saved != null) {
-                toast(context, saved ? 'File saved' : 'Could not save file');
-              }
-            },
-          )
+          AttachmentTile(chat, m, key: ValueKey(m.id))
         else if (voice != null)
           VoiceTile(m.id, voice, mine: m.mine)
         else

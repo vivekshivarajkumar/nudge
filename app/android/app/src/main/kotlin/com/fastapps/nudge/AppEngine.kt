@@ -71,6 +71,17 @@ object AppEngine {
                         result.success(null)
                     }
                     "pickStickers" -> StickerImport.pick(VoiceRecorder.screen.get(), result)
+                    "protectMedia" -> {
+                        val screen = VoiceRecorder.screen.get() as? MainActivity
+                        screen?.protectMedia(call.arguments as Boolean)
+                        result.success(screen != null)
+                    }
+                    "videoInfo" -> ChatVideo.inspect(call.arguments as ByteArray, result)
+                    "startVideo" -> ChatVideo.start(made.renderer,
+                        call.argument<ByteArray>("bytes")!!, call.argument<Boolean>("limited")!!, result)
+                    "videoControl" -> result.success(ChatVideo.control(
+                        call.argument<Number>("id")!!.toLong(), call.argument<String>("action")!!,
+                        call.argument<Int>("position") ?: 0))
                     "pickDocument" -> ChatDocument.choose(VoiceRecorder.screen.get(), result, null, null)
                     "saveDocument" -> ChatDocument.choose(VoiceRecorder.screen.get(), result,
                         call.argument<String>("name"), call.argument<ByteArray>("bytes")!!)

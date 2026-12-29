@@ -18,9 +18,9 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.3
+## Turning Keys 1.5 in Nudge 5.0.4
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/44) is Nudge 5.0.3, build 44. It requires a matching Turning Keys 1.5 relay.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/45) is Nudge 5.0.4, build 45. It requires a matching Turning Keys 1.5 relay.
 
 **Upgrading from an initialized 5.0.x installation keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
 
@@ -83,8 +83,8 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - Long-press a message and choose **Forward** to send a single copy. Check the destination and the name you will use before confirming.
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- The small circle on the bottom right of a chat picture shows the identity you use in that conversation. Tap either picture to open the chat.
-- To browse themes, tap the arrow beside **Nudge**, double-tap **Nudge** or tap **Chats** again while it is selected. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
+- The small circle on the bottom right of a chat picture shows the identity you use in that conversation. Tap either picture to open the chat. Under **Invite your people**, open **All identities** to filter by one or more names. Tap **×** to clear the filter.
+- To browse themes, tap the arrow beside **Nudge** or go to **Profile → App → Theme**. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
 - In Bubble, tap the multicoloured circle to choose a colour. Swipe up over the colours or the chat list to close the panel and keep your choice.
 - Tap the palette in a chat for a theme you both see.
 - Tap the grid beside a sticker, GIF, video preview, large emoji or lettering to cover just that message on this phone. Illustrated themes use their own patterns. Plain chats use a grid. Tap the eye to reveal it again. Anyone who can open the chat can undo the cover.
@@ -106,7 +106,8 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - **On the phone:** chats and media are stored encrypted. Nothing protects what is on screen or in the memory of a hacked phone.
 - **Dates:** a friend can shift a message's time by up to about an hour, and further if they also control the server.
 - **Privacy defaults** in Profile control online status, last seen, typing, read and delivery receipts. All five start off. Open **Chat privacy** from a friend or group to inherit or override each one. Internal acknowledgements and automatic key renewal stay on.
-- **Files** up to 600,000 bytes can be sent in chats and groups. A copy you save outside Nudge stays there when the original disappears.
+- **Files** up to 600,000 bytes can be sent in chats and groups. Tap the paperclip beside the message field to preview before sending. Tap a video to play it. A copy you save outside Nudge stays there when the original disappears.
+- **Limited photos and videos** can be opened one, two or three times per recipient in updated Nudge. Closing the viewer or leaving the app ends a view. In the Android viewer, screenshots, saving and forwarding are disabled. Another camera or a modified client can still make a copy. Send regular files if the recipient uses an older app.
 
 Nudge's own parts, including the ratchet and groups, have not been reviewed by anybody outside, so avoid high-risk use.
 

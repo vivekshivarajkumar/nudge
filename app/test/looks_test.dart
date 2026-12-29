@@ -16,7 +16,6 @@ import 'package:nudge/looks/all_looks.dart';
 import 'package:nudge/looks/look_chooser.dart';
 import 'package:nudge/looks/look_kit.dart';
 import 'package:nudge/widgets/cute_icons.dart';
-import 'package:nudge/widgets/wordmark.dart';
 
 import 'look_screens.dart';
 
@@ -89,6 +88,7 @@ void main() {
     const own = {
       'chat_themes.dart', 'theme_art.dart', 'kylo_cover.dart', //
       'scan_friend.dart', 'verify_contact.dart',
+      'attachments.dart', 'attachment_video.dart',
       'friend_page.dart', 'reactions.dart', 'log_out.dart', 'chats_screen.dart',
       'profile_screen.dart', 'group_page.dart', 'group_code.dart',
     };
@@ -421,6 +421,24 @@ void main() {
     });
   }
 
+  testWidgets('Profile opens the same theme chooser from App', (t) async {
+    phone(t, ratio: 1);
+    final s = (await t.runAsync(() => lookStore(allLooks.first)))!;
+    await t.pumpWidget(lookApp(s));
+    await settle(t);
+    await t.tap(find.text('Profile').last);
+    await settle(t);
+    await t.ensureVisible(find.text('Theme'));
+    await settle(t);
+    await t.tap(find.text('Theme'));
+    await settle(t);
+    expect(find.byType(LookChooser), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(t, 1600);
+    expect(find.byType(LookChooser), findsNothing);
+    expect(find.text('Dark mode'), findsOneWidget);
+  });
+
   testWidgets('swipe to a look and tap it; going back changes nothing', (
     t,
   ) async {
@@ -433,9 +451,7 @@ void main() {
     await t.drag(find.byType(ChatsScreen), const Offset(0, 320));
     await settle(t);
     expect(find.byType(LookChooser), findsNothing);
-    await t.tap(find.byType(Wordmark));
-    await t.pump(const Duration(milliseconds: 80));
-    await t.tap(find.byType(Wordmark));
+    await t.tap(find.byTooltip('Choose theme'));
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     if (allLooks.length > 1) {
@@ -463,7 +479,7 @@ void main() {
     expect(s.look, shownLooks[1]);
     await t.tap(find.byTooltip('Close colours'));
     await settle(t);
-    await t.tap(find.text('Chats').last);
+    await t.tap(find.byTooltip('Choose theme'));
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     await t.tapAt(const Offset(195, 400));

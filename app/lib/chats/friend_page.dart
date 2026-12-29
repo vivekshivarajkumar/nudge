@@ -37,6 +37,35 @@ Future<bool> askBlock(BuildContext context, Chat chat) async {
   return true;
 }
 
+/// Rename our own identity wherever it is used. The friend's nickname
+/// is a separate setting and applies only to this conversation.
+Future<void> renameChatIdentity(
+  BuildContext context,
+  Chat chat,
+  SeenAs me,
+) async {
+  final store = StoreScope.read(context);
+  final value = await askText(
+    context,
+    'Rename in all chats and groups using this identity?',
+    initial: me.name,
+    button: 'Rename',
+  );
+  if (!context.mounted ||
+      value == null ||
+      store.displayedIdentity(chat)?.person != me) {
+    return;
+  }
+  try {
+    if (await store.renameIdentity(me, value)) return;
+  } on Exception {
+    // Keep the current page open if saving failed.
+  }
+  if (context.mounted) {
+    toast(context, 'Couldn’t rename this identity. Try again.');
+  }
+}
+
 /// A friend: their face, their name, and what you call each other.
 class FriendPage extends StatelessWidget {
   final Chat chat;
@@ -289,17 +318,35 @@ class FriendPage extends StatelessWidget {
                           child: Column(
                             children: [
                               card([
-                                if (store.seenAs(chat) case final me?) ...[
+                                if (store.displayedIdentity(chat)?.person
+                                    case final me?)
                                   ListTile(
                                     leading: skin.kit.picture(
                                       context,
                                       Person(me.face, me.name),
                                       24,
                                     ),
-                                    title: Text('They see you as ${me.name}'),
+                                    title: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            'They see you as ${me.name}',
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Tooltip(
+                                          message: 'Rename identity',
+                                          child: Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                            color: skin.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    onTap: () =>
+                                        renameChatIdentity(context, chat, me),
                                   ),
-                                  divider(),
-                                ],
                                 ListTile(
                                   leading: CuteIcon(
                                     Cute.edit,

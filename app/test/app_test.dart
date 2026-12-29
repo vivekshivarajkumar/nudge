@@ -992,6 +992,11 @@ void main() {
       );
       await t.tap(tab);
       await t.pumpAndSettle();
+      final character = find.byWidgetPredicate(
+        (w) => w is NudgeOrb && w.size == 40 && w.mood == OrbMood.wink,
+      );
+      expect(character, findsOneWidget);
+      expect(t.getCenter(character).dy, closeTo(t.getCenter(tab.first).dy, 2));
       expect(find.text('Yours'), findsNothing);
       expect(find.text('Recents'), findsNothing);
       expect(find.text('Your stickers'), findsNothing);
@@ -1285,7 +1290,7 @@ void main() {
     );
     await t.pump(const Duration(seconds: 1));
     await t.pump(const Duration(seconds: 1)); // it slides open
-    final tor = find.text('Hide my IP address');
+    final tor = find.text('Hide my IP through Tor');
     final time = find.text('Get nudges on time');
     final seen = find.text('Read receipts');
     Future<void> press(Finder row) async {
@@ -1299,7 +1304,8 @@ void main() {
     await press(tor);
     expect(s.profile.hideAddress, isTrue);
     expect(Profile.fromJson(s.profile.toJson()).hideAddress, isTrue);
-    expect(find.text('Connecting through Tor'), findsOneWidget);
+    expect(find.text('Connecting through Tor'), findsNothing);
+    expect(t.widget<Text>(tor).maxLines, 1);
     await press(tor);
     expect(s.profile.hideAddress, isFalse);
     await press(time);
@@ -1471,11 +1477,18 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
-    // A single tap on the wordmark does nothing. Re-select Chats for themes.
+    // Only the arrow opens themes.
+    await t.tap(find.byType(Wordmark));
+    await t.pump(const Duration(milliseconds: 80));
     await t.tap(find.byType(Wordmark));
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
     await t.tap(find.text('Chats'));
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tap(find.text('Chats'));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(LookChooser), findsNothing);
+    await t.tap(find.byTooltip('Choose theme'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsOneWidget);

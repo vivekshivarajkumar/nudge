@@ -38,6 +38,7 @@ class AddressRow extends StatelessWidget {
           return MergeSemantics(
             child: Semantics(
               toggled: on,
+              hint: addressNote(store),
               child: InkWell(
                 onTap: () => store.hideAddress(!on),
                 child: Padding(
@@ -59,13 +60,14 @@ class AddressRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 14),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Hide my IP address', style: skin.rowTitle),
-                            const SizedBox(height: 2),
-                            Text(addressNote(store), style: skin.rowNote),
-                          ],
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            'Hide my IP through Tor',
+                            style: skin.rowTitle,
+                            maxLines: 1,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),

@@ -301,7 +301,8 @@ void main() {
       line.now = null;
       store.saveProfile((_) {});
       await t.pump();
-      expect(find.textContaining('They see you as'), findsNothing);
+      expect(find.text('They see you as Asha'), findsOneWidget);
+      expect(find.byTooltip('Rename identity'), findsOneWidget);
       await close(t);
     });
   });

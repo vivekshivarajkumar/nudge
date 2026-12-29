@@ -276,6 +276,36 @@ void main() {
         for (final c in store.visibleChats) store.seenAs(c)?.localId ?? '',
       ]);
       expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
+      final filter = find.text('All identities');
+      await t.ensureVisible(filter);
+      await t.pumpAndSettle();
+      expect(
+        t.getCenter(filter).dy,
+        greaterThan(t.getCenter(find.text('Invite your people')).dy),
+      );
+      await t.tap(filter);
+      await t.pumpAndSettle();
+      expect(find.text('Star Wolf'), findsNothing);
+      await t.tap(find.text('Groovy Bagel'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Show chats'));
+      await t.pumpAndSettle();
+      expect(find.text('Rahul'), findsNothing);
+      expect(find.text('Minty Bubble'), findsOneWidget);
+      expect(find.text('Film Guys'), findsOneWidget);
+      expect(shownIds(), ['bagel']);
+      await t.tap(find.text('Groovy Bagel'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Asha'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Show chats'));
+      await t.pumpAndSettle();
+      expect(find.text('Rahul'), findsOneWidget);
+      expect(find.text('Asha, Groovy Bagel'), findsOneWidget);
+      expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
+      await t.tap(find.byTooltip('Show all chats'));
+      await t.pumpAndSettle();
+      expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
       expect(store.seenAs(b), isNull);
       expect(store.seenAs(group)!.localId, known.localId);
       expect(store.seenAs(a)!.localId, known.localId);
@@ -490,11 +520,16 @@ void main() {
       expect(store.seenAs(group)!.localId, 'one');
       await close(t);
       await show(t, ChatScreen(a));
-      await t.tap(find.text('Rahul knows you as VK', findRichText: true));
+      await tap(t, 'Rahul');
+      expect(find.text('They see you as VK'), findsOneWidget);
+      await t.tap(find.byTooltip('Rename identity'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField), 'Vivek');
       await tap(t, 'Rename');
       expect(store.seenAs(a)!.name, 'Vivek');
+      expect(find.text('They see you as Vivek'), findsOneWidget);
+      expect(a.name, 'Rahul');
+      expect(a.nick, isNull);
       expect(group.group!.myself!.name, 'Vivek');
       expect(store.seenAs(b)!.name, 'VK');
       await close(t);
@@ -576,6 +611,35 @@ void main() {
     await close(t);
   });
 
+  testWidgets(
+    'group identity follows the name and edits from the member list',
+    (t) async {
+      await start(t);
+      final chat = (await store.createGroup(
+        'Film Guys',
+        as: (localId: 'star', name: 'Star Wolf', face: 'mix-92047~9'),
+      ))!;
+      await show(t, ChatScreen(chat));
+      final text = find.text(
+        'In Film Guys you’re Star Wolf',
+        findRichText: true,
+      );
+      expect(
+        t.getTopLeft(find.byType(ChatIdentityPicture)).dx,
+        greaterThan(t.getTopRight(text).dx),
+      );
+      expect(find.byIcon(Icons.edit_outlined), findsNothing);
+      await tap(t, 'Film Guys');
+      await t.tap(find.byTooltip('Rename identity'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField), 'Star Fox');
+      await tap(t, 'Rename');
+      expect(chat.group!.myself!.name, 'Star Fox');
+      expect(chat.title, 'Film Guys');
+      await close(t);
+    },
+  );
+
   testWidgets('identity stays under the header while typing', (t) async {
     await start(t);
     final friend = store.addFriend(inviteOf(made(21).id))!
@@ -592,7 +656,14 @@ void main() {
     );
     expect(label, findsOneWidget);
     expect(find.text('Alias'), findsNothing);
-    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    final picture = find.byType(ChatIdentityPicture);
+    expect(t.getTopLeft(picture).dx, greaterThan(t.getTopRight(label).dx));
+    final center = (t.getTopLeft(label).dx + t.getTopRight(picture).dx) / 2;
+    expect(center, closeTo(t.getCenter(find.byType(ChatScreen)).dx, 1));
+    await t.tap(label);
+    await t.pumpAndSettle();
+    expect(find.text('Rename'), findsNothing);
     final top = t.getTopLeft(label).dy;
     final header = t.getBottomLeft(find.byTooltip('Chat theme')).dy;
     expect(top - header, inInclusiveRange(0, 50));
@@ -612,7 +683,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Profile'), findsNothing);
-    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
     await close(t);
   });
 

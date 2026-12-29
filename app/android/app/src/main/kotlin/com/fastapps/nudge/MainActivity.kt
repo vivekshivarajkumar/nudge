@@ -13,9 +13,31 @@ import io.flutter.embedding.engine.FlutterEngine
 import java.lang.ref.WeakReference
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        // The Flutter engine can outlive an Activity.
+        private var privateViewers = 0
+    }
+
+    private var paused = true
+
+    fun protectMedia(active: Boolean) {
+        // A closing route can briefly overlap the next viewer.
+        privateViewers = maxOf(0, privateViewers + if (active) 1 else -1)
+        refreshProtection()
+    }
+
+    private fun refreshProtection() {
+        if (privateViewers > 0 || (paused && Build.VERSION.SDK_INT < 33)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         intent = asLink(intent)
         super.onCreate(savedInstanceState)
+        refreshProtection()
         // Keep chat content out of Recents without blocking a user's screenshot.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         // The engine may be older than this screen, so Dart cannot ask for it.
@@ -25,12 +47,14 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
-        if (Build.VERSION.SDK_INT < 33) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        paused = true
+        refreshProtection()
         super.onPause()
     }
 
     override fun onResume() {
-        if (Build.VERSION.SDK_INT < 33) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        paused = false
+        refreshProtection()
         super.onResume()
         VoiceRecorder.screen = WeakReference(this)
     }

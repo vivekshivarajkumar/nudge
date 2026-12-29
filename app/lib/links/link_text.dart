@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../chats/add_friend.dart';
 import '../core/identity.dart';
+import '../core/files.dart';
 import '../emoji/emoji_view.dart';
 import 'browser_page.dart';
 
@@ -65,7 +66,7 @@ class _LinkTextState extends State<LinkText> {
   @override
   Widget build(BuildContext context) {
     _forget();
-    return Text.rich(
+    final body = Text.rich(
       TextSpan(
         children: [
           for (final (text, uri) in _parts)
@@ -83,6 +84,50 @@ class _LinkTextState extends State<LinkText> {
         ],
       ),
       style: widget.style,
+    );
+    // Label single media links locally. The full address remains visible and
+    // the site receives no request until someone opens the link.
+    final uri = _parts.singleOrNull?.$2;
+    if (uri == null) return body;
+    final String? name;
+    try {
+      name = uri.pathSegments.lastOrNull;
+    } on FormatException {
+      return body;
+    }
+    if (name == null) return body;
+    final icon = switch (name.split('.').last.toLowerCase()) {
+      'png' ||
+      'jpg' ||
+      'jpeg' ||
+      'gif' ||
+      'webp' ||
+      'bmp' => Icons.photo_outlined,
+      'mp4' || 'webm' || 'mov' || 'm4v' => Icons.movie_outlined,
+      _ => null,
+    };
+    if (icon == null || !name.contains('.')) return body;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: widget.style.color),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                DocumentRef.clean(name),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: widget.style.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        body,
+      ],
     );
   }
 

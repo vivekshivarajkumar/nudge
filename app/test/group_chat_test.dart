@@ -329,6 +329,82 @@ void main() {
     },
   );
 
+  final photo = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  );
+
+  test(
+    'limited photo keeps one replay and rejects invalid and extra openings',
+    () async {
+      largeControl = true;
+      final a = await person('Asha'), b = await person('Ravi');
+      await befriend(a, b);
+      a.store.files = Files(Directory('${dir.path}/a'), a.account);
+      b.store.files = Files(Directory('${dir.path}/b'), b.account);
+      final sent = a.chat(b)!, received = b.chat(a)!;
+      expect(
+        await a.store.sendDocument(sent, 'photo.png', photo, views: 2),
+        isTrue,
+      );
+      await until(() => received.last?.kind == MsgKind.document, 'photo');
+      final m = received.last!;
+      expect(m.document!.views, 2);
+      expect(a.store.canForward(sent, sent.last!), isFalse);
+      expect(b.store.canForward(received, m), isFalse);
+      expect(await a.store.openMedia(sent, sent.last!, photo), isFalse);
+      expect(
+        await b.store.openMedia(received, m, Uint8List(photo.length)),
+        isFalse,
+      );
+      expect(m.opened, 0);
+      expect(await b.store.openMedia(received, m, photo), isTrue);
+      expect(Message.fromJson(m.toJson()).opened, 1);
+      expect(await b.store.files!.read(m.id, 1), photo);
+      expect(
+        await Future.wait([
+          b.store.openMedia(received, m, photo),
+          b.store.openMedia(received, m, photo),
+        ]),
+        [true, false],
+      );
+      expect(Message.fromJson(m.toJson()).exhausted, isTrue);
+      expect(m.file, isNull);
+      expect(await b.store.files!.read(m.id, 1), isNull);
+    },
+  );
+
+  test('group photo openings are independent for each recipient', () async {
+    largeControl = true;
+    final a = await person('Asha'),
+        b = await person('Ravi'),
+        c = await person('Meena');
+    final members = [a, b, c];
+    for (final (i, p) in members.indexed) {
+      p.store.files = Files(Directory('${dir.path}/photos$i'), p.account);
+    }
+    await a.store.createGroup('Study');
+    await enter(a, b);
+    await all([a, b], 2);
+    await enter(a, c);
+    await all(members, 3);
+    expect(
+      await a.store.sendDocument(a.g, 'photo.png', photo, views: 1),
+      isTrue,
+    );
+    final id = a.g.last!.id;
+    await until(
+      () => b.g.message(id) != null && c.g.message(id) != null,
+      'both photos',
+    );
+    final first = b.g.message(id)!, second = c.g.message(id)!;
+    expect(await b.store.openMedia(b.g, first, photo), isTrue);
+    expect(await b.store.openMedia(b.g, first, photo), isFalse);
+    expect(second.opened, 0);
+    expect(await c.store.files!.read(id, 1), photo);
+    expect(await c.store.openMedia(c.g, second, photo), isTrue);
+    expect(await c.store.files!.read(id, 1), isNull);
+  });
+
   test('only the original group author edits, without sending history to later members', () async {
     final a = await person('Asha'),
         b = await person('Ravi'),

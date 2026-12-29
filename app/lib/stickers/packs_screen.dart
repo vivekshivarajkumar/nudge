@@ -4,6 +4,7 @@ import '../chats/pattern_lock.dart' show askWho;
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/nudge_orb.dart';
 import 'added.dart';
 import 'pack_editor.dart';
 import 'pack_tab.dart';
@@ -347,9 +348,28 @@ class _PacksScreenState extends State<PacksScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        'Stickers',
-                        style: skin.kit.heading(skin, 30),
+                      child: Row(
+                        children: [
+                          Transform.rotate(
+                            angle: -.18,
+                            child: const NudgeOrb(
+                              size: 40,
+                              orb: Orb.sunset,
+                              mood: OrbMood.wink,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Stickers',
+                                style: skin.kit.heading(skin, 30),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                       ),
                     ),
                     ValueListenableBuilder<StickerProgress?>(

@@ -21,9 +21,14 @@ const photoLimit = 150000;
 class DocumentRef {
   final String name, digest;
   final int size;
+
+  static const maxViews = 3;
+
+  /// Zero is an ordinary file. Limited media require a supporting client.
+  final int views;
   int get parts => Files.partsOf(size);
   static const limit = mediaLimit;
-  const DocumentRef._(this.name, this.size, this.digest);
+  const DocumentRef._(this.name, this.size, this.digest, this.views);
 
   static String clean(String name) {
     final safe = name
@@ -37,16 +42,20 @@ class DocumentRef {
         : String.fromCharCodes(safe.runes.take(100)).trim();
   }
 
-  factory DocumentRef.of(String name, Uint8List bytes) => DocumentRef._(
-    clean(name),
-    bytes.length,
-    sha256.convert(bytes).toString(),
-  );
+  factory DocumentRef.of(String name, Uint8List bytes, {int views = 0}) {
+    RangeError.checkValueInInterval(views, 0, maxViews, 'views');
+    return DocumentRef._(
+      clean(name),
+      bytes.length,
+      sha256.convert(bytes).toString(),
+      views,
+    );
+  }
 
   bool matches(Uint8List bytes) =>
       bytes.length == size && sha256.convert(bytes).toString() == digest;
   @override
-  String toString() => jsonEncode([name, size, digest]);
+  String toString() => jsonEncode([name, size, digest, if (views != 0) views]);
 
   static DocumentRef? parse(String body) {
     try {
@@ -54,12 +63,19 @@ class DocumentRef {
         final String name,
         final int length,
         final String digest,
+        ...final extra,
       ]) {
-        if (clean(name) == name &&
+        final views = switch (extra) {
+          [] => 0,
+          [final int n] when n >= 1 && n <= maxViews => n,
+          _ => null,
+        };
+        if (views != null &&
+            clean(name) == name &&
             length > 0 &&
             length <= limit &&
             RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)) {
-          return DocumentRef._(name, length, digest);
+          return DocumentRef._(name, length, digest, views);
         }
       }
     } on FormatException {
