@@ -2,8 +2,6 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/identity.dart';
@@ -19,13 +17,11 @@ void main() {
   Group group(String me) => Group(
     me: me,
     name: 'Trip',
-    key: Uint8List(16),
     members: {
       for (final (i, id) in [a, b, c, d].indexed)
         id: Member(
           id,
           card: cards[i],
-          print: Uint8List(32),
           name: 'P$i',
           at: i,
           role: i == 0 ? Role.owner : Role.member,
@@ -37,7 +33,7 @@ void main() {
 
   void remove(Group g, String id) {
     g.change(g.members[id]!, Role.gone);
-    g.rekey(Uint8List(16)..[0] = 7);
+    g.removals++;
     g.revision++;
   }
 
@@ -98,7 +94,7 @@ void main() {
       (m) => m[0]['r'] = Role.member.index,
       (m) => m.removeAt(1),
       (m) => m.add(m.last),
-      (m) => m[1].remove('p'),
+      (m) => m[1]['c'] = m[2]['c'],
       (m) => m.removeLast(),
     ]) {
       final bad = wire(right.list());
@@ -182,7 +178,7 @@ void main() {
   test('it is the same after a restart', () {
     final g = group(a)
       ..link = ids[5]
-      ..key = Uint8List.fromList(List.filled(16, 9))
+      ..removals = 9
       ..outbox.add(Outgoing('x', {'o': 'bye'}, {b, c}));
     final again = Group.fromJson(jsonDecode(jsonEncode(g.toJson())));
     expect(jsonEncode(again.toJson()), jsonEncode(g.toJson()));

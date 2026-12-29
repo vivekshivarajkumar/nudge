@@ -144,15 +144,18 @@ void main() {
       // is only the voice.
       await until(
         () => [a, b, c].every((p) {
-          final box = p.line.boxes.inGroup(of(p).id)!;
           return of(p).group!.outbox.isEmpty &&
               of(p).group!.others.every((m) {
-                final talk = p.line.ratchets.of(box, m.id), r = talk.now;
+                final box = p.line.boxes.pair(of(p).id, m.id);
+                if (box == null || box.people.isEmpty) return false;
+                final talk = p.line.ratchets.of(box, box.people.keys.single),
+                    r = talk.now;
                 return r != null && !r.owes && talk.inDoubt.isEmpty;
               });
         }),
         'the group is quiet',
       );
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       final sizes = {...Wire.sizes};
       // A list with a first answer, which has a check, takes the second length.
       expect({4096, 8192, 16384}.containsAll(sizes), isTrue, reason: '$sizes');
@@ -161,7 +164,7 @@ void main() {
       Wire.sizes.clear();
       a.store.files = Files(Directory('${dir.path}/a'), a.account);
       b.store.files = Files(Directory('${dir.path}/b'), b.account);
-      for (final n in [900, 31000]) {
+      for (final n in [900, partSize + 1]) {
         final sound = [for (var i = 0; i < n; i++) i % 251];
         await a.store.sendVoice(onA, sound, const Duration(seconds: 3), [1, 9]);
         final id = onA.last!.id;
@@ -180,7 +183,7 @@ void main() {
         'bring your umbrellas',
         'Grumpy lobster',
         for (final p in [a, b, c]) of(p).id,
-        base64Encode(of(a).group!.key!),
+        for (final b in a.line.boxes.pairs(of(a).id)) base64Encode(b.secret!),
       ];
       // The search itself finds what is there.
       expect(given(), contains(b.boxes.first.id));

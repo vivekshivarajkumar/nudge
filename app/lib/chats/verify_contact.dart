@@ -100,7 +100,7 @@ class VerifyContactState extends State<VerifyContact> {
         body: Center(child: Text('Verification unavailable')),
       );
     }
-    final peer = m?.id ?? c.id;
+    final peer = m == null ? c.id : store.memberCard(c, m)!.id;
     final both = verified && verifiedMe;
     final wrong = _result == VerifyResult.wrong;
     final (title, note) = switch ((verified, verifiedMe)) {

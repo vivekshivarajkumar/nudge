@@ -16,6 +16,7 @@ import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/vault.dart';
 import 'package:nudge/looks/all_looks.dart';
 import 'package:nudge/splash/fresh_start_screen.dart';
+import 'package:nudge/stickers/added.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 
@@ -123,8 +124,8 @@ void main() {
     // Reproduce the last incompatible storage version.
     final log = await ChatLog.open(Directory('${dir.path}/chats'), me);
     final was = log.saved!;
-    expect(was['system'], 4);
-    await log.save({...was, 'system': 3}..remove('chats'), [
+    expect(was['system'], 5);
+    await log.save({...was, 'system': 4}..remove('chats'), [
       for (final c in was['chats']) Chat.fromJson(c),
     ]);
     await log.close();
@@ -204,6 +205,34 @@ void main() {
     s.goOnline();
     expect((dialed, s.server!.host), (1, 'chat.example.com'));
   });
+
+  test(
+    'a fresh start keeps personal art within the new packet limits',
+    () async {
+      await before();
+      final s = await start();
+      final photo = newId(), sticker = newId();
+      for (final (id, count) in [(photo, 5), (sticker, 20)]) {
+        for (var i = 0; i < count; i++) {
+          await File('${dir.path}/$id.$i').writeAsBytes(
+            me.sealBytes(Uint8List(30000)..fillRange(0, 30000, i)),
+          );
+        }
+      }
+      s.profile.face = 'photo|$photo|5';
+      s.myStickers.add(AddedPack('Art', ['$sticker|20']));
+      await s.beginAgain();
+      final fresh = await start();
+      final face = fresh.profile.face.split('|')[1];
+      final ref = AddedRef.parse(fresh.myStickers.single.stickers.single)!;
+      expect(ref.parts, Part.most);
+      expect((await fresh.files!.read(face, 5))!.length, photoLimit);
+      final data = (await fresh.files!.read(ref.file, ref.parts))!;
+      expect(data.length, mediaLimit);
+      expect(data.last, 19);
+      expect(await fresh.files!.part(sticker, 0), isNull);
+    },
+  );
 
   test('a phone that dies halfway is asked again', () async {
     await before();

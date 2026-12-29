@@ -133,7 +133,16 @@ void main() {
           expect(w, isNot(contains(otter.name)));
           expect(w, isNot(contains(link)));
         }
-        nothingOf(a, joined.group!.me, name: 'Vivian');
+        a.store.send(group, MsgKind.text, 'Private hello');
+        await until(
+          () => joined.messages.any((m) => m.body == 'Private hello'),
+          'group message on a separate endpoint',
+        );
+        nothingOf(
+          a,
+          b.line.boxes.pair(joined.id, group.group!.me)!.id,
+          name: 'Vivian',
+        );
       },
     );
 

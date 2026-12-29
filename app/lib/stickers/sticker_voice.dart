@@ -15,7 +15,7 @@ import '../widgets/common.dart' show toast;
 final _mark = ascii.encode('NUDGEVOX');
 
 /// The most one sticker can be, picture and voice, to fit in a message.
-const _room = Part.most * partSize;
+const _room = mediaLimit;
 
 int _voiceSize(Uint8List file) {
   final end = file.length - _mark.length - 4;

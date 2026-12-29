@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'crypto.dart';
+import 'files.dart';
 import 'mailbox.dart';
 import 'ratchet.dart';
 
@@ -94,6 +95,10 @@ class _Kept {
   _Kept(this.ratchet, this.at);
 }
 
+/// Published by the same encrypted record as the advanced sending state.
+/// The opaque packet is written first so a crash can only orphan ciphertext.
+typedef PendingPacket = ({String id, String wire, Uint8List sealed, int at});
+
 /// Every [Talk], kept encrypted on this phone. It belongs to a pair of IDs,
 /// ours and theirs, and is worth nothing for any other pair. Only call inside
 /// the transport's serial executor.
@@ -116,20 +121,133 @@ class Ratchets {
       }
       _saved[key] = record;
     }
+    final keep = {
+      for (final slot in _saved.keys)
+        for (final v in _pending(slot).values) '$_body${v[1]}',
+    };
+    for (final key in prefs.getKeys().where(
+      (k) => k.startsWith(_body) && !keep.contains(k),
+    )) {
+      prefs.remove(key);
+    }
   }
 
   String _slot(String me, String peer) =>
       '$_prefix${Hmac(sha256, account.sessionKey).convert(ascii.encode('$me$peer'))}';
 
+  bool _closed = false;
+  void close() => _closed = true;
+  static const _body = 'sealed-packet.';
+  static const retryLife = Duration(days: 3);
+  Map<String, dynamic> _pending(String slot) =>
+      Map.from(_saved[slot]?['pending'] ?? const {});
+  Iterable<PendingPacket> pending(
+    Mailbox box,
+    String peer, {
+    String? id,
+    bool setup = false,
+  }) sync* {
+    for (final e in _pending(_slot(box.id, peer)).entries) {
+      if (id != null && e.key != id || setup && !e.key.startsWith('setup.')) {
+        continue;
+      }
+      final v = e.value as List;
+      final wire = v[0] as String, hash = v[1] as String, at = v[2] as int;
+      if ((DateTime.now().millisecondsSinceEpoch - at).abs() >=
+          retryLife.inMilliseconds) {
+        continue;
+      }
+      final encoded = prefs.getString('$_body$hash');
+      if (encoded == null) continue;
+      final bytes = base64Decode(encoded);
+      if ('${sha256.convert(bytes)}' != hash) {
+        throw StateError('Damaged pending packet');
+      }
+      yield (id: e.key, wire: wire, sealed: account.openRecord(bytes), at: at);
+    }
+  }
+
+  // Each relationship advances its own file cursor. The cursor, packet
+  // reference and ratchet live in the same encrypted record.
+  int nextPart(Mailbox box, String peer, String message) {
+    final v = _saved[_slot(box.id, peer)]?['parts']?[message];
+    if (v == null ||
+        (DateTime.now().millisecondsSinceEpoch - (v[1] as int)).abs() >=
+            retryLife.inMilliseconds) {
+      return 0;
+    }
+    return v[0] as int;
+  }
+
+  Future<void> finish(
+    Mailbox box,
+    String peer,
+    String id,
+    String wire, {
+    bool accepted = false,
+  }) async {
+    final slot = _slot(box.id, peer), pending = _pending(slot);
+    if (pending[id]?[0] != wire) return;
+    final hash = pending.remove(id)[1];
+    final record = {..._saved[slot]!, 'pending': pending};
+    if (accepted) {
+      final parts = Map<String, dynamic>.from(record['parts'] ?? const {});
+      if (Part.tagged(id) case (final message, final index)) {
+        if (nextPart(box, peer, message) == index) {
+          parts[message] = [
+            index + 1,
+            index == 0
+                ? DateTime.now().millisecondsSinceEpoch
+                : parts[message][1],
+          ];
+        }
+      } else {
+        parts.remove(id.split('@').first);
+      }
+      record['parts'] = parts;
+    }
+    if (!await prefs.setString(slot, account.sealLocal(jsonEncode(record)))) {
+      throw StateError('Could not retire packet');
+    }
+    if (_saved.containsKey(slot)) _saved[slot] = record;
+    await prefs.remove('$_body$hash');
+  }
+
   /// [opened] is the packet that it has just opened.
-  Future<void> save(Mailbox box, Talk talk, {Uint8List? opened}) async {
+  Future<void> save(
+    Mailbox box,
+    Talk talk, {
+    Uint8List? opened,
+    PendingPacket? packet,
+  }) async {
     final slot = _slot(box.id, talk.peer);
+    final pending = _pending(slot);
+    final old = <String>{for (final v in pending.values) v[1]};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    pending.removeWhere(
+      (_, v) => (now - (v[2] as int)).abs() >= retryLife.inMilliseconds,
+    );
+    if (packet != null) {
+      final locked = account.sealRecord(packet.sealed);
+      final hash = '${sha256.convert(locked)}';
+      if (!await prefs.setString('$_body$hash', base64Encode(locked))) {
+        throw StateError('Could not stage packet');
+      }
+      if (_closed || box.over) return;
+      pending[packet.id] = [packet.wire, hash, packet.at];
+    }
+    final parts = Map<String, dynamic>.from(_saved[slot]?['parts'] ?? const {});
+    parts.removeWhere(
+      (_, v) => (now - (v[1] as int)).abs() >= retryLife.inMilliseconds,
+    );
     final done = [...?(_saved[slot]?['done'] as List?)];
     // In a group nobody can tell whose a strange packet would be.
     if (opened != null && box.group == null) done.add(_short(opened));
     if (done.length > _mostDone) done.removeRange(0, done.length - _mostDone);
     talk._tidy(DateTime.now().millisecondsSinceEpoch);
     final record = {
+      if (pending.isNotEmpty) 'pending': pending,
+      if (parts.isNotEmpty) 'parts': parts,
       'me': box.id,
       'peer': talk.peer,
       if (talk.now case final now?) 'now': now.toJson(),
@@ -144,6 +262,10 @@ class Ratchets {
       throw StateError('Could not save a ratchet');
     }
     _saved[slot] = record;
+    old.removeAll(pending.values.map((v) => v[1] as String));
+    for (final hash in old) {
+      await prefs.remove('$_body$hash');
+    }
   }
 
   /// The server gives a packet again when it did not hear that it came.
@@ -169,7 +291,8 @@ class Ratchets {
       record?['now'] == null ? null : load(record!['now']),
       [
         for (final [state, at, until] in record?['others'] as List? ?? const [])
-          _Kept(load(state), at as int)..until = until as int?,
+          if (until == null || until >= DateTime.now().millisecondsSinceEpoch)
+            _Kept(load(state), at as int)..until = until as int?,
       ],
     );
   }
@@ -196,7 +319,11 @@ class Ratchets {
       if (value['me'] != box.id || peer != null && value['peer'] != peer) {
         continue;
       }
+      final files = _pending(key).values.toList();
       _saved.remove(key);
+      for (final v in files) {
+        await prefs.remove('$_body${v[1]}');
+      }
       await prefs.remove(key);
     }
   }

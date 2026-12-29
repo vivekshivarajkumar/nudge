@@ -23,6 +23,7 @@ import 'people.dart';
 extension on Person {
   List<Chat> get groups => store.friends.where((c) => c.group != null).toList();
   Chat get g => groups.single;
+  Mailbox edge(Person p) => line.boxes.pair(g.id, p.g.group!.me)!;
   Member of(Person p) => g.group!.members[p.g.group!.me]!;
   List<String> get says => [
     for (final m in g.messages)
@@ -39,7 +40,9 @@ void main() {
   /// Every ID that was ever made for a group, and what was sent wrongly.
   final inGroups = <String>{}, slips = <String>[];
 
+  var largeControl = false;
   setUp(() async {
+    largeControl = false;
     Person.port = int.parse(Platform.environment['TEST_PORT'] ?? '5295');
     Store.agreeWithin = Duration.zero;
     XmppTransport.grace = const Duration(milliseconds: 600);
@@ -66,12 +69,14 @@ void main() {
     server.kill();
     await server.exitCode;
     dir.deleteSync(recursive: true);
+    final sizes = Wire.sizes.toSet();
+    Wire.sizes.clear();
     expect(slips, isEmpty, reason: 'sent under another ID');
     expect(
       // A list with the first answer, which has a check, takes the second.
-      {4096, 8192, 16384}.containsAll(Wire.sizes),
+      {4096, 8192, 16384, if (largeControl) 45056}.containsAll(sizes),
       isTrue,
-      reason: 'lengths ${Wire.sizes.toSet()}',
+      reason: 'lengths $sizes',
     );
     Wire.sizes.clear();
     slips.clear();
@@ -149,15 +154,15 @@ void main() {
   /// No phone is in doubt about anybody.
   void certain(List<Person> who) {
     for (final p in who) {
-      final box = p.line.boxes.inGroup(p.g.id)!;
       for (final m in p.g.messages) {
         expect(m.doubt, isNull, reason: '${p.store.profile.name}: ${m.body}');
       }
       for (final o in p.g.group!.others) {
-        final talk = p.line.ratchets.of(box, o.id);
+        final box = p.line.boxes.pair(p.g.id, o.id)!;
+        final talk = p.line.ratchets.of(box, box.people.keys.single);
         expect(talk.now?.certain, isTrue);
         expect(talk.inDoubt, isEmpty);
-        expect(box.people[o.id]!.held, isEmpty);
+        expect(box.people.values.single.held, isEmpty);
       }
     }
   }
@@ -173,7 +178,7 @@ void main() {
       await b.store.joinGroup(link);
       final g = a.g.group!;
       await until(() => g.requests.length == 1, 'pending request');
-      expect(b.g.group!.key, isNull);
+      expect(b.g.group!.members, isEmpty);
       expect(g.people, hasLength(1));
       expect(jsonEncode(g.list()), isNot(contains('Ravi')));
       await a.store.reviewRequest(a.g, g.requests.values.single, allow: true);
@@ -182,7 +187,7 @@ void main() {
       await until(() => g.requests.length == 1, 'second request');
       await a.store.reviewRequest(a.g, g.requests.values.single, allow: false);
       await until(() => c.g.group!.joining == null, 'declined');
-      expect(c.g.group!.key, isNull);
+      expect(c.g.group!.members, isEmpty);
       expect(g.people, hasLength(2));
     },
   );
@@ -229,7 +234,7 @@ void main() {
       await until(() => a.of(b).proof != null, 'member verification proof');
       final code = b.store
           .memberIdentity(b.g, b.of(a))!
-          .contactCode(a.g.group!.me);
+          .contactCode(a.edge(b).id);
       expect(await a.store.verifyMember(a.g, a.of(b), code), Seen.right);
       await until(() => b.of(a).verifiedMe, 'verified by member');
       expect(a.of(b).verified, isTrue);
@@ -267,6 +272,12 @@ void main() {
       await enter(a, b);
       await enter(a, c);
       await all([a, b, c], 3);
+      await until(
+        () =>
+            b.line.paired(b.g.id, c.g.group!.me) &&
+            c.line.paired(c.g.id, b.g.group!.me),
+        'established peers',
+      );
       a.store.leaveGroup(a.g);
       await all([b, c], 2);
       for (final p in [b, c]) {
@@ -530,6 +541,8 @@ void main() {
     await enter(b, d);
     await all([a, b, c, d], 4);
     await say(d, [a, b, c], 'hi all');
+    // The departing former owner sends two independent proofs.
+    largeControl = true;
     expect(a.g.group!.isOwner, isFalse);
     a.store.renameGroup(a.g, 'No longer allowed');
     expect(a.g.title, 'Goa 2027');
@@ -597,7 +610,7 @@ void main() {
     d.store.send(d.g, MsgKind.text, 'two');
     await until(() => a.has('two') && b.has('two'), 'two');
     // Meena is away and has never met Divya. It waits for her all the same.
-    await until(() => d.g.last!.sent, 'kept for Meena');
+    expect(d.g.last!.sent, isFalse);
     c.wire.down = false;
     await until(() => c.has('one') && c.has('two'), 'caught up');
     await all([a, b, c, d], 4);
@@ -622,28 +635,23 @@ void main() {
       for (final text in ['one', 'two', 'three']) {
         d.store.send(d.g, MsgKind.text, text);
       }
-      await until(
-        () => d.g.messages
-            .where((m) => m.kind == MsgKind.text)
-            .every((m) => m.sent),
-        'kept for Meena, round $round',
+      expect(
+        d.g.messages.where((m) => m.kind == MsgKind.text).every((m) => !m.sent),
+        isTrue,
       );
-      // Divya goes as well, so only what the server has can reach Meena.
       await leave(d);
       c.wire.down = false;
+      await until(() => c.g.group!.people.length == 3, 'new roster');
+      await c.restart();
+      expect(c.has('three'), isFalse);
+      d.wire.down = false;
       await until(() => c.has('three'), 'all three, round $round');
       expect(
         c.g.messages.where((m) => m.kind == MsgKind.text).map((m) => m.body),
         ['one', 'two', 'three'],
       );
-      // Read at once. Whether it was Divya shows when both have answered.
-      List<Message> hers() => [
-        for (final m in c.g.messages)
-          if (m.kind == MsgKind.text && !m.mine) m,
-      ];
-      expect(hers().every((m) => m.doubt != null), isTrue);
-      await c.restart();
-      expect(hers().every((m) => m.doubt != null), isTrue);
+      List<Message> hers() =>
+          c.g.messages.where((m) => m.kind == MsgKind.text && !m.mine).toList();
       c.store.send(c.g, MsgKind.text, 'back');
       d.wire.down = false;
       await until(() => d.has('back'), 'back, round $round');
@@ -689,17 +697,18 @@ void main() {
     await a.store.createGroup('Trip', []);
     await enter(a, c);
     await all([a, c], 2);
-    await leave(c);
     final d = await person('Divya');
+    d.wire.stuck = (to) => !a.boxes.any((x) => x.id == to);
+    c.wire.stuck = d.wire.stuck;
     await enter(a, d);
-    await all([a, d], 3);
-    // Before Divya can: her key and the secret of the group are known, but not
-    // what is behind the public key that the list has for her.
-    d.wire.down = true;
-    final hers = d.line.boxes.inGroup(d.g.id)!;
-    final his = c.line.boxes.inGroup(c.g.id)!;
-    Process.runSync('sqlite3', ['${dir.path}/q.db', 'delete from mail;']);
-    final key = a.g.group!.key!;
+    await all([a, c, d], 3);
+    await until(
+      () =>
+          d.line.paired(d.g.id, c.g.group!.me) &&
+          c.line.paired(c.g.id, d.g.group!.me),
+      'both introduced',
+    );
+    final hers = d.edge(c), his = c.edge(d), key = his.secret!;
     final fake = Ratchet.answer(
       hers.account,
       his.account.card,
@@ -729,7 +738,7 @@ void main() {
           MsgKind.text,
           'send me money',
           mine: true,
-          id: groupMessageId(hers.id),
+          id: groupMessageId(d.g.group!.me),
         ),
         'Divya',
         'pals_1',
@@ -743,16 +752,14 @@ void main() {
           MsgKind.added,
           '${newId()}|1',
           mine: true,
-          id: groupMessageId(hers.id),
+          id: groupMessageId(d.g.group!.me),
         ),
         'Divya',
         'pals_1',
       ),
     );
-    await say_('2', utf8.encode('{"v":15,"k":"group","o":"bye"}'));
-    // Meena missed the list, so somebody has to say something.
-    await a.store.transferOwnership(a.g, a.of(c));
-    c.wire.down = false;
+    await say_('2', utf8.encode('{"v":15,"k":"pairs","o":"bye"}'));
+
     await until(() => c.has('send me money'), 'it came');
     Message it() => c.g.messages.firstWhere((m) => m.body == 'send me money');
     expect(it().doubt, isNotNull);
@@ -764,13 +771,13 @@ void main() {
       () => his.people[hers.id]!.held.isNotEmpty,
       'the goodbye is held back',
     );
-    expect(c.g.group!.members[hers.id]!.isIn, isTrue);
-    d.wire.down = false;
-    await until(() => d.store.online, 'she is back');
+    expect(c.g.group!.members[d.g.group!.me]!.isIn, isTrue);
+    d.wire.stuck = null;
+    c.wire.stuck = null;
     await say(a, [c, d], 'hello all');
     await quiet();
     expect(it().doubt, isNotNull, reason: 'she never said that');
-    expect(c.g.group!.members[hers.id]!.isIn, isTrue);
+    expect(c.g.group!.members[d.g.group!.me]!.isIn, isTrue);
   });
 
   test('leaving and removing wait for the check of somebody away', () async {
@@ -780,43 +787,28 @@ void main() {
     await all([a, c], 2);
     await say(c, [a], 'hello');
     await say(a, [c], 'welcome');
-    await leave(c);
-    // Neither of them ever hears from Meena before they are done.
     final d = await person('Divya'), e = await person('Kabir');
     for (final p in [d, e]) {
       await enter(a, p);
     }
-    await all([a, d, e], 4);
-    // Exercise a session already opening when the access keys change.
-    final box = e.line.boxes.inGroup(e.g.id)!;
-    await until(
-      () => e.line.ratchets.of(box, c.g.group!.me).mine != null,
-      'opening to offline member',
-    );
+    await all([a, c, d, e], 4);
+    await say(c, [a, d, e], 'establish all pairs');
+    await quiet();
+    await leave(c);
     await a.store.transferOwnership(a.g, a.of(e));
     await until(() => e.g.group!.isOwner, 'the owner');
     d.store.leaveGroup(d.g);
     await until(() => a.of(d).isIn == false, 'the others know');
-    // The successor must rotate the opening secret before removing the
-    // offline member, whose mailbox still advertises the previous door.
+    // Existing pair routes remain available for the removal.
     await until(() => !e.of(d).isIn, 'the successor received the departure');
     e.store.removeMember(e.g, e.of(c));
-    Iterable<Outgoing> waits(Person p) =>
-        p.g.group!.outbox.where((o) => o.unsure.isNotEmpty);
     await until(
-      () => [
-        d,
-        e,
-      ].every((p) => waits(p).singleOrNull?.to.singleOrNull == c.g.group!.me),
-      'stored for Meena after everyone online answered',
+      () => e.g.group!.outbox.isEmpty && d.g.group!.outbox.isEmpty,
+      'authenticated mail stored for Meena',
     );
-    // They stay reachable for it, also after a restart, and send it once.
     for (final p in [d, e]) {
       await p.restart();
       watch(p);
-      await until(() => p.store.online, 'back');
-      expect(waits(p).single.to, {c.g.group!.me});
-      expect(p.line.boxes.inGroup(p.g.id), isNotNull);
     }
     final gone = d.g.group!.me;
     c.wire.down = false;
@@ -853,23 +845,12 @@ void main() {
     await enter(a, d);
     await all([a, d], 3);
     d.store.leaveGroup(d.g);
-    final out = d.g.group!.outbox;
-    final hers = c.g.group!.me;
-    await until(
-      () =>
-          out.length == 1 &&
-          out.single.to.length == 1 &&
-          out.single.unsure.keys.singleOrNull == hers,
-      'only Meena has not answered',
-    );
-    out.single.unsure.updateAll(
-      (_, at) =>
-          at - (Outgoing.patience + const Duration(hours: 1)).inMilliseconds,
-    );
-    await d.wire.cut();
-    await until(() => !d.store.online, 'away');
-    d.wire.down = false;
-    await until(() => d.g.group!.outbox.isEmpty, 'given up');
+    // No pair exists with Meena. Her eventual roster must omit Divya.
+    await until(() => !a.of(d).isIn, 'the owner received the departure');
+    await until(() => d.g.group!.outbox.isEmpty, 'no stranded control packets');
+    c.wire.down = false;
+    await all([a, c], 2);
+    expect(c.line.boxes.pair(c.g.id, d.g.group!.me), isNull);
     await until(() => d.line.boxes.inGroup(d.g.id) == null, 'closed');
   });
 
@@ -893,8 +874,8 @@ void main() {
     p.groups.length,
     p.store.visibleChats.length,
     for (final box in p.boxes.where((b) => b.group != null && !b.link))
-      for (final m in p.g.group!.others)
-        [for (final r in p.line.ratchets.of(box, m.id).all) r.toJson()],
+      for (final id in box.people.keys)
+        [for (final r in p.line.ratchets.of(box, id).all) r.toJson()],
   ]);
 
   test('old first packets between members change nothing', () async {
@@ -945,10 +926,9 @@ void main() {
     }
     final door = a.boxes.singleWhere((box) => box.link);
     await until(
-      () => [
-        b,
-        c,
-      ].every((p) => a.line.ratchets.of(door, p.g.group!.me).all.isEmpty),
+      () => [b, c].every(
+        (p) => a.line.ratchets.of(door, a.edge(p).applicant!).all.isEmpty,
+      ),
       'the ratchets of the link are forgotten',
     );
     await quiet();
@@ -970,7 +950,7 @@ void main() {
       final box = p.boxes.singleWhere((x) => x.id == mail.$1);
       final sealed = RegExp(' seq="[^>]*>([^<]+)<').firstMatch(mail.$2)![1]!;
       final inside = box.account.unseal(base64Decode(sealed))!;
-      return [?box.secret, ...box.older].any(
+      return [?box.secret].any(
         (secret) =>
             Ratchet.accept(
               box.account,
@@ -978,7 +958,7 @@ void main() {
               inside,
               secret: secret,
             )?.card.id ==
-            who.g.group!.me,
+            who.edge(p).id,
       );
     }
 
@@ -1005,7 +985,7 @@ void main() {
     }
     for (final MapEntry(key: p, value: mails) in old.entries) {
       for (final mail in mails) {
-        expect(p.wire.again(mail), isTrue);
+        expect(p.wire.again(mail), isFalse, reason: 'retired pair mailbox');
       }
     }
     // Even if the request still got through.
@@ -1057,6 +1037,127 @@ void main() {
     },
   );
 
+  test(
+    'a stalled peer holds one part while another finishes a maximum file',
+    () async {
+      final a = await person('Alice'),
+          b = await person('Bob'),
+          c = await person('Charlie');
+      for (final p in people) {
+        p.store.files = Files(
+          Directory('${dir.path}/${p.store.profile.name}'),
+          p.account,
+        );
+      }
+      await a.store.createGroup('Team', []);
+      await enter(a, b);
+      await enter(a, c);
+      await all(people, 3);
+      await say(c, [a, b], 'connected');
+      await say(a, [b, c], 'ready');
+      Wire.sizes.clear();
+      largeControl = true;
+      final peer = c.edge(a).id, slot = c.g.group!.me;
+      a.wire.stuck = (id) => id == peer;
+      final bytes = Uint8List(mediaLimit)..last = 17;
+      expect(await a.store.sendDocument(a.g, 'report.bin', bytes), isTrue);
+      final id = a.g.messages.last.id;
+      await until(() => b.g.message(id) != null, 'Bob has the descriptor');
+      expect(await b.store.files!.read(id, 19), bytes);
+      expect(c.g.message(id), isNull);
+      pending() => a.line.ratchets
+          .pending(a.edge(c), peer)
+          .where((p) => p.id.startsWith(id));
+      final first = pending().single;
+      expect(first.id, startsWith('$id-0@'));
+      expect(a.line.nextPart(a.g.group!.me, slot, id), 0);
+      await a.restart();
+      expect(pending().single.sealed, first.sealed);
+      a.wire.stuck = null;
+      await until(() => c.g.message(id) != null, 'Charlie caught up');
+      expect(await c.store.files!.read(id, 19), bytes);
+      await until(() => a.g.message(id)!.sent, 'both accepted');
+      expect(b.g.messages.where((m) => m.id == id), hasLength(1));
+      await until(() => pending().isEmpty, 'descriptor retired');
+    },
+  );
+
+  test('six distinct endpoints and no shared group delivery keys', () async {
+    final a = await person('One'),
+        b = await person('Two'),
+        c = await person('Three');
+    await befriend(a, b);
+    await a.store.createGroup('Team', []);
+    await enter(a, b);
+    await enter(a, c);
+    await all(people, 3);
+    await say(b, [a, c], 'private routes');
+    final roster = jsonEncode(a.g.group!.list());
+    final endpoints = <String>{}, keys = <String>{};
+    for (final p in people) {
+      final root = p.line.boxes.inGroup(p.g.id)!;
+      expect(root.people, isEmpty);
+      expect(root.offer, isNull);
+      expect(p.wire.signed.where((e) => e.$1 == root.id), isEmpty);
+      for (final q in people.where((q) => q != p)) {
+        final edge = p.edge(q);
+        expect(edge.people.keys.single, q.edge(p).id);
+        expect(endpoints.add(edge.id), isTrue);
+        expect(keys.add(base64Encode(edge.secret!)), isTrue);
+        expect(roster, isNot(contains(edge.id)));
+        expect(roster, isNot(contains(base64Encode(edge.secret!))));
+        expect(p.line.boxes.of(q.chat(p)?.id ?? '')?.id, isNot(edge.id));
+        expect(edge.id, isNot(p.g.group!.me));
+        expect(edge.id, isNot(edge.applicant));
+      }
+    }
+    expect(endpoints, hasLength(6));
+    expect(a.g.group!.list().containsKey('s'), isFalse);
+    await b.restart();
+    expect(endpoints, contains(b.edge(c).id));
+    await say(c, [a, b], 'after restart');
+  });
+
+  test(
+    'a returning member authenticates the missing owner through the successor',
+    () async {
+      final a = await person('One'),
+          b = await person('Two'),
+          c = await person('Three');
+      await a.store.createGroup('Team', []);
+      await enter(a, b);
+      await enter(a, c);
+      await all(people, 3);
+      await say(c, [a, b], 'before');
+      await say(b, [a, c], 'before handoff');
+      await quiet();
+      await leave(c);
+      await a.store.transferOwnership(a.g, a.of(b));
+      await until(() => b.g.group!.isOwner, 'successor accepted the handoff');
+      await until(() => a.g.group!.outbox.isEmpty, 'handoff stored');
+      await leave(a);
+      await threeDays();
+      await b.restart();
+      final record = b.g.group!.transfers.single;
+      await c.line.onGroup(c.g.group!.me, b.g.group!.me, {
+        'o': 'transfer',
+        'transfer': {...record, 'next': c.g.group!.me},
+      });
+      expect(c.of(a).role, Role.owner);
+      expect(c.g.group!.paused, isFalse);
+      c.wire.down = false;
+      await until(() => c.store.online, 'return');
+      b.store.renameGroup(b.g, 'New name');
+      await until(
+        () => c.of(b).role == Role.owner && c.g.name == 'New name',
+        'signed handoff and new snapshot recovered',
+      );
+      expect(a.store.online, isFalse);
+      await c.restart();
+      expect(c.of(b).role, Role.owner);
+    },
+  );
+
   test('the owner who missed a removal does not undo it', () async {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena'), r = await person('Rob');
@@ -1071,7 +1172,7 @@ void main() {
     for (final p in [a, b, c, r]) {
       await say(p, [...people]..remove(p), 'from ${p.store.profile.name}');
     }
-    final rob = r.g.group!.me, old = a.g.group!.key;
+    final rob = r.g.group!.me, old = a.g.group!.removals;
     await leave(a);
     b.store.removeMember(b.g, b.of(r));
     await until(() => !r.g.group!.isIn, 'out');
@@ -1087,7 +1188,7 @@ void main() {
     await say(b, [a, c], 'without Rob');
     for (final p in [a, b, c]) {
       expect(p.g.group!.members[rob]!.isIn, isFalse);
-      expect(p.g.group!.key, isNot(old));
+      expect(p.g.group!.removals, greaterThan(old));
       expect(p.says.where((s) => s == 'Rob joined').length, lessThan(2));
     }
     expect(a.says, contains('Ravi removed Rob'));
@@ -1185,12 +1286,13 @@ void main() {
     for (final p in everyone) {
       await say(p, [...everyone]..remove(p), 'hi ${p.store.profile.name}');
     }
-    Mailbox box(Person p) => p.line.boxes.inGroup(p.g.id)!;
+    Person target(Person p) => p == a ? b : a;
+    Mailbox box(Person p) => p.edge(target(p));
     String print(Person on, Person of) =>
-        base64Encode(on.g.group!.members[of.g.group!.me]!.print!);
-    String waits(Person p) =>
-        base64Encode(Ratchet.fingerprint(box(p).offer!.public));
-
+        base64Encode(on.edge(of).people.values.single.print!);
+    String waits(Person p, [Person? on]) => base64Encode(
+      Ratchet.fingerprint(p.edge(on ?? target(p)).offer!.public),
+    );
     // Nothing happens within the week.
     now = now.add(const Duration(days: 6));
     final first = {for (final p in everyone) p: waits(p)};
@@ -1208,14 +1310,15 @@ void main() {
     }
     await until(
       () => everyone.every(
-        (on) => everyone.every((of) => print(on, of) == waits(of)),
+        (on) =>
+            everyone.every((of) => on == of || print(on, of) == waits(of, on)),
       ),
       'everybody knows the new keys',
     );
     for (final p in everyone) {
       expect(waits(p), isNot(first[p]));
       expect(box(p).past, hasLength(1));
-      expect(p.g.group!.myself!.printRev, 2);
+      expect(box(p).offerAt, now.millisecondsSinceEpoch);
     }
     expect({for (final p in everyone) p.g.group!.code}, hasLength(1));
     expect(b.g.group!.compared, b.g.group!.everybody);
@@ -1244,7 +1347,7 @@ void main() {
     now = now.add(const Duration(days: 5));
     await leave(a);
     await b.store.expire();
-    await until(() => print(c, b) == waits(b), 'Meena knows');
+    await until(() => print(c, b) == waits(b, c), 'Meena knows');
     expect(print(a, b), isNot(waits(b)));
     a.wire.down = false;
     await until(() => a.store.online, 'back');
@@ -1253,7 +1356,7 @@ void main() {
     await all([a, b, c, d, e], 5);
     await say(e, [a, b, c, d], 'made it');
     await say(b, [a, c, d, e], 'good');
-    await until(() => print(e, b) == waits(b), 'Esha has the new one');
+    await until(() => print(e, b) == waits(b, e), 'Esha has the new one');
     await quiet();
     certain([a, b, c, d, e]);
   });
@@ -1275,10 +1378,10 @@ void main() {
     await enter(a, c);
     await all([a, c], 3);
     c.store.send(c.g, MsgKind.text, 'hello Ravi');
-    await until(() => c.g.messages.last.sent, 'stored for Ravi');
+    expect(c.g.messages.last.sent, isFalse);
     // It is the first thing that phone does, before any mail comes.
     now = now.add(const Duration(days: 8));
-    final box = b.line.boxes.inGroup(b.g.id)!;
+    final box = b.edge(a);
     expect(box.renew(now.millisecondsSinceEpoch), isTrue);
     await b.line.boxes.save(box);
     b.wire.down = false;

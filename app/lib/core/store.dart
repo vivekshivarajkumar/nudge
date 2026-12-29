@@ -15,6 +15,7 @@ import '../stickers/catalog.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
@@ -161,7 +162,6 @@ class Store extends ChangeNotifier {
         (o) => o.words == null && old.any((m) => m.id == o.id),
       );
       for (final m in old) {
-        _pieces.remove(m.id);
         _forgetFile(m);
       }
     }
@@ -256,6 +256,7 @@ class Store extends ChangeNotifier {
       ?..onMessage = _receive
       ..onNote = _noted
       ..onPart = _parted
+      ..canSendPart = _canSendPart
       ..onStored = _stored
       ..onWay = _went
       ..onReady = _sendWaiting
@@ -319,7 +320,7 @@ class Store extends ChangeNotifier {
   }
 
   /// Goes up when chats from before can no longer be used.
-  static const _system = 4;
+  static const _system = 5;
   var _old = false;
 
   /// This phone has chats of a system that nobody speaks any more. They wait
@@ -340,6 +341,7 @@ class Store extends ChangeNotifier {
         for (final m in c.messages) ?m.file?.$1,
       ],
     };
+    await _keepPersonalArt(gone);
     await _vault?.clear();
     await log.dropUnreadable();
     for (final key in _prefs.getKeys().difference(_staying)) {
@@ -368,6 +370,50 @@ class Store extends ChangeNotifier {
     }
     await alerts?.clearAll();
   });
+
+  // The reset keeps the user's own art. Save it in fresh files when the
+  // packet size changes. Retire originals only after the new profile commits.
+  Future<void> _keepPersonalArt(Set<String> gone) async {
+    final storage = files;
+    if (storage == null) return;
+    Future<(String, int)?> save(String id, int count, int limit) async {
+      if (!Files.isId(id) || count < 2 || count > 20) return null;
+      final bytes = BytesBuilder(copy: false);
+      for (var i = 0; i < count; i++) {
+        final part = await storage.part(id, i);
+        if (part == null ||
+            part.isEmpty ||
+            bytes.length + part.length > limit) {
+          return null;
+        }
+        if (i == 0 && part.length == partSize) return null;
+        bytes.add(part);
+      }
+      final fresh = newId();
+      final n = await storage.save(fresh, bytes.takeBytes());
+      gone.add(id);
+      return (fresh, n);
+    }
+
+    final photo = PhotoRef.parse(profile.face);
+    if (photo != null) {
+      final kept = await save(photo.file, photo.parts, photoLimit);
+      if (kept != null) profile.face = '${PhotoRef(kept.$1, kept.$2)}';
+    }
+    for (final pack in myStickers) {
+      final items = pack.stickers;
+      for (var i = 0; i < items.length; i++) {
+        final fields = items[i].split('|');
+        if (fields.length != 2) continue;
+        final kept = await save(
+          fields.first,
+          int.tryParse(fields.last) ?? 0,
+          mediaLimit,
+        );
+        if (kept != null) items[i] = '${AddedRef(kept.$1, kept.$2)}';
+      }
+    }
+  }
 
   /// Where Tor keeps its files. Null in tests that have no folder.
   String? torFolder;
@@ -810,7 +856,6 @@ class Store extends ChangeNotifier {
     }
     if (_over) return;
     for (final m in selected) {
-      _pieces.remove(m.id);
       _forgetFile(m);
       _requestDelete(c, m.id);
     }
@@ -898,7 +943,12 @@ class Store extends ChangeNotifier {
   /// Keeps a cut out photo and returns the picture it makes, or null.
   Future<String?> savePhoto(Uint8List jpeg) async {
     final into = files;
-    if (into == null || Files.partsOf(jpeg.length) > PhotoRef.most) return null;
+    if (into == null ||
+        jpeg.isEmpty ||
+        jpeg.length > photoLimit ||
+        Files.partsOf(jpeg.length) > PhotoRef.most) {
+      return null;
+    }
     final id = newId();
     return '${PhotoRef(id, await into.save(id, jpeg))}';
   }
@@ -1661,6 +1711,7 @@ class Store extends ChangeNotifier {
     List<int> wave, {
     Message? reply,
   }) async {
+    if (bytes.isEmpty || bytes.length > mediaLimit || !c.open) return;
     final id = _idFor(c);
     final parts = await files!.save(
       id,
@@ -1675,9 +1726,26 @@ class Store extends ChangeNotifier {
     );
   }
 
-  /// Pieces of a file the server has. The message follows the last one, so it
-  /// can be played the moment it shows.
-  final _pieces = <String, Set<int>>{};
+  bool _canSendPart(String me, String peer, String message) {
+    final c = _groupAs(me) ?? chatById(peer);
+    if (c == null || !c.open || c.sealed) return false;
+    if (_photos[message] case final photo?) {
+      return c.direct && photo.to == c && _me(c).face == photo.face;
+    }
+    final m = c.message(message);
+    if (m == null ||
+        !m.mine ||
+        m.file == null ||
+        m.sent ||
+        m.ends != null && m.ends! <= _ageing.now) {
+      return false;
+    }
+    if (c.group case final g?) {
+      return g.members[peer]?.isIn == true &&
+          g.outbox.any((o) => o.id == message && o.to.contains(peer));
+    }
+    return c.direct && c.id == peer;
+  }
 
   Future<void> _sendMessage(Chat c, Message m) async {
     final to = transport;
@@ -1685,33 +1753,33 @@ class Store extends ChangeNotifier {
     final file = m.file;
     final me = _me(c);
     _placing(c, m);
-    if (file == null) {
+    final i = to.nextPart(null, c.id, m.id);
+    if (file == null || i == file.$2) {
       return to.send(c.id, m, me.name, me.face, before: _before(c, m));
     }
-    _pieces[m.id] = {};
-    for (var i = 0; i < file.$2; i++) {
-      final bytes = await files?.part(file.$1, i);
-      if (bytes == null || !c.messages.contains(m)) return;
-      to.sendPart(c.id, Part(m.id, file.$1, i, bytes));
+    if (i >= file.$2) return;
+    final bytes = await files?.part(file.$1, i);
+    if (bytes == null || to != transport || !_canSendPart('', c.id, m.id)) {
+      return;
     }
+    to.sendPart(c.id, Part(m.id, file.$1, i, bytes));
   }
 
   void _pieceStored(String message, int i) {
     if (_photos[message] case final photo?) {
+      if (photo.left.isEmpty || photo.left.first != i) return;
       photo.left.remove(i);
-      if (photo.left.isNotEmpty) return;
+      if (photo.left.isNotEmpty) {
+        _nextPhoto(message);
+        return;
+      }
       _photos.remove(message);
-      return _sayFace(photo.to, photo.face);
+      return _sayFace(photo.to, photo.face, message);
     }
-    final got = _pieces[message]?..add(i);
-    if (got == null) return;
-    for (final c in _chats) {
+    for (final c in _chats.where((c) => c.direct)) {
       final m = c.message(message);
-      if (m == null) continue;
-      if (got.length < (m.file?.$2 ?? 0)) return;
-      _pieces.remove(message);
-      final me = _me(c);
-      transport?.send(c.id, m, me.name, me.face, before: _before(c, m));
+      if (m == null || !_canSendPart('', c.id, message)) continue;
+      if (transport?.nextPart(null, c.id, message) == i + 1) _sendMessage(c, m);
       return;
     }
   }
@@ -1765,7 +1833,7 @@ class Store extends ChangeNotifier {
     final c = group ?? _chats.where((c) => c.id == p.from).firstOrNull;
     if (c == null || c.request) return;
     if (group != null) {
-      if (group.group!.members[p.from]?.isIn != true) return;
+      if (!group.open || group.group!.members[p.from]?.isIn != true) return;
       if (p.isMessageFile && !wroteIt(p.from, p.file)) return;
     }
     // A voice message is named after its message, which only the two of you know.
@@ -1790,7 +1858,7 @@ class Store extends ChangeNotifier {
 
   void _send(Chat c, Message m) {
     final kind = m.kind;
-    if (c.group != null && !c.group!.isIn) return;
+    if (c.group != null && (!c.group!.isIn || c.group!.paused)) return;
     // Its time runs once the server has it.
     if (c.life > 0) m.life = c.life;
     if (!c.hidden) trayHistory.sent(m, myStickers);
@@ -2025,24 +2093,32 @@ class Store extends ChangeNotifier {
     c.toldFace = null;
     final face = _me(c).face, photo = PhotoRef.parse(face);
     if (photo == null) return _sayFace(c, face);
-    final id = newId();
+    final id = _fileOf(c.id, photo.file);
+    final start = transport?.nextPart(null, c.id, id) ?? 0;
+    if (start == photo.parts) return _sayFace(c, face, id);
     _photos[id] = (
       to: c,
       face: face,
-      left: {for (var i = 0; i < photo.parts; i++) i},
+      left: {for (var i = start; i < photo.parts; i++) i},
     );
-    for (var i = 0; i < photo.parts; i++) {
-      final bytes = await files?.part(photo.file, i);
-      if (bytes == null) {
-        _photos.remove(id);
-        return;
-      }
-      transport?.sendPart(c.id, Part(id, photo.file, i, bytes));
-    }
+    await _nextPhoto(id);
   }
 
-  void _sayFace(Chat c, String face) {
-    final id = newId();
+  Future<void> _nextPhoto(String id) async {
+    final state = _photos[id];
+    if (state == null || state.left.isEmpty) return;
+    final ref = PhotoRef.parse(state.face)!, i = state.left.first;
+    final bytes = await files?.part(ref.file, i);
+    if (bytes == null ||
+        _photos[id] != state ||
+        _me(state.to).face != state.face) {
+      return;
+    }
+    transport?.sendPart(state.to.id, Part(id, ref.file, i, bytes));
+  }
+
+  void _sayFace(Chat c, String face, [String? transfer]) {
+    final id = transfer ?? newId();
     _faceNotes[id] = (c, face);
     transport?.sendNote(c.id, Note(NoteKind.face, id, face));
   }
@@ -2065,7 +2141,11 @@ class Store extends ChangeNotifier {
     }
     if (!isFace(face) || face == c.face) return;
     final photo = PhotoRef.parse(face);
-    if (photo != null && await files?.read(photo.file, photo.parts) == null) {
+    final picture = photo == null
+        ? null
+        : await files?.read(photo.file, photo.parts);
+    if (picture != null && picture.length > photoLimit) return;
+    if (photo != null && picture == null) {
       return _askFace(c, face);
     }
     final old = c.face;

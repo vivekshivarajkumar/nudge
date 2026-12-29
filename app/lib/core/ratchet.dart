@@ -250,6 +250,10 @@ class Ratchet {
   /// Since when they wait for a turn from here, with something that they said.
   /// Without one, the same keys go on for as long as only they write.
   int? get heard => _s.heard;
+  int? get due => _s.due;
+  void schedule(Duration delay) {
+    if (_s.heard != null) _s.due ??= _s.heard! + delay.inMilliseconds;
+  }
 
   /// Whether a packet asks this phone to prove who it is.
   static bool isCheck(Uint8List packet) =>
@@ -285,6 +289,7 @@ class Ratchet {
     final key = _message(s.sendChain!);
     s
       ..heard = null
+      ..due = null
       ..sendChain = _next(s.sendChain!)
       ..sent = s.sent + 1;
     _s = s;
@@ -578,7 +583,14 @@ class Ratchet {
   }
 
   factory Ratchet.load(Account me, String peer, Map<String, dynamic> j) =>
-      Ratchet._(me, peer, _State.load(j));
+      Ratchet._(
+        me,
+        peer,
+        _State.load(j)
+          ..late.removeWhere(
+            (k) => (_now() - k.at).abs() > keepFor.inMilliseconds,
+          ),
+      );
 }
 
 /// The key of a packet that has not come yet.
@@ -613,7 +625,7 @@ class _State {
 
   /// On the side that started: they wait for an answer to their check.
   var asked = false;
-  int? heard;
+  int? heard, due;
   var sent = 0, before = 0, read = 0;
   var opening = false;
   var late = <_Late>[];
@@ -637,6 +649,7 @@ class _State {
     ..check = check
     ..asked = asked
     ..heard = heard
+    ..due = due
     ..sent = sent
     ..before = before
     ..read = read
@@ -668,6 +681,7 @@ class _State {
     if (opening) 'opening': true,
     if (asked) 'asked': true,
     'heard': ?heard,
+    'due': ?due,
     if (late.isNotEmpty)
       'late': [
         for (final k in late)
@@ -697,6 +711,7 @@ class _State {
       ..check = get('check')
       ..asked = j['asked'] == true
       ..heard = j['heard'] as int?
+      ..due = j['due'] as int?
       ..sent = sent
       ..before = before
       ..read = read

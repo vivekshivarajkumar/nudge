@@ -217,8 +217,8 @@ test('the invite page hands on all of the link, on both kinds of server', async 
     [undefined, `#${code}`, ''],
     ['https://app.example/', `#${code}`, '?s=me.example'],
     // A link to a group says so, to the person and to the app.
-    [undefined, `#${code}?g=1`, '?g=1', /group/],
-    ['https://app.example/', `#${code}?g=1`, '?g=1&s=me.example', /group/],
+    [undefined, `#${code}?g=2`, '?g=2', /group/],
+    ['https://app.example/', `#${code}?g=2`, '?g=2&s=me.example', /group/],
   ]) {
     const js = (await invitePart(site)).body.match(/<script>([\s\S]*)<\/script>/)[1];
     const parts = {};

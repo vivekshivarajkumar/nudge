@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/chats/chat_screen.dart';
@@ -12,7 +13,7 @@ import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/identity.dart';
-import 'package:nudge/core/mailbox.dart' show Contact;
+
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
@@ -49,7 +50,7 @@ class Yes extends ChatTransport {
     String chat, {
     Uint8List? key,
     SeenAs? as,
-  }) async => (card: entered = made(_n++).card, print: Uint8List(32));
+  }) async => entered = made(_n++).card;
   late IdCard entered;
   @override
   Account? groupIdentity(String chat) => made(60);
@@ -69,13 +70,25 @@ class Yes extends ChatTransport {
   @override
   void onlyGroups(Set<String> chats) {}
   @override
-  Future<void> setMembers(
-    String chat,
-    Map<String, Contact> now, {
-    Uint8List? key,
-  }) async => members
+  Future<void> setMembers(String chat, Set<String> now) async => members
     ..clear()
-    ..addAll(now.keys);
+    ..addAll(now);
+  @override
+  bool paired(String chat, String slot) => true;
+  @override
+  Future<bool> attachPair(
+    String chat,
+    String slot,
+    Map<String, dynamic> offer, {
+    String? link,
+    String? applicant,
+  }) async => true;
+  @override
+  Future<Map<String, dynamic>?> offerPair(
+    String chat,
+    String slot, {
+    String? link,
+  }) async => {'code': 'test', 'epoch': 1};
   @override
   void sendRaw(
     String as,
@@ -86,6 +99,11 @@ class Yes extends ChatTransport {
   }) => raw.add((peer, tag));
 }
 
+Map<String, dynamic> offer(Account a, String slot, [String peer = '']) => {
+  'code': 'test',
+  'epoch': 1,
+  'proof': a.groupDecision(0, jsonEncode(['pair', slot, peer, 'test', 1])),
+};
 void main() {
   late Store store;
   late Yes line;
@@ -104,7 +122,10 @@ void main() {
   /// Ravi asks to come in, and says his name.
   Future<String> arrive(Chat c, String name, int n) async {
     final card = made(n).card, id = card.id;
-    final answer = await line.onKnock(c.id, id, {
+    final answer = await line.onKnock(c.id, 'request', {
+      'pair': offer(made(n), 'link', 'request'),
+      'once': true,
+      'link': 'link',
       'o': 'knock',
       'n': name,
       'c': '$card',
@@ -247,6 +268,99 @@ void main() {
     await close(t);
   });
 
+  testWidgets('a signed gap waits for both predecessors and then resumes', (
+    t,
+  ) async {
+    await start(t);
+    final c = (await store.createGroup('Trip', []))!, g = c.group!;
+    final ravi = await arrive(c, 'Ravi', 11),
+        asha = await arrive(c, 'Asha', 12);
+    final chain = Group.fromJson(jsonDecode(jsonEncode(g.toJson())));
+    Map<String, dynamic> handoff(Account author, String next) {
+      final prev = chain.term;
+      chain
+        ..change(chain.members[author.id]!, Role.member)
+        ..change(chain.members[next]!, Role.owner);
+      chain.term = ++chain.revision;
+      final state = chain.list();
+      final binding = jsonEncode([
+        'handoff',
+        prev,
+        next,
+        '${sha256.convert(utf8.encode(jsonEncode(state)))}',
+      ]);
+      return <String, dynamic>{
+        'from': author.id,
+        'next': next,
+        'prev': prev,
+        'rev': chain.term,
+        'state': state,
+        'proof': author.groupDecision(chain.term, binding),
+      };
+    }
+
+    final first = handoff(made(60), ravi);
+    final second = handoff(made(11), g.me);
+    final last = handoff(made(60), asha);
+    Future<void> relay(Map<String, dynamic> record) async {
+      await line.onGroup(g.me, ravi, {'o': 'transfer', 'transfer': record});
+    }
+
+    await relay(last);
+    expect(c.open, isFalse);
+    expect(Group.fromJson(jsonDecode(jsonEncode(g.toJson()))).gap, last);
+    expect(g.isOwner, isFalse);
+    await relay(first);
+    expect(g.owner?.id, ravi);
+    expect(c.open, isFalse);
+    await relay(second);
+    expect(g.transfers, [first, second, last]);
+    expect(g.owner?.id, asha);
+    expect(c.open, isTrue);
+    expect(g.stamp, chain.stamp);
+    await close(t);
+  });
+
+  testWidgets(
+    'only conflicting authenticated transfers freeze a group across restarts',
+    (t) async {
+      await start(t);
+      final c = (await store.createGroup('Trip', []))!, g = c.group!;
+      final ravi = await arrive(c, 'Ravi', 11),
+          asha = await arrive(c, 'Asha', 12);
+      final other = Group.fromJson(jsonDecode(jsonEncode(g.toJson())));
+      await store.transferOwnership(c, g.members[ravi]!);
+      final first = g.transfers.single;
+      await line.onGroup(g.me, ravi, {'o': 'transfer', 'transfer': first});
+      expect(g.paused, isFalse);
+      other
+        ..change(other.myself!, Role.member)
+        ..change(other.members[asha]!, Role.owner);
+      other.term = ++other.revision;
+      final state = other.list();
+      final record = {...first, 'next': asha, 'state': state};
+      await line.onGroup(g.me, asha, {'o': 'transfer', 'transfer': record});
+      expect(
+        g.paused,
+        isFalse,
+        reason: 'an unauthenticated claim cannot stop a chat',
+      );
+      final binding = jsonEncode([
+        'handoff',
+        0,
+        asha,
+        '${sha256.convert(utf8.encode(jsonEncode(state)))}',
+      ]);
+      record['proof'] = made(60).groupDecision(other.term, binding);
+      await line.onGroup(g.me, asha, {'o': 'transfer', 'transfer': record});
+      expect(c.open, isFalse);
+      expect(Group.fromJson(g.toJson()).conflict, isTrue);
+      store.send(c, MsgKind.text, 'held');
+      expect(c.messages.any((m) => m.body == 'held'), isFalse);
+      await close(t);
+    },
+  );
+
   testWidgets('no successor can appoint themselves before or after a goodbye', (
     t,
   ) async {
@@ -259,7 +373,6 @@ void main() {
     Group seenBy(String who) => Group(
       me: who,
       name: 'Trip',
-      key: Uint8List(16),
       members: {
         for (final (i, card) in cards.indexed)
           card.id: Member(
@@ -268,13 +381,15 @@ void main() {
             name: 'P$i',
             role: i == 0 ? Role.owner : Role.member,
             at: i,
-            print: Uint8List(32),
           ),
       },
     );
     Future<void> hears(String from, Map<String, dynamic> words) =>
         line.onGroup(me, from, words);
-    await hears(asked.id, seenBy(asha).list());
+    await hears(asked.id, {
+      ...seenBy(asha).list(),
+      'pair': offer(made(11), me),
+    });
     expect((c.group!.isIn, c.group!.owner!.id), (true, asha));
     final after = seenBy(ravi)
       ..leave(asha)
@@ -282,7 +397,7 @@ void main() {
     after.members[ravi]!.role = Role.owner;
     await hears(ravi, after.list());
     expect(c.group!.owner!.id, asha);
-    await hears(asha, {'o': 'bye'});
+    await hears(asha, {'o': 'bye', 'proof': made(11).groupDecision(0, '')});
     await hears(ravi, after.list());
     expect(c.group!.owner, isNull);
     expect(c.group!.isIn, isTrue);
@@ -391,10 +506,10 @@ void main() {
       final meena = m.firstWhere((m) => m['n'] == 'Meena');
       meena['c'] = '${made(23).card}';
     });
-    // Or only her key is another one.
+    // The comparison includes the admission record.
     final key = other((m) {
       final meena = m.firstWhere((m) => m['n'] == 'Meena');
-      meena['p'] = base64Encode(Uint8List(32)..[0] = 1);
+      meena['at'] += 1;
     });
     for (final o in [bad, key]) {
       expect(o.code, isNot(g.code));

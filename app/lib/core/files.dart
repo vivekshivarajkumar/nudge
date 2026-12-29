@@ -12,7 +12,9 @@ import 'vault.dart';
 
 /// Biggest piece of a file in one message to the server, which takes 64 KB
 /// after it has been encrypted and written as text.
-const partSize = 30000;
+const partSize = 31600;
+const mediaLimit = 600000;
+const photoLimit = 150000;
 
 /// The display name is never used as a path. The encrypted metadata binds
 /// all the parts, including the length and order of the final part.
@@ -20,7 +22,7 @@ class DocumentRef {
   final String name, digest;
   final int size;
   int get parts => Files.partsOf(size);
-  static const limit = Part.most * partSize;
+  static const limit = mediaLimit;
   const DocumentRef._(this.name, this.size, this.digest);
 
   static String clean(String name) {
@@ -87,6 +89,9 @@ class Files {
   File _hidden(String id, int i) => File('${dir.path}/$id.$i.h');
 
   Future<int> save(String id, Uint8List bytes, {bool secret = false}) async {
+    if (bytes.isEmpty || bytes.length > mediaLimit) {
+      throw const FormatException("Invalid media size");
+    }
     final n = partsOf(bytes.length);
     for (var i = 0; i < n; i++) {
       final end = min((i + 1) * partSize, bytes.length);
@@ -101,7 +106,7 @@ class Files {
     Uint8List bytes, {
     bool secret = false,
   }) async {
-    if (!isId(id)) return;
+    if (!isId(id) || !Part.fits(i, bytes.length)) return;
     await dir.create(recursive: true);
     final into = secret ? vault() : null;
     final file = into == null ? _part(id, i) : _hidden(id, i);
@@ -138,10 +143,15 @@ class Files {
 
   /// Null until every piece is here.
   Future<Uint8List?> read(String id, int parts) async {
+    if (parts < 1 || parts > Part.most) return null;
     final all = BytesBuilder(copy: false);
     for (var i = 0; i < parts; i++) {
       final p = await part(id, i);
-      if (p == null) return null;
+      if (p == null ||
+          !Part.fits(i, p.length) ||
+          i + 1 < parts && p.length != partSize) {
+        return null;
+      }
       all.add(p);
     }
     return all.takeBytes();
@@ -214,7 +224,17 @@ class Part {
   ]);
 
   /// The most pieces a file may have.
-  static const most = 20;
+  static const most = (mediaLimit + partSize - 1) ~/ partSize;
+  static bool fits(int index, int count) =>
+      index >= 0 &&
+      index < most &&
+      count > 0 &&
+      count <= partSize &&
+      index * partSize + count <= mediaLimit;
+  static (String, int)? tagged(String tag) {
+    final parsed = readId(tag.split('@').first);
+    return parsed != null && Files.isId(parsed.$1) ? parsed : null;
+  }
 
   String get id => '$message-$index';
 
@@ -226,17 +246,24 @@ class Part {
     return i == null ? null : (id.substring(0, cut), i);
   }
 
-  Uint8List encode() => utf8.encode(
-    jsonEncode({
-      'v': wireVersion,
-      'id': id,
-      'k': 'part',
-      'f': file,
-      'i': index,
-      'b': base64Encode(bytes),
-      // Spaces, so that the last piece takes as much room as the others.
-    }).padRight(partSize),
-  );
+  Uint8List encode() {
+    if (!fits(index, bytes.length) ||
+        !Files.isId(message) ||
+        !Files.isId(file)) {
+      throw const FormatException('Bad media part');
+    }
+    return utf8.encode(
+      jsonEncode({
+        'v': wireVersion,
+        'id': id,
+        'k': 'part',
+        'f': file,
+        'i': index,
+        'b': base64Encode(bytes),
+        // Spaces, so that the last piece takes as much room as the others.
+      }).padRight(partSize),
+    );
+  }
 
   static Part? decode(String from, Uint8List plain, [String to = '']) {
     try {
@@ -248,8 +275,7 @@ class Part {
       final message = readId(j['id'] as String)?.$1 ?? '';
       return !Files.isId(message) ||
               j['id'] != '$message-$i' ||
-              bytes.isEmpty ||
-              bytes.length > partSize
+              !fits(i, bytes.length)
           ? null
           : Part(message, file, i, bytes, from, to);
     } catch (_) {

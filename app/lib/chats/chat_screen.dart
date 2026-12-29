@@ -1727,7 +1727,7 @@ class _Bubble extends StatelessWidget {
       // Stickers stand on the wallpaper by themselves, big and bubble-free.
       MsgKind.sticker => StickerView(m.body, size: 150, play: true),
       MsgKind.added => AddedSticker(m.body, size: 160, play: true),
-      MsgKind.invited => GroupCard(m),
+      MsgKind.invited => GroupCard(m, chat),
       MsgKind.event => const SizedBox.shrink(),
       MsgKind.named => switch (namedOf(m.body)) {
         (final id, final name) => StickerView(

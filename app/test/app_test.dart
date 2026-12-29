@@ -189,7 +189,9 @@ void main() {
     test('invites carry all it takes to start, also into a group', () {
       for (final group in [false, true]) {
         final made = inviteOf(friendId, host: 'a.example.com', group: group);
-        final end = group ? '?g=1' : '', more = group ? '&' : '?';
+        final end = group ? '?g=2' : '', more = group ? '&' : '?';
+        if (group)
+          expect(Invite.parse(made.link.replaceFirst('?g=2', '?g=1')), isNull);
         for (final text in [
           made.link,
           'Add me on Nudge: ${made.link}',

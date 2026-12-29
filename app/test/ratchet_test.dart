@@ -383,8 +383,15 @@ void main() {
     expect(b.ratchet.heard, isNull, reason: 'empty ones need no answer');
     b.hear(a.say('x' * 17));
     expect(b.ratchet.heard, isNotNull);
+    final state = b.ratchet..schedule(const Duration(minutes: 41));
+    final due = state.due;
+    expect(due, state.heard! + const Duration(minutes: 41).inMilliseconds);
+    b.saved = jsonEncode(state.toJson());
+    b.hear(a.say('y' * 17));
+    expect((b.ratchet..schedule(const Duration(hours: 2))).due, due);
     b.say('');
     expect(b.ratchet.heard, isNull);
+    expect(b.ratchet.due, isNull);
   });
 
   test('nothing in a packet is the same twice, and lengths say little', () {
@@ -455,11 +462,20 @@ void main() {
     final file = '0123456789abcdef' * 2;
     final long = <int>{};
     for (final n in [1, 700, partSize - 1, partSize]) {
-      final piece = Part(file, file, 19, Uint8List(n)..[0] = 7).encode();
+      final piece = Part(file, file, 17, Uint8List(n)..[0] = 7).encode();
       long.add(a.ratchet.close([...Uint8List(16), ...piece]).length);
       expect(Part.decode('', piece)!.bytes, Uint8List(n)..[0] = 7);
     }
     expect(long, hasLength(1));
+    expect(Part.most, 19);
+    expect(Part.fits(18, 31200), isTrue);
+    expect(Part.fits(18, 31201), isFalse);
+    expect(Part.fits(19, 1), isFalse);
+    expect(Part(file, file, 17, Uint8List(partSize)).encode().length, 42251);
+    expect(
+      () => Part(file, file, 18, Uint8List(31201)).encode(),
+      throwsFormatException,
+    );
   });
 
   test('10,000 random packets: lost, late, repeated, both ways', () {
@@ -505,8 +521,10 @@ void main() {
 
   test('the largest piece of a file fits through the server', () {
     final (a, _) = meet();
-    // 30000 bytes as text, with its names around it.
-    final packet = a.say('x' * (30000 * 4 ~/ 3 + 200));
+    final file = 'a' * 32;
+    final packet = a.say(
+      utf8.decode(Part(file, file, 17, Uint8List(partSize)).encode()),
+    );
     final sealed = a.me.sealFor(a.peer, packet);
     expect(base64Encode(sealed).length + 400, lessThan(64 * 1024));
   });

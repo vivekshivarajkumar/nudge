@@ -212,7 +212,8 @@ void main() {
 
   test('one member who gets it late has it in the same place', () async {
     final [asha, ravi, mina] = await group(['Asha', 'Ravi', 'Mina']);
-    asha.wire.stuck = (to) => to == mina.g.group!.me;
+    asha.wire.stuck = (to) =>
+        to == mina.line.boxes.pair(mina.g.id, asha.g.group!.me)?.id;
     asha.store.send(asha.g, MsgKind.text, 'early');
     await until(() => ravi.has('early'), 'early');
     // Others have it, so for Asha it is not at the end any more.
@@ -236,6 +237,34 @@ void main() {
     mina.store.noticed(late);
     expect(late.late, Late.no);
     expect(ravi.g.messages.every((m) => m.late == Late.no), isTrue);
+  });
+
+  test('a blocked packet survives restart with the same sealed body and retry label', () async {
+    final [a, b] = await group(['Alice', 'Bob']);
+    a.wire.answer = 503;
+    a.store.send(a.g, MsgKind.text, 'one copy');
+    final id = a.g.messages.last.id;
+    pending() {
+      final box = a.line.boxes.pair(a.g.id, b.g.group!.me)!;
+      return a.line.ratchets
+          .pending(box, box.people.keys.single)
+          .where((p) => p.id.startsWith(id))
+          .singleOrNull;
+    }
+
+    await until(() => pending() != null, 'saved before delivery');
+    final first = pending()!;
+    await a.restart();
+    final second = pending()!;
+    expect(second.wire, first.wire);
+    expect(second.sealed, first.sealed);
+    expect(second.at, first.at);
+    a.wire.answer = null;
+    await until(
+      () => b.has('one copy') && pending() == null,
+      'accepted and retired',
+    );
+    expect(b.said, ['one copy']);
   });
 
   test('the order is the same after a restart', () async {

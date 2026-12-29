@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import '../core/files.dart' show Part;
+
 /// What a voice message says about itself: `milliseconds|wave|parts`. The
 /// sound is a file named after the message.
 class Voice {
@@ -18,7 +20,7 @@ class Voice {
     final m = _body.firstMatch(body);
     if (m == null) return null;
     final parts = int.parse(m[3]!);
-    if (parts < 1 || parts > 20) return null;
+    if (parts < 1 || parts > Part.most) return null;
     return Voice(Duration(milliseconds: int.parse(m[1]!)), [
       for (final c in m[2]!.split('')) int.parse(c, radix: 16),
     ], parts);

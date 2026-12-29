@@ -96,7 +96,7 @@ class Invite {
   String get code =>
       '15.${base64UrlEncode([...hashInId(id)!, ...keyBytes(door), ...print, ...secret])}';
   String get link {
-    final end = '$code${group ? '?g=1' : ''}';
+    final end = '$code${group ? '?g=2' : ''}';
     return switch (host ?? _main) {
       null || 'localhost' => 'nudge://add/$end',
       final h => 'https://$h/add#$end',
@@ -106,7 +106,7 @@ class Invite {
   static bool isValidId(String id) => isId(id);
 
   static final _link = RegExp(
-    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)15\.([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=1)?(?:[?&]s=([a-z0-9.:-]+))?',
+    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)15\.([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=2(?![0-9]))?(?!\?g=)(?:[?&]s=([a-z0-9.:-]+))?',
   );
 
   /// Accepts a full link, or text containing one.

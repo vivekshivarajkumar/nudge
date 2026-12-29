@@ -227,7 +227,7 @@ class Account {
 
   // Only group governance is transferable. Chat content remains unsigned.
   static Uint8List _decision(String id, int revision, String next) =>
-      utf8.encode('turning-keys-1.5/group\n$id\n$revision\n$next');
+      utf8.encode('turning-keys-1.5/pair-group\n$id\n$revision\n$next');
 
   String groupDecision(int revision, String next) {
     final (ed, ml) = _signed(_decision(id, revision, next), fresh(32));

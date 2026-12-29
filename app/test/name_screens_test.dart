@@ -232,6 +232,6 @@ class Books extends ChatTransport {
     SeenAs? as,
   }) async {
     entered.add(as);
-    return (card: account.card, print: Uint8List(32));
+    return account.card;
   }
 }

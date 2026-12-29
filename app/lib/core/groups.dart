@@ -8,7 +8,6 @@ import 'package:crypto/crypto.dart';
 import 'ageing.dart';
 import 'crypto.dart' show IdCard;
 import 'identity.dart';
-import 'mailbox.dart' show Contact, groupDoor;
 
 /// What a group is called until its first list is here.
 const newGroup = 'New group';
@@ -33,12 +32,7 @@ class Member {
   /// Join time, for display order only.
   final int at;
 
-  /// The fingerprint of the public key in their mailbox, which others start
-  /// a ratchet with.
-  Uint8List? print;
-
-  /// Which one that is: there is a new one every week.
-  int printRev;
+  Map<String, dynamic>? admission;
 
   /// A drawn picture. Photos stay between friends.
   String? face;
@@ -55,8 +49,6 @@ class Member {
     this.role = Role.member,
     this.rev = 1,
     required this.at,
-    this.print,
-    this.printRev = 1,
     this.face,
   });
 
@@ -69,6 +61,7 @@ class Member {
     if (card case final c? when isIn || all) 'c': '$c' else 'id': id,
     if (isIn || all) 'n': name,
     if (all) ...{
+      'admission': ?admission,
       'proof': ?proof,
       if (verified) 'verified': true,
       if (verifiedMe) 'vm': true,
@@ -79,11 +72,7 @@ class Member {
     'r': role.index,
     'v': rev,
     'at': at,
-    if (isIn || all) ...{
-      if (print case final p?) 'p': base64Encode(p),
-      if (printRev > 1) 'pv': printRev,
-      'f': ?face,
-    },
+    if (isIn || all) ...{'f': ?face},
   };
 
   factory Member.local(Map<String, dynamic> j) => Member.fromJson(j)
@@ -96,27 +85,20 @@ class Member {
     ..verifiedAt = j['va'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(j['va'])
+    ..admission = j['admission']
     ..proof = j['proof'];
 
   /// Throws when it is not one.
   factory Member.fromJson(Map<String, dynamic> j) {
     final rev = j['v'] as int, at = j['at'] as int;
-    final pv = j['pv'] as int? ?? 1;
-    final print = switch (j['p']) {
-      final String p => base64Decode(p),
-      _ => null,
-    };
     final card = j['c'] == null ? null : IdCard.read(j['c']);
     final id = card?.id ?? j['id'] as String;
     if (j['c'] != null && card == null ||
         !Invite.isValidId(id) ||
         rev < 1 ||
         rev > 1 << 40 ||
-        pv < 1 ||
-        pv > 1 << 40 ||
         at < 0 ||
-        (j['f'] != null && (j['f'] as String).length > 64) ||
-        (print != null && print.length != 32)) {
+        (j['f'] != null && (j['f'] as String).length > 64)) {
       throw const FormatException('Not a member');
     }
     return Member(
@@ -126,8 +108,6 @@ class Member {
       role: Role.values[j['r'] as int],
       rev: rev,
       at: at,
-      print: print,
-      printRev: pv,
       face: j['f'] as String?,
     );
   }
@@ -141,14 +121,11 @@ class Outgoing {
   final Map<String, dynamic>? words;
   final Set<String> to;
 
-  /// For somebody who is out: the group's secret that they still know.
-  final Uint8List? key;
-
   /// Who has it waiting on the server, and since when, and may not be able to
   /// use it. If they started as well, they may go on from there, and then it
   /// goes out once more. See [Talk].
   final Map<String, int> unsure;
-  Outgoing(this.id, this.words, this.to, [this.key, Map<String, int>? unsure])
+  Outgoing(this.id, this.words, this.to, [Map<String, int>? unsure])
     : unsure = unsure ?? {};
 
   /// Longer than the server keeps mail.
@@ -166,6 +143,19 @@ class Outgoing {
 /// for that group identity, even before the owner has seen it.
 class Group {
   int revision;
+  // A transport callback can run while an admission is being persisted.
+  String? admitting;
+  // Start of the current ownership term. Its signed handoff names the
+  // preceding term, so a returning member can verify each change in order.
+  int term = 0;
+  bool conflict = false;
+  Map<String, dynamic>? gap;
+  bool get paused => conflict || gap != null;
+  void remember(Map<String, dynamic> record) {
+    transfers.add(record);
+    if (transfers.length > most) transfers.removeAt(0);
+  }
+
   final Map<String, String> departures = {};
   final List<Map<String, dynamic>> transfers = [];
 
@@ -181,11 +171,7 @@ class Group {
   int nameRev;
   final Map<String, Member> members;
 
-  /// Only members know it. It goes into the first keys between two of them, and
-  /// opens the mailbox of somebody new. Another one comes when somebody is out,
-  /// and the higher number counts. It protects no message.
-  Uint8List? key;
-  int keyRev;
+  int removals;
 
   /// How many hours messages stay here. Zero keeps them.
   int life, lifeRev;
@@ -244,8 +230,7 @@ class Group {
     this.revision = 1,
     this.name = '',
     this.nameRev = 1,
-    this.key,
-    this.keyRev = 1,
+    this.removals = 1,
     this.life = 24,
     this.lifeRev = 1,
     Map<String, Member>? members,
@@ -270,7 +255,7 @@ class Group {
 
   Member? get myself => members[me];
   bool get isIn => joining == null && (myself?.isIn ?? false);
-  bool get isOwner => isIn && owner?.id == me;
+  bool get isOwner => !paused && isIn && owner?.id == me;
   Member? get owner =>
       members.values.where((m) => m.role == Role.owner).singleOrNull;
 
@@ -299,7 +284,7 @@ class Group {
       revision,
       name,
       nameRev,
-      if (key case final k?) base64Encode(k),
+      removals,
       life,
       lifeRev,
       for (final m in all) [m.id, m.role.index, m.rev],
@@ -307,13 +292,8 @@ class Group {
     return '${sha256.convert(utf8.encode(text))}'.substring(0, 16);
   }
 
-  static List<int> _known(Member m) => sha256
-      .convert(
-        utf8.encode(
-          '${m.id}\n${base64Encode(m.print ?? const [])}\n${m.at}\n${m.role.index}\n',
-        ),
-      )
-      .bytes;
+  static List<int> _known(Member m) =>
+      sha256.convert(utf8.encode('${m.id}\n${m.at}\n${m.role.index}\n')).bytes;
 
   List<Member> get _byId => people..sort((a, b) => a.id.compareTo(b.id));
 
@@ -375,38 +355,15 @@ class Group {
   /// How many who are out a list still names, so that it fits in one message.
   static const _mostGone = 80;
 
-  /// How [m] is reached. Whoever has something to say first starts.
-  Contact contact(Member m) => Contact(
-    door: key == null ? null : groupDoor(key!, m.id),
-    card: m.card,
-    print: m.print,
-    secret: key,
-  );
-
-  /// The same for somebody who is out and has to hear it. This phone starts,
-  /// as they have no way left to do so.
-  Contact farewell(Member m, Uint8List key) => Contact(
-    door: groupDoor(key, m.id),
-    farewell: true,
-    card: m.card,
-    print: m.print,
-    secret: key,
-  );
-
-  /// Another secret, as somebody is out who knows this one.
-  void rekey(Uint8List fresh) {
-    key = fresh;
-    keyRev += 1;
-  }
-
   /// A complete snapshot. A late recipient may skip intermediate revisions.
   Map<String, dynamic> list() => {
     'rev': revision,
     'o': 'list',
     'n': name,
     'nr': nameRev,
-    's': base64Encode(key!),
-    'sr': keyRev,
+    'pairs': 1,
+    'term': term,
+    'sr': removals,
     'lh': life,
     'lv': lifeRev,
     'm': [
@@ -439,20 +396,27 @@ class Group {
         !first && next <= revision) {
       return false;
     }
-    final secret = base64Decode(list['s'] as String), sr = list['sr'] as int;
+    final epoch = list['term'];
+    if (list['pairs'] != 1 ||
+        epoch is! int ||
+        epoch < 0 ||
+        epoch > next ||
+        conflict ||
+        (!first && epoch != (successor == null ? term : next))) {
+      return false;
+    }
+    final sr = list['sr'] as int;
     final hours = list['lh'] as int, lr = list['lv'] as int;
     final title = cleanTitle(list['n'] as String), nr = list['nr'] as int;
-    if (secret.length != 16 ||
-        title.isEmpty ||
+    if (title.isEmpty ||
         !lifetimes.contains(hours) ||
         [sr, lr, nr].any((n) => n < 1 || n > 1 << 40)) {
       return false;
     }
     if (!first &&
-        (sr < keyRev ||
+        (sr < removals ||
             nr < nameRev ||
             lr < lifeRev ||
-            sr == keyRev && list['s'] != base64Encode(key!) ||
             nr == nameRev && title != name ||
             lr == lifeRev && hours != life)) {
       return false;
@@ -467,12 +431,18 @@ class Group {
         !ids.contains(me) ||
         current.length > most ||
         {for (final m in all) m.id}.length != all.length ||
-        current.any((m) => m.card == null || m.print == null) ||
+        current.any(
+          (m) =>
+              m.card == null ||
+              !first &&
+                  members[m.id]?.isIn == false &&
+                  !departures.containsKey(m.id),
+        ) ||
         (first ? authority.id == me : authority.id != (successor ?? from)) ||
         (successor != null && !ids.contains(from))) {
       return false;
     }
-    if (!first && people.any((m) => !ids.contains(m.id)) && sr <= keyRev) {
+    if (!first && people.any((m) => !ids.contains(m.id)) && sr <= removals) {
       return false;
     }
     for (final mine in people) {
@@ -485,7 +455,6 @@ class Group {
           m.name = newFriend;
           m.face = null;
           m.card = null;
-          m.print = null;
         }
         members[m.id] = m;
       } else {
@@ -494,13 +463,6 @@ class Group {
           mine
             ..role = m.role
             ..rev = m.rev;
-        }
-        if (mine.isIn &&
-            m.id != me &&
-            (mine.print == null || m.printRev > mine.printRev)) {
-          mine
-            ..print = m.print
-            ..printRev = m.printRev;
         }
         if (mine.name == newFriend) mine.name = m.name;
         mine.card ??= m.card;
@@ -511,8 +473,9 @@ class Group {
     nameRev = nr;
     life = hours;
     lifeRev = lr;
-    key = secret;
-    keyRev = sr;
+
+    term = epoch;
+    removals = sr;
     handoff = null;
     revision = next;
     return true;
@@ -528,13 +491,16 @@ class Group {
   Map<String, dynamic> toJson() => {
     'me': me,
     'rev': revision,
+    if (conflict) 'conflict': true,
+    'gap': ?gap,
     'handoff': ?handoff,
     if (transfers.isNotEmpty) 'transfers': transfers,
     if (departures.isNotEmpty) 'departures': departures,
     'n': name,
     'nr': nameRev,
-    if (key case final k?) 's': base64Encode(k),
-    'sr': keyRev,
+    'pairs': 1,
+    'term': term,
+    'sr': removals,
     'lh': life,
     'lv': lifeRev,
     'm': [for (final m in members.values) m.toJson(all: true)],
@@ -543,7 +509,7 @@ class Group {
     'l': ?link,
     if (review) 'review': true,
     if (requests.isNotEmpty)
-      'requests': [for (final m in requests.values) m.toJson()],
+      'requests': [for (final m in requests.values) m.toJson(all: true)],
     if (declined.isNotEmpty) 'declined': declined.toList(),
     'cc': ?compared,
     if (sentLast.keys.any((id) => members[id]?.isIn ?? false))
@@ -560,7 +526,6 @@ class Group {
             'id': o.id,
             'w': ?o.words,
             'to': [...o.to],
-            if (o.key case final k?) 'k': base64Encode(k),
             if (o.unsure.isNotEmpty) 'u': o.unsure,
           },
       ],
@@ -576,8 +541,7 @@ class Group {
               m.id: m,
           },
           joining: j['j'],
-          key: j['s'] == null ? null : base64Decode(j['s']),
-          keyRev: j['sr'] ?? 1,
+          removals: j['sr'] ?? 1,
           life: j['lh'] ?? 0,
           lifeRev: j['lv'] ?? 1,
           cameBy: j['cb'],
@@ -589,16 +553,18 @@ class Group {
                 o['id'],
                 o['w'],
                 Set<String>.from(o['to']),
-                o['k'] == null ? null : base64Decode(o['k']),
                 o['u'] == null ? null : Map<String, int>.from(o['u']),
               ),
           ],
         )
+        ..term = j['term'] ?? 0
+        ..conflict = j['conflict'] == true || j['pairs'] != 1
+        ..gap = j['gap']
         ..handoff = j['handoff']
         ..review = j['review'] == true
         ..requests.addEntries(
           (j['requests'] as List? ?? const []).map((raw) {
-            final m = Member.fromJson(raw);
+            final m = Member.local(raw);
             return MapEntry(m.id, m);
           }),
         )
@@ -630,7 +596,7 @@ Map<String, dynamic>? groupWords(List<int> plain) {
   try {
     final j = jsonDecode(utf8.decode(plain));
     return j is Map<String, dynamic> &&
-            j['k'] == 'group' &&
+            j['k'] == 'pairs' &&
             j['v'] == wireVersion
         ? j
         : null;

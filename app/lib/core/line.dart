@@ -138,7 +138,7 @@ class Line {
       _write('<open xmlns="$_framing" to="$domain" version="1.0"/>');
 
   void _receive(WebSocket s, dynamic data) {
-    if (s != _socket) return;
+    if (s != _socket || _closed || s.readyState != WebSocket.open) return;
     if (data is! String || data.contains(RegExp('<[!?]'))) return drop();
     final XmlElement x;
     try {

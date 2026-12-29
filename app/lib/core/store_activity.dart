@@ -51,7 +51,7 @@ extension ActivityStore on Store {
   void _live(Chat c, String peer, NoteKind kind, [String body = '']) {
     final note = Note(kind, newId(), body);
     if (c.group case final g?) {
-      transport?.sendLive(g.me, peer, note);
+      if (!g.paused) transport?.sendLive(g.me, peer, note);
     } else {
       transport?.sendNote(peer, note);
     }

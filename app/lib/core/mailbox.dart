@@ -14,8 +14,7 @@ final keyShape = RegExp(r'^[A-Za-z0-9_-]{22}$');
 String keyText(List<int> key) => base64UrlEncode(key).substring(0, 22);
 Uint8List keyBytes(String key) => base64Url.decode('$key==');
 
-/// The key that lets the members of a group write to [id] for the first time.
-/// Nobody has to be told: it follows from the group's secret.
+/// Initial access to one endpoint, from its own random invitation secret.
 String groupDoor(Uint8List secret, String id) => keyText(
   Hmac(
     sha256,
@@ -31,9 +30,6 @@ class Contact {
   /// One that came with a start in their name, which may not be from them.
   String? hinted;
 
-  /// This contact is only retained to deliver an authenticated removal.
-  bool farewell;
-
   /// What their ID stands for. Null until it was fetched, after a link.
   IdCard? card;
 
@@ -46,7 +42,6 @@ class Contact {
   final List<(String, Uint8List)> held;
   Contact({
     this.door,
-    this.farewell = false,
     this.card,
     this.print,
     this.secret,
@@ -56,7 +51,6 @@ class Contact {
 
   Map<String, dynamic> toJson() => {
     'd': ?door,
-    if (farewell) 'farewell': true,
     if (card case final c?) 'c': '$c',
     if (print case final p?) 'p': base64Encode(p),
     if (secret case final s?) 's': base64Encode(s),
@@ -67,7 +61,6 @@ class Contact {
   };
   factory Contact.fromJson(Map<String, dynamic> j) => Contact(
     door: j['d'],
-    farewell: j['farewell'] == true,
     card: IdCard.read(j['c']),
     print: j['p'] == null ? null : base64Decode(j['p']),
     secret: j['s'] == null ? null : base64Decode(j['s']),
@@ -78,7 +71,7 @@ class Contact {
   );
 }
 
-/// This phone towards one friend or one group: a key pair, an ID and a mailbox
+/// This phone towards one friend or one group peer: a key pair, an ID and a mailbox
 /// on the server that have nothing to do with the others. The server is never
 /// told that two of them belong together, and neither is anybody else.
 ///
@@ -97,12 +90,11 @@ class Mailbox {
   final bool link, once;
 
   /// What an invitation is about: a public key that waits in the mailbox, and
-  /// the secret in the link. Gone as soon as somebody used it. In a group it
-  /// stays, for whoever comes in later.
+  /// the secret in the link. A group pair keeps its own offer for renewal.
   ({Uint8List public, Uint8List secret})? offer;
   Uint8List? secret;
 
-  /// In a group the key of [offer] is for everybody who starts, so there is
+  /// Each pair renews its own waiting key. There is
   /// another one every week. When this one was made, if not with the mailbox,
   /// and those from before, with when they went.
   int? offerAt;
@@ -136,8 +128,12 @@ class Mailbox {
     return true;
   }
 
-  /// In a group: the secrets from before, for whoever has not heard yet.
-  final List<Uint8List> older;
+  // A null member on a non-link group record means local governance only.
+  String? member;
+  final bool request;
+  String? applicant;
+  int remoteEpoch;
+  bool get local => group != null && member == null && !link;
 
   /// Another name and picture for whoever writes to it. Null for the profile.
   SeenAs? as;
@@ -171,10 +167,12 @@ class Mailbox {
     this.shown = false,
     this.as,
     this.offerAt,
-    List<Uint8List>? older,
+    this.member,
+    this.request = false,
+    this.applicant,
+    this.remoteEpoch = 0,
     List<({Uint8List public, Uint8List secret, int until})>? past,
-  }) : older = older ?? [],
-       past = past ?? [];
+  }) : past = past ?? [];
 
   String get id => account.id;
 
@@ -199,8 +197,7 @@ class Mailbox {
   static String _hash(String key) => '${sha256.convert(keyBytes(key))}';
 
   /// What the server has to know: hashes of the keys, and the public key with
-  /// the locked card of this phone. For
-  /// a group the hashes are filled up, so that nobody can count the members.
+  /// the locked card of this phone.
   /// Whoever is [shut] out has no key any more.
   ({String open, List<String> keys, String offer}) doors(
     bool Function(String peer) shut,
@@ -210,11 +207,6 @@ class Mailbox {
         for (final peer in people.keys)
           if (!shut(peer)) _hash(keyFor(peer)),
     ];
-    if (group != null && !link) {
-      for (var i = keys.length; i < 32; i++) {
-        keys.add(_hash(_key('nobody:$i')));
-      }
-    }
     return (
       open: open ? _hash(openKey) : '',
       keys: keys..sort(),
@@ -274,7 +266,10 @@ class Mailboxes {
           [final String name, final String face] => (name: name, face: face),
           _ => null,
         },
-        older: [for (final s in j['older'] ?? const []) base64Decode(s)],
+        member: j['member'],
+        request: j['request'] == true,
+        applicant: j['applicant'],
+        remoteEpoch: j['ep'] ?? 0,
         offerAt: j['oa'],
         past: [
           for (final [p, s, until] in j['past'] as List? ?? const [])
@@ -323,8 +318,10 @@ class Mailboxes {
         'told': ?b.told,
         if (b.shown) 'shown': true,
         if (b.as case final me?) 'as': [me.name, me.face],
-        if (b.older.isNotEmpty)
-          'older': [for (final s in b.older) base64Encode(s)],
+        'member': ?b.member,
+        if (b.request) 'request': true,
+        'applicant': ?b.applicant,
+        if (b.remoteEpoch > 0) 'ep': b.remoteEpoch,
         'oa': ?b.offerAt,
         if (b.past.isNotEmpty)
           'past': [
@@ -344,23 +341,26 @@ class Mailboxes {
     String? peer,
     Contact? contact,
     String? group,
-    Uint8List? secret,
+    String? member,
+    bool request = false,
     bool link = false,
     bool once = false,
     SeenAs? as,
   }) async {
     final seed = account.fresh(32), me = account.another(seed);
-    final open = peer == null;
+    final open = peer == null && (group == null || link || member != null);
     final b = Mailbox._(
       me,
       seed,
       {if (peer != null) peer: contact ?? Contact()},
       clock().millisecondsSinceEpoch,
       group: group,
+      member: member,
+      request: request,
       link: link,
       once: once,
       offer: open ? Ratchet.invitation(me) : null,
-      secret: open ? secret ?? account.fresh(Ratchet.secretBytes) : null,
+      secret: open ? account.fresh(Ratchet.secretBytes) : null,
       open: open,
       as: as,
     );
@@ -389,8 +389,12 @@ class Mailboxes {
 
   /// This phone in a group.
   Mailbox? inGroup(String chat) => _all.values
-      .where((b) => b.group == chat && !b.link && !b.over)
+      .where((b) => b.group == chat && b.local && !b.over)
       .firstOrNull;
+  Iterable<Mailbox> pairs(String chat) =>
+      all.where((b) => b.group == chat && b.member != null && !b.over);
+  Mailbox? pair(String chat, String member) =>
+      pairs(chat).where((b) => b.member == member).singleOrNull;
   List<Mailbox> links(String chat) => [
     for (final b in _all.values)
       if (b.group == chat && b.link && !b.over) b,

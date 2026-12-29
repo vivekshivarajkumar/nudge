@@ -144,7 +144,7 @@ void main() {
     Wire.sizes.clear();
     a.store.files = Files(Directory('${dir.path}/a'), a.account);
     b.store.files = Files(Directory('${dir.path}/b'), b.account);
-    for (final n in [900, 31000]) {
+    for (final n in [900, partSize + 1]) {
       final sound = [for (var i = 0; i < n; i++) i % 251];
       await a.store.sendVoice(onA, sound, const Duration(seconds: 3), [1, 9]);
       final id = onA.last!.id;

@@ -23,8 +23,8 @@ import 'store_kit.dart';
 
 extension on Person {
   Chat get g => store.friends.singleWhere((c) => c.group != null);
-  Mailbox get box => line.boxes.inGroup(g.id)!;
-  Talk with_(Person p) => line.ratchets.of(box, p.g.group!.me);
+  Mailbox box(Person p) => line.boxes.pair(g.id, p.g.group!.me)!;
+  Talk with_(Person p) => line.ratchets.of(box(p), p.box(this).id);
   List<String> said(Chat c) => [
     for (final m in c.messages)
       if (m.kind == MsgKind.text) m.body,
@@ -152,6 +152,12 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
       await enter(a, c);
       await until(() => c.store.friends.isNotEmpty && c.g.group!.isIn, 'in');
       await all([a, b, c], 3);
+      await until(
+        () =>
+            b.line.paired(b.g.id, c.g.group!.me) &&
+            c.line.paired(c.g.id, b.g.group!.me),
+        'pair introductions',
+      );
       return (a, b, c);
     }
 
@@ -197,7 +203,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
         }
         await settled(b, c);
         // The smaller ID made the one that stays.
-        final smaller = b.box.id.compareTo(c.box.id) < 0 ? b : c;
+        final smaller = b.box(c).id.compareTo(c.box(b).id) < 0 ? b : c;
         final talk = b.with_(c);
         expect(talk.now!.startedHere, smaller == b);
         expect(talk.inDoubt, isEmpty);
@@ -207,8 +213,8 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
     test('false starts change nothing, however many there are', () async {
       XmppTransport.checkTime = const Duration(seconds: 1);
       final (_, b, c) = await strangers();
-      // Somebody has the secret of the group, and the Ed25519 key of Ravi.
-      final his = b.box, hers = c.box, eve = Person().account;
+      // Somebody has the opening secret for this pair, and the Ed25519 key of Ravi.
+      final his = b.box(c), hers = c.box(b), eve = Person().account;
       final post = Letterbox(Uri.parse('ws://127.0.0.1:${Person.port}/ws'));
       addTearDown(post.close);
       final offer = Ratchet.offered(
@@ -227,7 +233,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
         expect(
           await post.post(
             hers.id,
-            b.line.boxes.inGroup(b.g.id)!.people[hers.id]!.door!,
+            b.box(c).people[hers.id]!.door!,
             '$i'.padLeft(64, '0'),
             eve.sealFor(
               hers.account.card,
@@ -329,13 +335,15 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
     );
 
     group('somebody who only reads', () {
+      setUp(() {
+        XmppTransport.quietAfter = const Duration(milliseconds: 200);
+      });
       Future<void> renews(
         Person from,
         Person to,
         Future<void> Function() say,
         Ratchet Function() his,
       ) async {
-        XmppTransport.quietAfter = const Duration(milliseconds: 200);
         await say();
         // Whatever was on its way at first, like the list, which is longer.
         await Future.delayed(const Duration(seconds: 2));

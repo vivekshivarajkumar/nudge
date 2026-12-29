@@ -104,12 +104,15 @@ class MemberPicture extends StatelessWidget {
 /// The invitation in a chat with a friend.
 class GroupCard extends StatelessWidget {
   final Message m;
-  const GroupCard(this.m, {super.key});
+  final Chat chat;
+  const GroupCard(this.m, this.chat, {super.key});
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final (invite, name) = groupInviteOf(m.body)!;
+    final store = StoreScope.of(context);
+    final identity = store.seenAs(chat);
     return Container(
       width: 250,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
@@ -131,8 +134,16 @@ class GroupCard extends StatelessWidget {
           if (!m.mine) ...[
             const SizedBox(height: 12),
             FilledButton(
+              onPressed: () => joinGroup(context, invite, name, chat),
+              child: Text(
+                'Join as ${identity?.name ?? store.profile.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(
               onPressed: () => joinGroup(context, invite, name),
-              child: const Text('Join'),
+              child: const Text('Choose another identity'),
             ),
           ],
         ],
@@ -146,10 +157,11 @@ Future<void> joinGroup(
   BuildContext context,
   Invite invite, [
   String? name,
+  Chat? direct,
 ]) async {
   final store = StoreScope.read(context);
-  SeenAs? as;
-  if (!store.inBy(invite)) {
+  SeenAs? as = direct == null ? null : store.seenAs(direct);
+  if (direct == null && !store.inBy(invite)) {
     final yes = await askSeenAs(
       context,
       title: name == null ? 'Join this group?' : 'Join $name?',
@@ -192,7 +204,11 @@ class NotInGroup extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                waiting
+                chat.group!.conflict
+                    ? 'Group paused. Start a new group to continue.'
+                    : chat.group!.paused
+                    ? 'Waiting for missing ownership records.'
+                    : waiting
                     ? 'Letting you in. This happens when the phone of the '
                           'person who invited you is on.'
                     : 'You are not in this group.',
@@ -931,6 +947,29 @@ class _LinkSheetState extends State<_LinkSheet> {
                   if (context.mounted) toast(context, 'Link copied');
                 },
                 child: const Text('Copy link'),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.person_add_alt_1_outlined),
+                label: const Text('Copy a one-use link'),
+                onPressed: () async {
+                  setState(() => _creating = true);
+                  try {
+                    final private = await store.privateGroupLink(chat);
+                    if (private == null) throw StateError('Offline');
+                    await Clipboard.setData(ClipboardData(text: private));
+                    if (context.mounted) toast(context, 'One-use link copied');
+                  } catch (_) {
+                    if (context.mounted)
+                      toast(context, 'Could not copy a one-use link');
+                  } finally {
+                    if (mounted) setState(() => _creating = false);
+                  }
+                },
+              ),
+              Text(
+                'The first person to use this link joins without approval.',
+                style: context.skin.rowNote,
+                textAlign: TextAlign.center,
               ),
               TextButton(
                 onPressed: () async {

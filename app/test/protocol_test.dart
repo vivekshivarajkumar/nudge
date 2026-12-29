@@ -47,6 +47,20 @@ void main() {
   test('TK 1.5 public vectors', () {
     final invite = Invite.parse(v['invite'])!;
     expect(invite.group, isTrue);
+    final media = v['media'];
+    expect(partSize, media['partBytes']);
+    expect(Part.most, media['maxParts']);
+    expect(DocumentRef.limit, media['maxBytes']);
+    expect(mediaLimit % partSize, media['lastPartBytes']);
+    expect(
+      Part(
+        v['groupMessage'],
+        v['groupMessage'],
+        17,
+        Uint8List(partSize),
+      ).encode().length,
+      media['encodedFullPart'],
+    );
     expect(invite.on('localhost').link, v['invite']);
     expect(invite.id, v['id']);
     expect(groupDoor(invite.secret, invite.id), v['groupDoor']);
@@ -134,11 +148,22 @@ void main() {
     },
   );
 
+  test('only the 32 most recent handoffs survive a restart', () {
+    final g = Group(me: cardNo(1).id, name: 'Test');
+    for (var rev = 2; rev <= 34; rev++) {
+      g.remember({'rev': rev, 'prev': rev == 2 ? 0 : rev - 1});
+    }
+    final restored = Group.fromJson(jsonDecode(jsonEncode(g.toJson())));
+    expect(restored.transfers.length, 32);
+    expect(restored.transfers.first['prev'], 2);
+    expect(restored.transfers.last['rev'], 34);
+    expect(restored.term, 0);
+  });
+
   test('roster, owner and comparison codes have one consistent boundary', () {
     final cards = List.generate(33, (i) => cardNo(i + 1));
     final g = Group(
       me: cards.first.id,
-      key: Uint8List(16),
       name: 'Test',
       members: {
         for (final (i, card) in cards.indexed)
@@ -146,7 +171,6 @@ void main() {
             card.id,
             at: i,
             card: card,
-            print: Uint8List(32),
             role: i == 0 ? Role.owner : Role.member,
           ),
       },

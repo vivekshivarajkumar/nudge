@@ -571,7 +571,7 @@ class Chat {
       m.mine ? 'You' : group?.members[m.from]?.name ?? title;
 
   /// Whether you can write here.
-  bool get open => !request && (group?.isIn ?? true);
+  bool get open => !request && (group?.isIn ?? true) && group?.paused != true;
 
   Message? message(String id) =>
       messages.reversed.where((m) => m.id == id).firstOrNull;

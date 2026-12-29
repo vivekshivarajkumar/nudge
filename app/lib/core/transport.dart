@@ -18,7 +18,7 @@ import 'crypto.dart';
 import 'files.dart';
 import 'groups.dart';
 import 'identity.dart';
-import 'mailbox.dart' show Contact;
+
 import 'ageing.dart';
 import 'models.dart';
 
@@ -311,9 +311,8 @@ enum NoteKind {
   bool get live => this == typing || this == here || this == gone;
 }
 
-/// This phone in a group, as the others have to know it: the card behind its ID
-/// there, and the fingerprint of the public key they start with.
-typedef GroupSelf = ({IdCard card, Uint8List print});
+/// A group membership credential. The pairwise endpoints are separate.
+typedef GroupSelf = IdCard;
 
 /// The only seam between the app and a server.
 abstract class ChatTransport {
@@ -326,6 +325,12 @@ abstract class ChatTransport {
   late Future<void> Function(Note n) onNote;
   late Future<void> Function(Part p) onPart;
   late void Function(String messageId) onStored;
+  int nextPart(String? me, String peer, String message) => 0;
+  bool Function(String me, String peer, String message) canSendPart = (
+    _,
+    _,
+    _,
+  ) => false;
 
   /// Comes before [onStored], once for each person it is for.
   void Function(String messageId, {required bool tor})? onWay;
@@ -342,7 +347,7 @@ abstract class ChatTransport {
   /// that is not a second copy either.
   void Function(String peer) onUnfit = (_) {};
 
-  /// In a group: another key waits for [peer] than the one on the list.
+  /// The pair has a newer offer than the last introduction.
   void Function(String to, String peer) onStale = (_, _) {};
 
   /// How much fits into the shortest packet to [peer].
@@ -424,17 +429,26 @@ abstract class ChatTransport {
   /// Whether that is still open: this phone wrote first, and nothing came back.
   bool unanswered(String me, String peer) => false;
 
-  /// Makes this phone somebody in a group. [key] is the secret of a new one.
-  /// Whoever comes in later gets it with the list.
-  Future<GroupSelf?> enterGroup(
-    String chat, {
-    Uint8List? key,
-    SeenAs? as,
+  /// Membership credentials never receive mail.
+  Future<GroupSelf?> enterGroup(String chat, {SeenAs? as}) async => null;
+  Future<void> requestEntry(String chat, Invite invite) async {}
+  String? applicant(String chat, String link) => null;
+  Future<Map<String, dynamic>?> offerPair(
+    String chat,
+    String slot, {
+    String? link,
   }) async => null;
-
-  /// Makes new keys to start with where the old ones have waited long enough,
-  /// and says which one the server has now, by chat.
-  Future<Map<String, Uint8List>> renewKeys() async => const {};
+  Future<bool> attachPair(
+    String chat,
+    String slot,
+    Map<String, dynamic> offer, {
+    String? link,
+    String? applicant,
+  }) async => false;
+  Account? pairIdentity(String chat, String slot) => null;
+  IdCard? pairCard(String chat, String slot) => null;
+  bool paired(String chat, String slot) => false;
+  Future<Map<String, Set<String>>> renewKeys() async => const {};
 
   /// Ends the mailboxes of all other groups. Nothing is left of those here.
   void onlyGroups(Set<String> chats) {}
@@ -445,11 +459,7 @@ abstract class ChatTransport {
   Future<void> dropLinks(String chat, {String? only}) async {}
 
   /// Who this phone hears from in the group.
-  Future<void> setMembers(
-    String chat,
-    Map<String, Contact> members, {
-    Uint8List? key,
-  }) async {}
+  Future<void> setMembers(String chat, Set<String> members) async {}
   Future<void> leaveGroup(String chat) async {}
 
   /// To [peer], who knows this phone as [as]. [tag] comes back in [onStored].

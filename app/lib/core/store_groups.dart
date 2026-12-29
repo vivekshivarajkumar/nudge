@@ -34,26 +34,25 @@ extension GroupStore on Store {
     final name = Group.cleanTitle(title);
     if (name.isEmpty) return null;
     final id = 'g${newId()}';
-    final key = account.fresh(16);
-    final me = await transport?.enterGroup(id, key: key, as: as);
+    final me = await transport?.enterGroup(id, as: as);
     if (me == null) return null;
     final c = Chat(
       id,
       name,
       friendFace(id),
       group: Group(
-        me: me.card.id,
+        me: me.id,
         name: name,
         life: profile.defaultHours,
-        key: key,
+
         members: {
-          me.card.id: Member(
-            me.card.id,
-            card: me.card,
+          me.id: Member(
+            me.id,
+            card: me,
             name: as?.name ?? profile.name,
             role: Role.owner,
             at: DateTime.now().millisecondsSinceEpoch,
-            print: me.print,
+
             face: _drawnOnly(as?.face ?? profile.face),
           ),
         },
@@ -110,6 +109,19 @@ extension GroupStore on Store {
     return true;
   }
 
+  /// A preapproved invitation that can be shared independently of a DM.
+  Future<String?> privateGroupLink(Chat c) async {
+    final g = c.group, line = transport;
+    if (g == null || line == null || !g.isOwner || g.full) return null;
+    final made = await line.groupLink(c.id, once: true);
+    if (made == null) return null;
+    if (line != transport || !g.isOwner || g.full || chatById(c.id) != c) {
+      await line.dropLinks(c.id, only: made.id);
+      return null;
+    }
+    return made.on(server?.host).link;
+  }
+
   /// The link anybody can come in with. Null without a connection.
   Future<String?> groupLink(Chat c, {bool review = true}) async {
     final g = c.group;
@@ -160,12 +172,12 @@ extension GroupStore on Store {
       id,
       name.isEmpty ? newGroup : name,
       friendFace(id),
-      group: Group(me: me.card.id, joining: invite.id, cameBy: invite.id),
+      group: Group(me: me.id, joining: invite.id, cameBy: invite.id),
     );
     _chats.add(c);
     await _commit();
     // Whoever made the link lets this phone in as soon as they are there.
-    await transport?.setMembers(id, {invite.id: invite.contact});
+    await transport?.requestEntry(id, invite);
     return c;
   }
 
@@ -173,12 +185,23 @@ extension GroupStore on Store {
     final g = c.group;
     if (g == null) return;
     if (g.isIn) {
-      final others = {for (final m in g.others) m.id};
+      final others = {
+        for (final m in g.others)
+          if (transport?.paired(c.id, m.id) == true) m.id,
+      };
+      g.outbox.removeWhere(
+        (o) => o.words?['o'] == 'intro' && o.words?['by'] == g.me,
+      );
+      for (final o in g.outbox) {
+        o.to.removeWhere((id) => !others.contains(id));
+      }
       g.leave(g.me);
       // What you wrote before is still on its way to them.
       final signer = transport?.groupIdentity(c.id);
       _post(c, {
         'o': 'bye',
+        if (g.transfers.lastOrNull?['from'] == g.me)
+          'transfer': g.transfers.last,
         if (signer?.id == g.me) 'proof': signer!.groupDecision(0, ''),
       }, others);
       _line(c, 'You left');
@@ -200,9 +223,12 @@ extension GroupStore on Store {
         m.id == g.me) {
       return null;
     }
-    final own = transport?.groupIdentity(c.id);
-    return own?.id == g.me ? own : null;
+    return memberCard(c, m) == null
+        ? null
+        : transport?.pairIdentity(c.id, m.id);
   }
+
+  IdCard? memberCard(Chat c, Member m) => transport?.pairCard(c.id, m.id);
 
   void showMemberCode(Chat c, Member m) {
     final me = memberIdentity(c, m);
@@ -212,15 +238,20 @@ extension GroupStore on Store {
         )) {
       return;
     }
-    _post(c, {'o': 'proof', 'b': base64Encode(me.contactProof(m.id))}, {m.id});
+    _post(
+      c,
+      {'o': 'proof', 'b': base64Encode(me.contactProof(memberCard(c, m)!.id))},
+      {m.id},
+    );
     _commit(notify: false);
   }
 
   Future<Seen> verifyMember(Chat c, Member m, String code) async {
     final me = memberIdentity(c, m);
-    if (me == null || m.card == null) return Seen.wrong;
+    final card = memberCard(c, m);
+    if (me == null || card == null) return Seen.wrong;
     final got = me.matchesContact(
-      m.card!,
+      card,
       code,
       m.proof == null ? null : base64Decode(m.proof!),
     );
@@ -280,20 +311,24 @@ extension GroupStore on Store {
       return;
     }
     final before = _rolesOf(c);
-    final transfer = {
-      'from': g.me,
-      'next': m.id,
-      'rev': g.revision + 1,
-      'proof': signer.groupDecision(g.revision + 1, m.id),
-    };
+    final previous = g.term;
     g
       ..change(g.myself!, Role.member)
       ..change(m, Role.owner);
-    g.revision++;
-    g.transfers.add(transfer);
+    g.term = ++g.revision;
+    final state = g.list();
+    final transfer = {
+      'from': g.me,
+      'next': m.id,
+      'rev': g.term,
+      'prev': previous,
+      'state': state,
+      'proof': signer.groupDecision(g.term, _decision(previous, m.id, state)),
+    };
+    g.remember(transfer);
     final out = Outgoing(
       newId(),
-      {...g.list(), 'transfer': transfer},
+      {'o': 'transfer', 'rev': g.term, 'transfer': transfer},
       {for (final p in g.others) p.id},
     );
     g.handoff = out.words;
@@ -310,19 +345,17 @@ extension GroupStore on Store {
   void removeMember(Chat c, Member m) {
     final g = c.group;
     if (g == null || !g.mayChange(m)) return;
-    // They know the group's secret, so the others get another one. This one
-    // only hears that they are out.
-    final before = _rolesOf(c), known = g.key;
-    g
-      ..change(m, Role.gone)
-      ..rekey(account.fresh(16));
+    final before = _rolesOf(c);
+    g.change(m, Role.gone);
+    g.removals++;
     _changed(c, before, by: g.me);
-    _post(
-      c,
-      {'o': 'out', if (g.transfers.isNotEmpty) 'transfer': g.transfers.last},
-      {m.id},
-      key: known,
-    );
+    if (transport?.paired(c.id, m.id) == true) {
+      _post(
+        c,
+        {'o': 'out', if (g.transfers.isNotEmpty) 'transfer': g.transfers.last},
+        {m.id},
+      );
+    }
     _sendList(c);
   }
 
@@ -394,7 +427,7 @@ extension GroupStore on Store {
       transport?.dropLinks(c.id);
       for (final o in g.outbox) {
         // Whoever is out still has to hear that they are.
-        if (o.key != null) continue;
+        if (o.words?['o'] == 'out') continue;
         o.to.removeWhere((id) => g.members[id]?.isIn == false);
       }
       _swept(c);
@@ -407,54 +440,175 @@ extension GroupStore on Store {
     }
   }
 
-  /// Every week another key waits for whoever starts with this phone. The
-  /// others hear of it from here, and new people from the owner.
+  // Bind an endpoint to this membership incarnation and its intended
+  // recipient. A knock also binds both temporary ends of the invitation.
+  String _binding(
+    String target,
+    String requester,
+    Map<String, dynamic> offer,
+  ) => jsonEncode(['pair', target, requester, offer['code'], offer['epoch']]);
+
+  Future<Map<String, dynamic>?> _offer(
+    Chat c,
+    String target, {
+    String requester = '',
+  }) async {
+    final line = transport, me = line?.groupIdentity(c.id);
+    if (me == null || me.id != c.group!.me) return null;
+    final offer = await line!.offerPair(
+      c.id,
+      target,
+      link: requester.isEmpty ? null : target,
+    );
+    if (offer == null) return null;
+    return {
+      ...offer,
+      'proof': me.groupDecision(0, _binding(target, requester, offer)),
+    };
+  }
+
+  bool _authentic(
+    IdCard who,
+    String target,
+    String requester,
+    Map<String, dynamic> data,
+  ) {
+    try {
+      return data['proof'] is String &&
+          data['code'] is String &&
+          data['epoch'] is int &&
+          account.validDecision(
+            who,
+            0,
+            _binding(target, requester, data),
+            data['proof'],
+          );
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<void> _introduce(Chat c, Member other, {bool reply = false}) async {
+    final g = c.group!, me = transport?.groupIdentity(c.id);
+    if (!g.isIn ||
+        g.paused ||
+        other.id == g.me ||
+        !other.isIn ||
+        me == null ||
+        me.id != g.me ||
+        other.card == null ||
+        !me.reaches(other.card!)) {
+      return;
+    }
+    // A handoff may cross introductions. Either the owner or another
+    // established member can carry the sealed, recipient-bound record.
+    final via = [?g.owner, ...g.others]
+        .where(
+          (m) =>
+              m != other &&
+              m.id != g.me &&
+              transport?.paired(c.id, m.id) == true,
+        )
+        .firstOrNull;
+    if (via == null) return;
+    final offer = await _offer(c, other.id);
+    if (offer == null || !g.isIn || !other.isIn || !via.isIn) return;
+    // The intermediary sees the membership slots but cannot read the doors.
+    final sealed = me.sealFor(other.card!, utf8.encode(jsonEncode(offer)));
+    _post(
+      c,
+      {
+        'o': 'intro',
+        'by': g.me,
+        'to': other.id,
+        'sealed': base64Encode(sealed),
+        'reply': reply,
+      },
+      {via.id},
+    );
+  }
+
+  Future<void> _missingPairs(Chat c) async {
+    final g = c.group!;
+    if (!g.isIn) return;
+    for (final m in g.others.toList()) {
+      if (transport?.paired(c.id, m.id) != false) continue;
+      await _introduce(c, m);
+    }
+  }
+
+  Future<void> _intro(Chat c, String from, Map<String, dynamic> words) async {
+    final g = c.group!,
+        by = g.members[words['by']],
+        to = g.members[words['to']];
+    if (by == null ||
+        to == null ||
+        !by.isIn ||
+        !to.isIn ||
+        by == to ||
+        words['sealed'] is! String ||
+        (words['sealed'] as String).length > 15000) {
+      return;
+    }
+    if (to.id != g.me) {
+      if (by.id != from || transport?.paired(c.id, to.id) != true) return;
+      _post(
+        c,
+        {
+          'o': 'intro',
+          'by': from,
+          'to': to.id,
+          'sealed': words['sealed'],
+          'reply': words['reply'] == true,
+        },
+        {to.id},
+      );
+    } else {
+      if (from == by.id || by.card == null) return;
+      final clear = transport
+          ?.groupIdentity(c.id)
+          ?.unseal(base64Decode(words['sealed']));
+      if (clear == null) return;
+      final offer = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+      if (!_authentic(by.card!, g.me, '', offer)) return;
+      if (await transport?.attachPair(c.id, by.id, offer) != true) return;
+      if (words['reply'] != true) await _introduce(c, by, reply: true);
+    }
+    await _commit(notify: false);
+  }
+
   Future<void> _renewKeys() async {
-    final now = await transport?.renewKeys() ?? const {};
-    if (_over || now.isEmpty) return;
-    return _alone(() async {
-      var any = false;
+    final changes =
+        await transport?.renewKeys() ?? const <String, Set<String>>{};
+    if (_over || changes.isEmpty) return;
+    await _alone(() async {
       for (final c in _groups) {
-        final g = c.group!, me = g.myself, print = now[c.id];
-        if (!g.isIn || me == null || print == null) continue;
-        if (me.print == null || listEquals(me.print, print)) continue;
-        any = true;
-        me
-          ..print = print
-          ..printRev += 1;
-        // One that did not go out yet is of no use to anybody now.
-        g.outbox.removeWhere((o) => o.words?['o'] == 'key');
-        _post(
-          c,
-          {'o': 'key', 'p': base64Encode(print), 'r': me.printRev},
-          {for (final o in g.others) o.id},
-        );
+        final g = c.group!;
+        if (!g.isIn) continue;
+        for (final peer in changes[c.id] ?? const <String>{}) {
+          if (g.members[peer]?.isIn != true) continue;
+          final offer = await _offer(c, peer);
+          if (offer != null) _post(c, {'o': 'key', 'pair': offer}, {peer});
+        }
       }
-      if (any) await _commit(notify: false);
+      await _commit(notify: false);
     });
   }
 
-  /// The key that waits for [peer] is not the one on the list. They may have
-  /// made another one while this phone was away, so the owner is asked.
   void _askKey(String to, String peer) {
-    final c = _groupAs(to);
-    if (c == null) return;
-    final g = c.group!, now = DateTime.now(), key = '${c.id}$peer';
-    if (!g.isIn || g.members[peer]?.isIn != true) return;
-    if (now.difference(_askedKey[key] ?? DateTime(2000)) <
-        Store.agreeWithin * 60) {
+    final c = _groupAs(to), now = DateTime.now(), k = '$to/$peer';
+    final m = c?.group?.members[peer];
+    if (c == null ||
+        m == null ||
+        now.difference(_askedKey[k] ?? DateTime(2000)) <
+            const Duration(minutes: 1)) {
       return;
     }
-    _askedKey[key] = now;
-    _post(
-      c,
-      {'o': 'lost', 'h': '', 'rev': g.revision},
-      {
-        for (final m in g.others)
-          if (m.role == Role.owner && m.id != peer) m.id,
-      },
-    );
-    _commit(notify: false);
+    _askedKey[k] = now;
+    _alone(() async {
+      await _introduce(c, m);
+      await _commit(notify: false);
+    });
   }
 
   /// Tells the transport who may write here.
@@ -475,14 +629,11 @@ extension GroupStore on Store {
       if (c.gone) _remove(c);
       return;
     }
-    transport?.setMembers(c.id, key: g.key, {
+    transport?.setMembers(c.id, {
+      ?g.admitting,
       if (g.isIn)
-        for (final m in g.others) m.id: g.contact(m),
-      // They still have to hear that they are out, or that you are.
-      for (final o in g.outbox)
-        for (final id in o.to)
-          if (g.members[id] case final m?)
-            id: o.key == null ? g.contact(m) : g.farewell(m, o.key!),
+        for (final m in g.others) m.id,
+      for (final o in g.outbox) ...o.to,
     });
   }
 
@@ -501,84 +652,120 @@ extension GroupStore on Store {
         Invite.parse(g.link ?? '')?.id != words['link']) {
       return no;
     }
-    final known = g.members[from];
-    if (known != null) return known.isIn ? g.list() : no;
-    if (g.full) return {'o': 'full'};
-    final Uint8List print;
-    try {
-      print = base64Decode(words['p'] as String);
-    } catch (_) {
+    final card = IdCard.read(words['c']),
+        data = words['pair'],
+        link = words['link'];
+    if (card == null ||
+        data is! Map<String, dynamic> ||
+        link is! String ||
+        card.id == from ||
+        card.id == link ||
+        card.id == g.me ||
+        !_authentic(card, link, from, data)) {
       return no;
     }
-    // The start they came with has proved that this card is theirs.
-    final card = IdCard.read(words['c']);
-    if (print.length != 32 || card?.id != from) return no;
+    final known = g.members[card.id];
+    if (known != null) return known.isIn ? await _welcome(c, known) : no;
+    if (g.full) return {'o': 'full'};
     final incoming = Member(
-      from,
+      card.id,
       name: cleanName(words['n'] is String ? words['n'] as String : null),
       at: DateTime.now().millisecondsSinceEpoch,
       card: card,
-      print: print,
+
       face: _facePart(words['f'] is String ? words['f'] as String : null),
     );
+    incoming.admission = {'from': from, 'pair': data};
     if (words['once'] == false) {
       if (g.review) {
-        if (g.declined.contains(from) ||
-            g.requests.length >= Group.most && !g.requests.containsKey(from)) {
+        if (g.declined.contains(card.id) ||
+            g.requests.length >= Group.most &&
+                !g.requests.containsKey(card.id)) {
           return no;
         }
-        g.requests[from] = incoming;
+        g.requests[card.id] = incoming;
         await _commit();
         return {'o': 'wait'};
       }
     }
-    await _admit(c, incoming);
-    return g.list();
+    return await _admit(c, incoming) ? await _welcome(c, incoming) : no;
   });
 
-  Future<void> _admit(Chat c, Member m) async {
+  Future<Map<String, dynamic>> _welcome(Chat c, Member m) async {
+    final pair = await _offer(c, m.id);
+    if (pair == null || !c.group!.isOwner || !m.isIn) return {'o': 'no'};
+    return {...c.group!.list(), 'pair': pair};
+  }
+
+  Future<bool> _admit(Chat c, Member m) async {
+    final request = m.admission!;
+    c.group!.admitting = m.id;
+    try {
+      if (await transport?.attachPair(
+                c.id,
+                m.id,
+                request['pair'],
+                applicant: request['from'],
+              ) !=
+              true ||
+          !c.group!.isOwner) {
+        return false;
+      }
+    } finally {
+      c.group!.admitting = null;
+    }
+    m.admission = null;
     final before = _rolesOf(c), g = c.group!;
     g.members[m.id] = m;
     _changed(c, before, by: g.me);
     await _sendList(c);
+    return true;
   }
 
-  Future<void> reviewRequest(Chat c, Member m, {required bool allow}) => _alone(
-    () async {
-      final g = c.group;
-      if (g == null ||
-          !g.isOwner ||
-          !g.review ||
-          !identical(g.requests[m.id], m)) {
-        return;
-      }
-      final link = Invite.parse(g.link ?? '');
-      if (link == null || allow && g.full) return;
-      g.requests.remove(m.id);
-      if (allow) {
-        if (g.members.containsKey(m.id)) return;
-        await _admit(c, m);
-      } else {
-        g.declined.add(m.id);
-        await _commit();
-      }
-      if (g.isOwner && g.link != null) {
-        transport?.answerRequest(link.id, m.id, allow ? g.list() : {'o': 'no'});
-      }
-    },
-  );
+  Future<void> reviewRequest(Chat c, Member m, {required bool allow}) =>
+      _alone(() async {
+        final g = c.group;
+        if (g == null ||
+            !g.isOwner ||
+            !g.review ||
+            !identical(g.requests[m.id], m)) {
+          return;
+        }
+        final link = Invite.parse(g.link ?? '');
+        if (link == null || allow && g.full) return;
+        final peer = m.admission!['from'] as String;
+        g.requests.remove(m.id);
+        if (allow) {
+          if (g.members.containsKey(m.id)) return;
+          if (!await _admit(c, m)) return;
+        } else {
+          g.declined.add(m.id);
+          await _commit();
+        }
+        if (g.isOwner && g.link != null) {
+          transport?.answerRequest(
+            link.id,
+            peer,
+            allow ? await _welcome(c, m) : {'o': 'no'},
+          );
+        }
+      });
 
   /// Asks to be let in. Again with every connection, until there is an answer.
   Future<void> _knock(Chat c) async {
     final g = c.group!, link = g.joining;
     final me = await transport?.enterGroup(c.id);
     if (me == null || link == null || g.joining != link) return;
+    final requester = transport?.applicant(c.id, link);
+    if (requester == null) return;
+    final offer = await _offer(c, link, requester: requester);
+    if (offer == null || g.joining != link) return;
     final words = {
       'o': 'knock',
+      'pair': offer,
       'n': _me(c).name,
       'f': ?_drawn(c),
-      'c': '${me.card}',
-      'p': base64Encode(me.print),
+      'c': '$me',
     };
     transport?.sendRaw(g.me, link, 'knock', () => _wordsOf(newId(), words));
   }
@@ -645,10 +832,21 @@ extension GroupStore on Store {
     } else if (g.joining != null) {
       return;
     }
+    if (g.conflict) return;
+    if (what == 'transfer' || what == 'out' || what == 'bye') {
+      final record = words['transfer'];
+      if (record is Map<String, dynamic> &&
+          g.isIn &&
+          g.members[from]?.isIn == true) {
+        await _handoff(c, g, record, from);
+      }
+      if (what == 'transfer' || g.conflict) return;
+    }
+    if (g.paused && what != 'lost' && what != 'bye') return;
     if (what == 'list') {
       final first = g.myself == null, title = g.name, life = g.life;
       final before = first ? <String, Role>{} : _rolesOf(c);
-      final key = g.key;
+      final removals = g.removals;
       if (!first && !g.isIn) return;
       if (!first && from != g.owner?.id) {
         // A new owner's snapshot can overtake the transfer. Ask for the
@@ -660,35 +858,40 @@ extension GroupStore on Store {
         }
         return;
       }
-      final transfer = words['transfer'];
-      String? successor;
-      if (transfer != null) {
-        if (transfer is! Map<String, dynamic> ||
-            first ||
-            transfer['rev'] != words['rev'] ||
-            !_validTransfer(g, transfer)) {
+      if (words.containsKey('transfer')) return;
+      if (first) {
+        final preview = Group(me: g.me, joining: from), offer = words['pair'];
+        if (offer is! Map<String, dynamic> || !preview.take(from, words)) {
           return;
         }
-        successor = transfer['next'];
+        final owner = preview.owner!;
+        if (!_authentic(owner.card!, g.me, '', offer) ||
+            await transport?.attachPair(c.id, owner.id, offer, link: from) !=
+                true) {
+          return;
+        }
       }
-      if (!g.take(from, words, successor: successor)) return;
+      if (!g.take(from, words)) return;
       if (first) g.joining = null;
-      if (transfer != null) g.transfers.add(transfer);
-      if (!identical(key, g.key)) {
+
+      if (removals != g.removals) {
         _differ.clear();
         _told.clear();
       }
       _changed(c, before, by: from);
       if (first) {
         _line(c, 'You joined');
+        _sync(c, g.owner!.id);
       } else if (title != g.name) {
         _line(c, '${_called(g, from)} named the group “${g.name}”');
       }
       if (!first && life != g.life) {
         _line(c, Store._lifeLine(_called(g, from), g.life));
       }
+      await _commit();
       _settleGroup(c);
-      return _commit();
+      await _missingPairs(c);
+      return _commit(notify: false);
     }
     final m = g.members[from];
     if (!g.isIn || m == null || !m.isIn) return;
@@ -703,7 +906,7 @@ extension GroupStore on Store {
     if (what == 'proof') {
       final me = memberIdentity(c, m);
       if (me == null || m.proof != null || m.card == null) return;
-      final proof = me.checkProof(m.card!, base64Decode(words['b']));
+      final proof = me.checkProof(memberCard(c, m)!, base64Decode(words['b']));
       if (proof == null) return;
       m.proof = base64Encode(proof);
       return _commit();
@@ -712,52 +915,29 @@ extension GroupStore on Store {
       m.verifiedMe = true;
       return _commit();
     }
-    if (what == 'transfer') {
-      final record = words['transfer'] as Map<String, dynamic>;
-      if (!_validTransfer(g, record)) return;
-      final next = g.members[record['next']];
-      if (next == null || !next.isIn || next.id == g.me) return;
-      final before = _rolesOf(c);
-      g
-        ..change(g.owner!, Role.member)
-        ..change(next, Role.owner);
-      // Still need the corresponding snapshot from the new owner.
-      g.revision = (record['rev'] as int) - 1;
-      g.transfers.add(record);
-      _changed(c, before, by: record['from']);
-      _sync(c, next.id);
-      return _commit();
-    }
     if (what == 'bye') {
       final id = words['who'] as String? ?? from;
       final leaver = g.members[id];
       if (leaver == null || !leaver.isIn || id == g.me) return;
       final proof = words['proof'] as String?;
-      if (proof != null) {
-        if (!account.validDecision(leaver.card!, 0, '', proof)) return;
-        g.departures[id] = proof;
-      } else if (from != id) {
+      if (proof == null ||
+          leaver.card == null ||
+          !account.validDecision(leaver.card!, 0, '', proof)) {
         return;
       }
+      g.departures[id] = proof;
       final before = _rolesOf(c);
       if (!g.leave(id)) return;
       _changed(c, before, by: id);
       if (g.isOwner) {
-        g.rekey(account.fresh(16)); // they know the one from before
+        g.removals++;
         return _sendList(c);
       }
       _settleGroup(c);
       return _commit();
     }
     if (what == 'out') {
-      if (m.role != Role.owner) {
-        final record = words['transfer'];
-        if (record is! Map<String, dynamic> ||
-            record['next'] != from ||
-            !_validTransfer(g, record)) {
-          return;
-        }
-      }
+      if (m.role != Role.owner) return;
       final before = _rolesOf(c);
       g.change(g.myself!, Role.gone);
       _changed(c, before, by: from);
@@ -765,16 +945,15 @@ extension GroupStore on Store {
       _settleGroup(c);
       return _commit();
     }
+    if (what == 'intro') return _intro(c, from, words);
     if (what == 'key') {
-      final m = g.members[from], v = words['r'];
-      if (m == null || v is! int || v <= m.printRev || v > 1 << 40) return;
-      final print = base64Decode(words['p'] as String);
-      if (print.length != 32) return;
-      m
-        ..print = print
-        ..printRev = v;
-      _settleGroup(c);
-      return _commit(notify: false);
+      final offer = words['pair'];
+      if (offer is Map<String, dynamic> &&
+          m.card != null &&
+          _authentic(m.card!, g.me, '', offer)) {
+        await transport?.attachPair(c.id, from, offer);
+      }
+      return;
     }
     if (what == 'lost') {
       final rev = words['rev'];
@@ -788,7 +967,7 @@ extension GroupStore on Store {
         return _commit(notify: false);
       }
       for (final record in g.transfers) {
-        if (record['rev'] > rev) {
+        if (record['rev'] > rev && _includes(record['state'], from)) {
           _post(c, {'o': 'transfer', 'transfer': record}, {from});
         }
       }
@@ -833,17 +1012,82 @@ extension GroupStore on Store {
     }
   }
 
-  bool _validTransfer(Group g, Map<String, dynamic> record) {
-    final signer = g.owner?.card, rev = record['rev'], next = record['next'];
-    return signer != null &&
-        signer.id == record['from'] &&
-        next is String &&
-        next != signer.id &&
-        Invite.isValidId(next) &&
-        rev is int &&
-        rev > g.revision &&
-        rev <= 1 << 40 &&
-        account.validDecision(signer, rev, next, record['proof']);
+  // The signature covers the old term, chosen successor and the complete
+  // roster, including each recipient's fresh, group-specific membership key.
+  String _decision(int previous, String next, Map<String, dynamic> state) =>
+      jsonEncode([
+        'handoff',
+        previous,
+        next,
+        '${sha256.convert(utf8.encode(jsonEncode(state)))}',
+      ]);
+
+  bool _includes(Map<String, dynamic> state, String slot) =>
+      (state['m'] as List).any((raw) => IdCard.read(raw['c'])?.id == slot);
+
+  Future<void> _handoff(
+    Chat c,
+    Group g,
+    Map<String, dynamic> record,
+    String via,
+  ) async {
+    final signer = g.members[record['from']]?.card,
+        next = record['next'],
+        rev = record['rev'],
+        prev = record['prev'],
+        state = record['state'];
+    if (signer == null ||
+        next is! String ||
+        next == signer.id ||
+        !Invite.isValidId(next) ||
+        rev is! int ||
+        rev < 2 ||
+        rev > 1 << 40 ||
+        prev is! int ||
+        prev < 0 ||
+        prev >= rev ||
+        state is! Map<String, dynamic> ||
+        state['rev'] != rev ||
+        state['term'] != rev ||
+        record['proof'] is! String ||
+        !_includes(state, g.me)) {
+      return;
+    }
+    final binding = _decision(prev, next, state);
+    if (!account.validDecision(signer, rev, binding, record['proof'])) return;
+    for (final prior in g.transfers) {
+      if (prior['prev'] != prev || prior['from'] != signer.id) continue;
+      if (_decision(prev, prior['next'], prior['state']) != binding) {
+        g.conflict = true;
+        _line(c, 'Conflicting ownership records. This group is paused.');
+        await _commit();
+      }
+      return;
+    }
+    if (rev <= g.revision || prev < g.term || signer.id != g.owner?.id) return;
+    if (prev > g.term) {
+      // Only a signature by the currently trusted owner can pause the group.
+      g.gap ??= record;
+      _sync(c, via);
+      return _commit();
+    }
+    final before = _rolesOf(c);
+    if (!g.take(signer.id, state, successor: next)) return;
+    g.remember(record);
+    _changed(c, before, by: signer.id);
+    final pending = g.gap;
+    if (pending != null && pending['prev'] <= g.term) g.gap = null;
+    await _commit();
+    _settleGroup(c);
+    if (pending != null && g.gap == null && pending['rev'] > g.revision) {
+      await _handoff(c, g, pending, via);
+    }
+    if (g.paused) return;
+    await _missingPairs(c);
+    if (!g.isOwner && g.owner != null && via != signer.id) {
+      _sync(c, g.owner!.id);
+    }
+    await _commit(notify: false);
   }
 
   static String? _facePart(String? face) =>
@@ -872,19 +1116,23 @@ extension GroupStore on Store {
   static String _tag(String id, String peer) => '$id@${peer.substring(0, 24)}';
 
   Future<void> _sendTo(Chat c, Message m, String peer) async {
-    final to = transport, file = m.file, tag = _tag(m.id, peer);
-    if (to == null) return;
+    final to = transport, file = m.file;
+    if (to == null || c.group!.paused) return;
     if (file == null) return _sendWords(c, m, peer);
-    _pieces[tag] = {};
-    for (var i = 0; i < file.$2; i++) {
-      final bytes = await files?.part(file.$1, i);
-      if (bytes == null || !c.messages.contains(m)) return;
-      final part = Part(m.id, file.$1, i, bytes);
-      to.sendRaw(c.group!.me, peer, _tag(part.id, peer), part.encode);
+    final me = c.group!.me, i = to.nextPart(me, peer, m.id);
+    if (!_canSendPart(me, peer, m.id)) return;
+    if (i == file.$2) return _sendWords(c, m, peer);
+    if (i > file.$2) return;
+    final bytes = await files?.part(file.$1, i);
+    if (bytes == null || to != transport || !_canSendPart(me, peer, m.id)) {
+      return;
     }
+    final part = Part(m.id, file.$1, i, bytes);
+    to.sendRaw(me, peer, _tag(part.id, peer), part.encode);
   }
 
   void _sendWords(Chat c, Message m, String peer) {
+    if (c.group!.paused) return;
     _placing(c, m);
     transport?.sendRaw(
       c.group!.me,
@@ -907,14 +1155,13 @@ extension GroupStore on Store {
     );
   }
 
-  void _post(
-    Chat c,
-    Map<String, dynamic> words,
-    Set<String> to, {
-    Uint8List? key,
-  }) {
-    if (to.isEmpty) return;
-    final out = Outgoing(newId(), words, {...to}, key);
+  void _post(Chat c, Map<String, dynamic> words, Set<String> to) {
+    if (to.isEmpty ||
+        c.group!.paused &&
+            !const {'lost', 'bye', 'transfer'}.contains(words['o'])) {
+      return;
+    }
+    final out = Outgoing(newId(), words, {...to});
     c.group!.outbox.add(out);
     for (final peer in out.to) {
       _sendPosted(c, out, peer);
@@ -922,7 +1169,7 @@ extension GroupStore on Store {
   }
 
   static Uint8List _wordsOf(String id, Map<String, dynamic> words) => utf8
-      .encode(jsonEncode({'v': wireVersion, 'k': 'group', 'id': id, ...words}));
+      .encode(jsonEncode({'v': wireVersion, 'k': 'pairs', 'id': id, ...words}));
 
   void _sendPosted(Chat c, Outgoing out, String peer) => transport?.sendRaw(
     c.group!.me,
@@ -935,11 +1182,24 @@ extension GroupStore on Store {
   void _sendGroupWaiting([String? peer]) {
     for (final c in _groups.toList()) {
       final g = c.group!;
+      if (g.paused) {
+        if (!g.conflict && peer == null) {
+          for (final m in g.others) {
+            _sync(c, m.id);
+          }
+        }
+        continue;
+      }
       if (g.joining != null) {
         if (peer == null || peer == g.joining) _knock(c);
         continue;
       }
-      if (peer == null) _settleGroup(c);
+      if (peer == null) {
+        _settleGroup(c);
+        _alone(() async {
+          await _missingPairs(c);
+        });
+      }
       for (final o in g.outbox.toList()) {
         for (final id in o.to) {
           if (peer != null && peer != id) continue;
@@ -965,10 +1225,10 @@ extension GroupStore on Store {
         final peer = out?.to.where((p) => p.startsWith(key)).firstOrNull;
         final m = out == null ? null : c.message(message);
         if (peer == null || m == null) continue;
-        final got = _pieces[_tag(message, peer)]?..add(i);
-        if (got == null || got.length < (m.file?.$2 ?? 0)) return;
-        _pieces.remove(_tag(message, peer));
-        return _sendWords(c, m, peer);
+        if (transport?.nextPart(g.me, peer, message) == i + 1) {
+          _sendTo(c, m, peer);
+        }
+        return;
       }
       final out = g.outbox.where((o) => o.id == id).firstOrNull;
       if (out == null) continue;
@@ -1031,7 +1291,13 @@ extension GroupStore on Store {
 
   Future<void> _takeGroup(Chat c, Envelope e) async {
     final g = c.group!, m = e.message, who = g.members[e.from];
-    if (!g.isIn || who == null || !who.isIn || !wroteIt(who.id, m.id)) return;
+    if (!g.isIn ||
+        g.paused ||
+        who == null ||
+        !who.isIn ||
+        !wroteIt(who.id, m.id)) {
+      return;
+    }
     if (m.kind == MsgKind.hello || m.kind == MsgKind.invited) return;
     if (c.seen.contains(m.id)) {
       final had = c.message(m.id);
@@ -1131,7 +1397,14 @@ extension GroupStore on Store {
       if (owner != null && owner != from) _sync(c, owner);
     }
     for (final e in g.departures.entries) {
-      _post(c, {'o': 'bye', 'who': e.key, 'proof': e.value}, {from});
+      final record = g.transfers
+          .where((r) => r['from'] == e.key && _includes(r['state'], from))
+          .lastOrNull;
+      _post(
+        c,
+        {'o': 'bye', 'who': e.key, 'proof': e.value, 'transfer': ?record},
+        {from},
+      );
     }
     _commit(notify: false);
   }
