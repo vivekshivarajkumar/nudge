@@ -18,11 +18,13 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.0
+## Turning Keys 1.5 in Nudge 5.0.1
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/41) is Nudge 5.0.0, build 41. It requires a matching Turning Keys 1.5 relay.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/42) is Nudge 5.0.1, build 42. It requires a matching Turning Keys 1.5 relay.
 
-**Save anything important before updating, including from 4.x.** To continue in 5.0, you must confirm a fresh start on your phone. This permanently deletes old chats, including hidden chats, friends, groups and their keys. Your profile, theme and sticker packs stay. Everyone needs to update, exchange new invitations, recreate groups and verify contacts again. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
+**Upgrading from an initialized 5.0.0 keeps your chats and groups.** In Profile → My identities, see which chats and groups use each saved identity. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
+
+**From 4.x or earlier, save anything important before updating.** To continue in 5.0, you must confirm a fresh start on your phone. This permanently deletes old chats, including hidden chats, friends, groups and their keys. Your profile, theme and sticker packs stay. You will need to exchange new invitations, recreate groups and verify contacts again. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
 ## What is Nudge?
 
