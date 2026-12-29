@@ -63,7 +63,6 @@ class _ChatIdentity extends StatelessWidget {
     final identity = store.displayedIdentity(chat);
     if (identity == null) return const SizedBox.shrink();
     final me = identity.person;
-    final label = identity.alias ? 'Alias' : 'Profile';
     final group = chat.group != null;
     final compact =
         MediaQuery.textScalerOf(context).scale(12.5) > 17 ||
@@ -123,28 +122,12 @@ class _ChatIdentity extends StatelessWidget {
                   maxLines: compact ? 1 : 2,
                   overflow: TextOverflow.ellipsis,
                   semanticsLabel: group
-                      ? 'In ${chat.title} you’re ${me.name}, $label'
-                      : '${chat.title} knows you as ${me.name}, $label',
+                      ? 'In ${chat.title} you’re ${me.name}. Rename identity'
+                      : '${chat.title} knows you as ${me.name}. Rename identity',
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: skin.accent.withValues(alpha: .1),
-                  borderRadius: skin.round(10),
-                ),
-                child: Text(
-                  label,
-                  style: text.copyWith(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 1,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(Icons.edit_outlined, size: 15, color: skin.muted),
+              Icon(Icons.edit_outlined, size: 17, color: skin.muted),
             ],
           ),
         ),
@@ -1831,7 +1814,7 @@ class _Bubble extends StatelessWidget {
       // Stickers stand on the wallpaper by themselves, big and bubble-free.
       MsgKind.sticker => StickerView(m.body, size: 150, play: true),
       MsgKind.added => AddedSticker(m.body, size: 160, play: true),
-      MsgKind.invited => GroupCard(m, chat),
+      MsgKind.invited => GroupCard(m),
       MsgKind.event => const SizedBox.shrink(),
       MsgKind.named => switch (namedOf(m.body)) {
         (final id, final name) => StickerView(

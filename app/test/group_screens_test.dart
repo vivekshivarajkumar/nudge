@@ -187,6 +187,55 @@ void main() {
     await t.pump(const Duration(seconds: 20));
   }
 
+  testWidgets(
+    'an invitation in a chat always previews the identity before joining',
+    (t) async {
+      await start(t);
+      final friend = store.addFriend(inviteOf(made(21).id))!
+        ..name = 'Minty Bubble';
+      const known = (
+        localId: 'bagel',
+        name: 'Groovy Bagel',
+        face: 'heart-love~4',
+      );
+      line.aliases[friend.id] = known;
+      final link = inviteOf(made(22).id, group: true);
+      friend.messages.add(
+        Message(MsgKind.invited, '${link.link}|Film Guys', mine: false),
+      );
+      await show(t, ChatScreen(friend));
+      await tap(t, 'View invitation');
+      expect(find.text('Join Film Guys?'), findsOneWidget);
+      expect(find.text('Asha'), findsOneWidget);
+      for (final label in ['Default', 'My identity', 'New random identity']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      await tap(t, 'New random identity');
+      expect(find.text('Asha'), findsNothing);
+      await tap(t, 'Default');
+      expect(find.text('Asha'), findsOneWidget);
+      await tap(t, 'Not now');
+      expect(store.inBy(link), isFalse);
+      expect(store.friends.where((c) => c.group != null), isEmpty);
+
+      // Tapping the title and tapping the button open the same chooser.
+      await tap(t, 'Film Guys');
+      await tap(t, 'My identity');
+      await tap(t, 'Groovy Bagel');
+      expect(store.inBy(link), isFalse);
+      await tap(t, 'Join');
+      final group = store.friends.singleWhere((c) => c.group != null);
+      expect(store.seenAs(group), known);
+      expect(store.inBy(link), isTrue);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap(t, 'Open group');
+      expect(find.text('Join Film Guys?'), findsNothing);
+      expect(store.friends.where((c) => c.group != null), hasLength(1));
+      await close(t);
+    },
+  );
+
   testWidgets('the owner edits the title beside the name', (t) async {
     await start(t);
     final group = (await store.createGroup('Film Guys'))!;
@@ -251,7 +300,7 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.tap(find.byTooltip('New group'));
       await t.pumpAndSettle();
-      await tap(t, 'Use a saved identity');
+      await tap(t, 'My identity');
       expect(find.text(line.aliases[hidden.id]!.name), findsNothing);
       await tap(t, 'Pending invitation');
       expect(find.text(pending.name), findsOneWidget);
@@ -303,7 +352,7 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.tap(find.byTooltip('New group'));
       await t.pumpAndSettle();
-      await tap(t, 'Use a saved identity');
+      await tap(t, 'My identity');
       expect(find.text('VK'), findsNWidgets(2));
       await tap(t, 'Rahul');
       expect(find.byType(CheckboxListTile), findsNothing);
@@ -379,7 +428,7 @@ void main() {
     await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
     await t.tap(find.byTooltip('New group'));
     await t.pumpAndSettle();
-    await tap(t, 'Use a saved identity');
+    await tap(t, 'My identity');
     expect(find.text('Spinny Badger'), findsOneWidget);
     Finder inPicker(Finder label) =>
         find.descendant(of: find.byType(BottomSheet).last, matching: label);
@@ -411,7 +460,8 @@ void main() {
       findRichText: true,
     );
     expect(label, findsOneWidget);
-    expect(find.text('Alias'), findsOneWidget);
+    expect(find.text('Alias'), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     final top = t.getTopLeft(label).dy;
     final header = t.getBottomLeft(find.byTooltip('Chat theme')).dy;
     expect(top - header, inInclusiveRange(0, 50));
@@ -430,7 +480,8 @@ void main() {
       find.text('Totally Lemon knows you as Asha', findRichText: true),
       findsOneWidget,
     );
-    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Profile'), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     await close(t);
   });
 

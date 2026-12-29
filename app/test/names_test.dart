@@ -173,6 +173,52 @@ void main() {
     );
 
     test(
+      'a random identity can be reused after a friend claims the link',
+      () async {
+        final a = await person('Asha'), b = await person('Minty Bubble');
+        final rolled = a.store.randomIdentity(Random(42));
+        final original = (await a.store.newInvite(as: rolled))!;
+        expect(a.store.identityChats[rolled], isEmpty);
+        b.store.addFriend(original);
+        await until(() => a.chat(b) != null, 'request');
+        final chat = a.chat(b)!;
+        expect(a.store.identityChats[rolled], isEmpty);
+        a.store.accept(chat);
+        await until(() => b.chat(a)!.name == rolled.name, 'initial alias');
+        await a.restart();
+        listen(a);
+        expect(a.store.identityChats[rolled], [chat]);
+        final saved = a.store.identityChats.keys.singleWhere(
+          (i) => i.localId == rolled.localId,
+        );
+        final next = (await a.store.newInvite(as: saved))!;
+        expect(next.id, isNot(original.id));
+        expect(a.store.invitedAs(next), rolled);
+        expect(a.store.randomIdentity(Random(42)).name, isNot(rolled.name));
+        final c = await person('Rahul');
+        c.store.addFriend(next);
+        await until(() => a.chat(c) != null, 'second request');
+        a.store.accept(a.chat(c)!);
+        await until(() => c.chat(a)!.name == rolled.name, 'same identity');
+        expect(
+          a.store.identityChats[rolled],
+          unorderedEquals([chat, a.chat(c)!]),
+        );
+        expect(
+          a.line.boxes.of(chat.id)!.id,
+          isNot(a.line.boxes.of(a.chat(c)!.id)!.id),
+        );
+        expect(await a.store.renameIdentity(saved, 'Groovy Bagel'), isTrue);
+        await until(
+          () =>
+              b.chat(a)!.name == 'Groovy Bagel' &&
+              c.chat(a)!.name == 'Groovy Bagel',
+          'shared rename',
+        );
+      },
+    );
+
+    test(
       'a saved name follows its chats and group, never a lookalike',
       () async {
         final a = await person('My profile'),
@@ -387,6 +433,88 @@ void main() {
         nothingOf(a, a.chat(b)!.id, name: 'Vivian');
       },
     );
+
+    test('three private names share one group invitation and each guest chooses independently', () async {
+      final host = await person('Vivek');
+      final guests = [
+        await person('Rahul'),
+        await person('Radha'),
+        await person('Charlie'),
+      ];
+      const privateNames = ['Raja', 'Maharaja', 'VK'];
+      for (final (i, guest) in guests.indexed) {
+        final invite = await host.store.newInvite(
+          as: (
+            localId: 'private-$i',
+            name: privateNames[i],
+            face: 'orb-mint~7',
+          ),
+        );
+        guest.store.addFriend(invite!, as: i == 1 ? yeti : otter);
+        await until(() => host.chat(guest) != null, 'private request');
+        host.store.accept(host.chat(guest)!);
+        await until(
+          () => guest.chat(host)?.name == privateNames[i],
+          'private name',
+        );
+      }
+      final group = (await host.store.createGroup(
+        'Film Guys',
+        as: (localId: 'group-only', name: 'Star Wolf', face: 'heart-love~4'),
+      ))!;
+      expect(
+        await host.store.sendGroupLink(group, [
+          for (final guest in guests)
+            host.store.groupLinkTarget(group, host.chat(guest)!)!,
+        ], stillOpen: () => true),
+        isTrue,
+      );
+      final fresh = guests.last.store.randomIdentity(Random(9));
+      final choices = <SeenAs?>[null, yeti, fresh];
+      final views = [group];
+      for (final (i, guest) in guests.indexed) {
+        final chat = guest.chat(host)!;
+        await until(
+          () => chat.messages.any((m) => m.kind == MsgKind.invited),
+          'invite delivered',
+        );
+        final message = chat.messages.singleWhere(
+          (m) => m.kind == MsgKind.invited,
+        );
+        final url = message.body.split('|').first;
+        expect(url, group.group!.link);
+        final joined = (await guest.store.joinGroup(
+          Invite.parse(url)!,
+          'Film Guys',
+          choices[i],
+        ))!;
+        await until(
+          () => group.group!.requests.isNotEmpty,
+          'approval requested',
+        );
+        await host.store.reviewRequest(
+          group,
+          group.group!.requests.values.single,
+          allow: true,
+        );
+        views.add(joined);
+        await until(
+          () => views.every((c) => c.group!.people.length == views.length),
+          'membership shared',
+        );
+      }
+      for (final c in views) {
+        expect(c.group!.owner!.name, 'Star Wolf');
+        expect(
+          c.group!.people.map((m) => m.name),
+          unorderedEquals(['Star Wolf', 'Rahul', yeti.name, fresh.name]),
+        );
+      }
+      for (final (i, guest) in guests.indexed) {
+        expect(guest.chat(host)!.name, privateNames[i]);
+        expect(host.chat(guest)!.name, i == 1 ? yeti.name : otter.name);
+      }
+    });
 
     test(
       'a group knows the name you chose for it, also who comes later',

@@ -9,6 +9,7 @@ import 'package:nudge/chats/add_friend.dart';
 import 'package:nudge/chats/friend_page.dart';
 import 'package:nudge/chats/group_page.dart';
 import 'package:nudge/chats/scan_friend.dart';
+import 'package:nudge/chats/seen_as.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/identity.dart';
@@ -100,6 +101,12 @@ void main() {
       expect(find.text('They will see you as'), findsOneWidget);
       expect(find.text('Asha'), findsOneWidget);
       expect(undo, findsNothing);
+      expect(find.text('Default'), findsOneWidget);
+      expect(find.text('New random identity'), findsOneWidget);
+      await tap(t, find.text('My identity'));
+      expect(find.textContaining('No other identities yet'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await tap(t, find.text('Copy link'));
       expect(line.made, [null]);
       expect(copied, hasLength(1));
@@ -107,7 +114,13 @@ void main() {
       await tap(t, find.text('go'));
       await tap(t, dice);
       expect(find.text('Asha'), findsNothing);
-      await tap(t, undo);
+      expect(undo, findsOneWidget);
+      final first = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
+      await tap(t, find.text('New random identity'));
+      final second = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
+      expect(second.name, isNot(first.name));
+      expect(second.localId, isNot(first.localId));
+      await tap(t, find.text('Default'));
       expect(find.text('Asha'), findsOneWidget);
       await tap(t, dice);
       await tap(t, find.text('Copy link'));
@@ -142,6 +155,30 @@ void main() {
       expect(line.made.single!.name, 'Lady Lychee');
       await close(t);
     });
+
+    testWidgets(
+      'opening a group URL waits for confirmation and honours Default',
+      (t) async {
+        final link = inviteOf(friendId, group: true);
+        await show(
+          t,
+          (context) => TextButton(
+            onPressed: () => openInvite(context, link.link),
+            child: const Text('open invitation'),
+          ),
+        );
+        await tap(t, find.text('open invitation'));
+        expect(find.text('Join this group?'), findsOneWidget);
+        expect(find.text('My identity'), findsOneWidget);
+        await tap(t, find.text('New random identity'));
+        await tap(t, find.text('Default'));
+        expect(find.text('Asha'), findsOneWidget);
+        expect(line.entered, isEmpty);
+        await tap(t, find.text('Join'));
+        expect(line.entered, [null]);
+        await close(t);
+      },
+    );
 
     testWidgets('joining asks the same, and going back does not', (t) async {
       final link = inviteOf(friendId, group: true);

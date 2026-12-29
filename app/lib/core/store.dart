@@ -741,6 +741,13 @@ class Store extends ChangeNotifier {
   Map<SeenAs, List<Chat>> get identityChats {
     final result = <SeenAs, List<Chat>>{};
     for (final chat in friends) {
+      // An invite can be claimed before we review the request. Keep the
+      // local choice available without listing the unaccepted contact.
+      if (chat.request && chat.direct && !chat.sealed) {
+        final alias = seenAs(chat);
+        if (alias != null) result[alias] ??= [];
+        continue;
+      }
       final identity = displayedIdentity(chat);
       if (identity != null) (result[identity.person] ??= []).add(chat);
     }

@@ -102,64 +102,65 @@ class MemberPicture extends StatelessWidget {
 /// The invitation in a chat with a friend.
 class GroupCard extends StatelessWidget {
   final Message m;
-  final Chat chat;
-  const GroupCard(this.m, this.chat, {super.key});
+  const GroupCard(this.m, {super.key});
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
     final (invite, name) = groupInviteOf(m.body)!;
-    final store = StoreScope.of(context);
-    final identity = store.seenAs(chat);
-    return Container(
-      width: 250,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-      decoration: BoxDecoration(color: skin.card, borderRadius: skin.round(22)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            m.mine ? 'You shared a group link' : 'Group invitation',
-            style: skin.rowNote,
-          ),
-          const SizedBox(height: 2),
-          Text(
-            name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: skin.rowTitle.copyWith(fontSize: 19),
-          ),
-          if (!m.mine) ...[
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () => joinGroup(context, invite, name, chat),
-              child: Text(
-                'Join as ${identity?.name ?? store.profile.name}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    final known = !m.mine && StoreScope.of(context).inBy(invite);
+    void open() => joinGroup(context, invite, name);
+
+    return GestureDetector(
+      onTap: m.mine ? null : open,
+      excludeFromSemantics: true,
+      child: Container(
+        width: 250,
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+        decoration: BoxDecoration(
+          color: skin.card,
+          borderRadius: skin.round(22),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              m.mine ? 'You shared a group link' : 'Group invitation',
+              style: skin.rowNote,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: skin.rowTitle.copyWith(fontSize: 19),
+            ),
+            if (!m.mine) ...[
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: open,
+                child: Text(
+                  known ? 'Open group' : 'View invitation',
+                  textAlign: TextAlign.center,
+                ),
               ),
-            ),
-            TextButton(
-              onPressed: () => joinGroup(context, invite, name),
-              child: const Text('Choose another name'),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Goes into the chat, which says by itself how it is going.
+/// Always choose an identity before a new join, regardless of how the link arrived.
 Future<void> joinGroup(
   BuildContext context,
   Invite invite, [
   String? name,
-  Chat? direct,
 ]) async {
   final store = StoreScope.read(context);
-  SeenAs? as = direct == null ? null : store.seenAs(direct);
-  if (direct == null && !store.inBy(invite)) {
+  SeenAs? as;
+  if (!store.inBy(invite)) {
     final yes = await askSeenAs(
       context,
       title: name == null ? 'Join this group?' : 'Join $name?',
