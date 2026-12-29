@@ -103,8 +103,9 @@ Future<void> scanFriend(BuildContext context, {bool scanning = false}) async {
   if (code != null && context.mounted) await openInvite(context, code);
 }
 
-/// Closes the sheet to scan.
+/// Leave the Add a friend sheet before scanning or choosing an identity.
 const _scan = Object();
+const _share = Object();
 
 /// The invite row under the chats: share your link, paste someone else's, or go back to a
 /// friend whose chat you deleted.
@@ -116,6 +117,7 @@ Future<void> showAddFriend(BuildContext context) async {
     builder: (_) => const _AddFriendSheet(),
   );
   if (!context.mounted) return;
+  if (got == _share) return shareInvite(context);
   if (got == _scan) await scanFriend(context, scanning: true);
   if (!context.mounted) return;
   if (got is String) await openInvite(context, got);
@@ -169,11 +171,9 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
               style: TextStyle(color: context.skin.muted, fontSize: 15),
             ),
             const SizedBox(height: 18),
-            Builder(
-              builder: (button) => BigButton(
-                'Share my invite link',
-                onPressed: () => shareInvite(button),
-              ),
+            BigButton(
+              'Share my invite link',
+              onPressed: () => Navigator.pop(context, _share),
             ),
             const SizedBox(height: 6),
             TextButton.icon(

@@ -182,6 +182,14 @@ void main() {
     }
   }
 
+  Future<void> chooseIdentity(WidgetTester t) async {
+    final pencil = find.byTooltip('Choose identity');
+    await t.ensureVisible(pencil);
+    await t.tap(pencil);
+    await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+  }
+
   Future<void> close(WidgetTester t) async {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 20));
@@ -207,12 +215,12 @@ void main() {
       await tap(t, 'View invitation');
       expect(find.text('Join Film Guys?'), findsOneWidget);
       expect(find.text('Asha'), findsOneWidget);
-      for (final label in ['Default', 'My identity', 'New random identity']) {
-        expect(find.text(label), findsOneWidget);
-      }
+      expect(find.text('New random identity'), findsNothing);
+      await chooseIdentity(t);
       await tap(t, 'New random identity');
       expect(find.text('Asha'), findsNothing);
-      await tap(t, 'Default');
+      await chooseIdentity(t);
+      await tap(t, 'Asha');
       expect(find.text('Asha'), findsOneWidget);
       await tap(t, 'Not now');
       expect(store.inBy(link), isFalse);
@@ -220,7 +228,7 @@ void main() {
 
       // Tapping the title and tapping the button open the same chooser.
       await tap(t, 'Film Guys');
-      await tap(t, 'My identity');
+      await chooseIdentity(t);
       await tap(t, 'Groovy Bagel');
       expect(store.inBy(link), isFalse);
       await tap(t, 'Join');
@@ -419,7 +427,7 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.tap(find.byTooltip('New group'));
       await t.pumpAndSettle();
-      await tap(t, 'My identity');
+      await chooseIdentity(t);
       expect(find.text(line.aliases[hidden.id]!.name), findsNothing);
       await tap(t, 'Pending invitation');
       expect(find.text(pending.name), findsOneWidget);
@@ -471,7 +479,7 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.tap(find.byTooltip('New group'));
       await t.pumpAndSettle();
-      await tap(t, 'My identity');
+      await chooseIdentity(t);
       expect(find.text('VK'), findsNWidgets(2));
       await tap(t, 'Rahul');
       expect(find.byType(CheckboxListTile), findsNothing);
@@ -537,7 +545,11 @@ void main() {
       face: 'heart-love~4',
     );
     store.setHidden(hidden, true);
-    final group = (await store.createGroup('Trip'))!;
+    // Namesakes need a local hint. It must only list visible chats.
+    final group = (await store.createGroup(
+      'Trip',
+      as: (localId: 'saved-2', name: 'Spinny Badger', face: 'heart-love~4'),
+    ))!;
     await arrive(group, 'Ravi', 11);
     await show(t, const ProfileScreen());
     expect(find.text('Spinny Badger'), findsNothing);
@@ -547,8 +559,8 @@ void main() {
     await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
     await t.tap(find.byTooltip('New group'));
     await t.pumpAndSettle();
-    await tap(t, 'My identity');
-    expect(find.text('Spinny Badger'), findsOneWidget);
+    await chooseIdentity(t);
+    expect(find.text('Spinny Badger'), findsNWidgets(2));
     Finder inPicker(Finder label) =>
         find.descendant(of: find.byType(BottomSheet).last, matching: label);
     expect(inPicker(find.text('Totally Lemon')), findsOneWidget);

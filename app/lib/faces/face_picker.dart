@@ -16,14 +16,28 @@ Future<String?> pickFace(
   BuildContext context,
   String now, {
   bool drawn = false,
-}) => showModalBottomSheet<String>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  builder: (_) =>
-      FractionallySizedBox(heightFactor: .88, child: _Picker(now, drawn)),
-);
+}) {
+  // The invitation is already a sheet. Give the drawing grid a full page
+  // so Back returns to the same preview without stacking another sheet.
+  if (drawn) {
+    return Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Choose a picture')),
+          body: _Picker(now, true),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) =>
+        FractionallySizedBox(heightFactor: .88, child: _Picker(now, false)),
+  );
+}
 
 class _Picker extends StatefulWidget {
   final String now;

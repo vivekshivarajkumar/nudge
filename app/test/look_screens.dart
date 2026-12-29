@@ -290,9 +290,13 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       await settle(t);
       await t.tap(find.text('Invite friends'));
       await settle(t);
-      await t.tap(find.byTooltip('Surprise name and picture'));
+      await t.tap(find.byTooltip('Choose identity'));
       await settle(t);
-      expect(find.byTooltip('Back to my own name'), findsOneWidget);
+      final dice = find.text('New random identity');
+      await t.ensureVisible(dice);
+      await t.tap(dice);
+      await settle(t);
+      expect(find.byTooltip('Roll again'), findsOneWidget);
     },
   ),
   'name for a code': (

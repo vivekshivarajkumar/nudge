@@ -2,7 +2,7 @@
 
 Vivek creates a group as **VK**. A receives the group link inside Nudge, B receives a copy in WhatsApp, and C receives the same link elsewhere. Everyone who joins sees **VK**. Each person chooses their own name for this group. The invitation channel can reveal the sender but does not choose anyone’s group identity.
 
-Open a new group link or tap **View invitation** in a chat. Choose **Default**, **My identity** or **New random identity** and check the name before tapping **Join**. Dismissing the preview sends no request. Reopening the same invitation while joining or after admission opens the existing group.
+Open a new group link or tap **View invitation** in a chat. Check the name and picture before tapping **Join**. Tap the pencil to change your choice in the same sheet. Dismissing the preview sends no request. Reopening the same invitation while joining or after admission opens the existing group.
 
 ## Invitation matrix
 
@@ -30,6 +30,8 @@ Rahul might know you as Raja and Radha as Maharaja. Sending a group link through
 
 The badge below the chat header shows the name you use there. Tap it to rename that identity in all the chats and groups using it. The pencil beside the group title edits the group name instead. Owners can open **Invite members** to compare the two links and see which name members will see.
 
-When inviting someone, choose **Default** for your main name, **My identity** for a name and picture you used before, or **New random identity** for a fresh identity on each tap. A random name becomes available under **My identity** once you use it for an invitation. Each new friend still gets a separate link and connection. The name and picture on the invite preview show what that person will see.
+When inviting or adding a friend, showing your QR code, or creating or joining a group, tap the pencil to see your other identities. Tap a name to use it, or select **New random identity**. Tap the dice beside a suggested name to try another. To return to your main profile, tap the pencil and select your profile name. If two identities share a name, the list uses visible chats to help distinguish them.
+
+Choosing a name does not send an invitation or join a group. Check the preview before confirming. On the QR screen, the choice applies to the displayed code immediately, so choose before your friend scans. Each new friend gets a separate connection.
 
 Changing the name or picture on the invite creates a separate identity. To rename an existing one everywhere, use the badge in a chat. Locked chats stay out of the picker. The dice skip names already in use. The same name, picture, timing or message content can still let people recognize each other.

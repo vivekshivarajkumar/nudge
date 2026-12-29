@@ -15,7 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 
 /// Preview what the other person will see. The choices are local to this phone.
-class SeenAsCard extends StatelessWidget {
+class SeenAsCard extends StatefulWidget {
   final SeenAs? value;
   final ValueChanged<SeenAs?> onChanged;
   final String title;
@@ -26,252 +26,286 @@ class SeenAsCard extends StatelessWidget {
     this.value,
     this.onChanged, {
     super.key,
-    this.title = 'They will see you as',
+    this.title = 'They’ll see you as',
     this.onPage = false,
   });
 
-  static final _random = Random.secure();
-
   @override
-  Widget build(BuildContext context) {
-    final skin = context.skin, store = StoreScope.of(context);
-    final profile = store.profile;
-    final own = value == null;
-    final now = value ?? (localId: '', name: profile.name, face: profile.face);
-    final saved = !own && store.identityChats.containsKey(now);
-    // A photo is known to those who have it, so another name starts without.
-    final face = now.face.contains('|') ? randomFace(_random) : now.face;
+  State<SeenAsCard> createState() => _SeenAsCardState();
+}
 
-    Future<void> name() async {
-      final v = await askText(
-        context,
-        'Name for a new identity',
-        initial: now.name,
-        max: maxName,
-      );
-      if (v == null || cleanName(v) == now.name) return;
-      onChanged((localId: newId(), name: cleanName(v), face: face));
-    }
+class _SeenAsCardState extends State<SeenAsCard> {
+  static final _random = Random.secure();
+  bool _open = false;
+  String? _rolledId;
 
-    Future<void> picture() async {
-      final v = await pickFace(context, face, drawn: true);
-      if (v != null) onChanged((localId: newId(), name: now.name, face: v));
-    }
+  void _select(SeenAs? person, {bool rolled = false}) {
+    setState(() {
+      _open = false;
+      _rolledId = rolled ? person?.localId : null;
+    });
+    widget.onChanged(person);
+  }
 
-    void roll() {
-      Haptics.play(Haptic.tick);
-      onChanged(store.randomIdentity(_random, current: value));
-    }
+  void _roll() {
+    Haptics.play(Haptic.tick);
+    final store = StoreScope.read(context);
+    _select(store.randomIdentity(_random, current: widget.value), rolled: true);
+  }
 
-    Future<void> chooseSaved() async {
-      final chosen = await showModalBottomSheet<SeenAs>(
-        context: context,
-        showDragHandle: true,
-        useSafeArea: true,
-        builder: (context) {
-          final aliases = StoreScope.of(context).identityChats.entries
-              .where((entry) => entry.key.localId.isNotEmpty);
-          return SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 12),
-              children: [
-                Text(
-                  'Choose an identity',
-                  textAlign: TextAlign.center,
-                  style: skin.kit.heading(skin, 22).copyWith(color: skin.ink),
-                ),
-                const SizedBox(height: 8),
-                if (aliases.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-                    child: Text(
-                      'No other identities yet. Tap the dice or the pencil to create one for your next invite.',
-                      style: skin.rowNote,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                for (final entry in aliases)
-                  ListTile(
-                    leading: skin.kit.picture(
-                      context,
-                      Person(entry.key.face, entry.key.name),
-                      42,
-                    ),
-                    title: Text(entry.key.name, style: skin.rowTitle),
-                    subtitle: Text(
-                      entry.value.isEmpty
-                          ? 'Pending invitation'
-                          : entry.value.map((c) => c.title).join(', '),
-                      style: skin.rowNote,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: entry.key == value
-                        ? Icon(Icons.check_circle, color: skin.accent)
-                        : null,
-                    onTap: () => Navigator.pop(context, entry.key),
-                  ),
-              ],
+  // Changing either part creates a separate identity for this invitation.
+  // Never carry a personal photo over to a new identity.
+  String _drawing(SeenAs person) =>
+      person.face.contains('|') ? randomFace(_random) : person.face;
+
+  Future<void> _name(SeenAs now) async {
+    final v = await askText(
+      context,
+      'Name for a new identity',
+      initial: now.name,
+      max: maxName,
+    );
+    if (!mounted || v == null || cleanName(v) == now.name) return;
+    _select((localId: newId(), name: cleanName(v), face: _drawing(now)));
+  }
+
+  Future<void> _picture(SeenAs now) async {
+    final v = await pickFace(context, _drawing(now), drawn: true);
+    if (!mounted || v == null) return;
+    _select((localId: newId(), name: now.name, face: v));
+  }
+
+  Widget _preview(SeenAs now) {
+    final skin = context.skin;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 5, 7, 5),
+      child: Row(
+        children: [
+          Semantics(
+            button: true,
+            label: 'Change the picture for this link',
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: () => _picture(now),
+              child: skin.kit.picture(context, Person(now.face, now.name), 42),
             ),
-          );
-        },
-      );
-      if (chosen != null &&
-          context.mounted &&
-          store.identityChats.containsKey(chosen)) {
-        onChanged(chosen);
-      }
-    }
-
-    Widget choice(
-      String label,
-      IconData icon,
-      VoidCallback onTap, {
-      bool selected = false,
-      required String hint,
-      required int flex,
-    }) {
-      final color = selected ? skin.accent : skin.ink;
-      return Expanded(
-        flex: flex,
-        child: Semantics(
-          button: true,
-          selected: selected,
-          child: Tooltip(
-            message: hint,
-            child: Material(
-              color: selected
-                  ? skin.accent.withValues(alpha: .13)
-                  : Colors.transparent,
-              borderRadius: skin.round(14),
-              clipBehavior: Clip.antiAlias,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: '${now.name}. Change the name for this link',
+              excludeSemantics: true,
               child: InkWell(
-                onTap: onTap,
+                onTap: () => _name(now),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 9,
-                    horizontal: 2,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, color: color, size: 22),
-                      const SizedBox(height: 4),
-                      Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: skin.rowNote.copyWith(
-                          fontSize: 13,
-                          color: color,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    now.name,
+                    style: skin.rowTitle.copyWith(fontSize: 17),
                   ),
                 ),
               ),
+            ),
+          ),
+          if (_rolledId == now.localId)
+            IconButton(
+              tooltip: 'Roll again',
+              onPressed: _roll,
+              icon: Icon(Icons.casino_rounded, color: skin.accent),
+            ),
+          IconButton(
+            tooltip: 'Choose identity',
+            onPressed: () {
+              FocusScope.of(context).unfocus();
+              setState(() => _open = true);
+            },
+            icon: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: skin.accent.withValues(alpha: .10),
+              ),
+              child: CuteIcon(Cute.edit, size: 18, color: skin.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _choices(Store store, SeenAs profile, SeenAs now) {
+    final skin = context.skin;
+    final chats = store.identityChats;
+    // Keep the current choice on top even before a new name has been used.
+    final others = [
+      if (now.localId.isNotEmpty) profile,
+      for (final p in chats.keys)
+        if (p.localId.isNotEmpty && p.localId != now.localId) p,
+    ];
+    final names = <String>{}, duplicates = <String>{};
+    for (final p in [now, ...others]) {
+      if (!names.add(p.name)) duplicates.add(p.name);
+    }
+
+    Widget row(SeenAs person, {bool selected = false}) {
+      final uses = chats[person];
+      // Only show contact names when needed to tell namesakes apart.
+      final String? detail;
+      if (person.localId.isEmpty) {
+        detail = duplicates.contains(person.name) ? 'Default' : null;
+      } else if (uses != null && uses.isEmpty) {
+        detail = 'Pending invitation';
+      } else if (duplicates.contains(person.name)) {
+        detail = uses == null
+            ? 'New identity'
+            : uses.map((c) => c.title).join(', ');
+      } else {
+        detail = null;
+      }
+      return Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          onTap: () {
+            if (selected) {
+              setState(() => _open = false);
+            } else {
+              _select(person.localId.isEmpty ? null : person);
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: [
+                skin.kit.picture(context, Person(person.face, person.name), 42),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        person.name,
+                        style: skin.rowTitle.copyWith(fontSize: 17),
+                      ),
+                      if (detail != null)
+                        Text(
+                          detail,
+                          style: skin.rowNote,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, color: skin.accent),
+              ],
             ),
           ),
         ),
       );
     }
 
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row(now, selected: true),
+        if (others.isNotEmpty)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: min(232.0, MediaQuery.sizeOf(context).height * .25),
+            ),
+            child: ListView.builder(
+              primary: false,
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              itemCount: others.length,
+              itemBuilder: (_, i) => row(others[i]),
+            ),
+          ),
+        const SizedBox(height: 3),
+        Divider(
+          height: 1,
+          indent: 16,
+          endIndent: 16,
+          color: skin.ink.withValues(alpha: .08),
+        ),
+        InkWell(
+          onTap: _roll,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+            child: Row(
+              children: [
+                Container(
+                  height: 42,
+                  width: 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: skin.accent.withValues(alpha: .1),
+                  ),
+                  child: Icon(
+                    Icons.casino_rounded,
+                    color: skin.accent,
+                    size: 23,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'New random identity',
+                    style: skin.rowTitle.copyWith(
+                      fontSize: 16,
+                      color: skin.accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin, store = StoreScope.of(context);
+    final profile = (
+      localId: '',
+      name: store.profile.name,
+      face: store.profile.face,
+    );
+    final now = widget.value ?? profile;
     return Material(
-      color: onPage ? skin.card : skin.page,
+      color: widget.onPage ? skin.card : skin.page,
       shape: skin.kit.edge(skin, 22, raised: false),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
-        child: Column(
-          children: [
-            Text(title, style: skin.rowNote, textAlign: TextAlign.center),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Semantics(
-                  button: true,
-                  label: 'Change the picture for this link',
-                  excludeSemantics: true,
-                  child: GestureDetector(
-                    onTap: picture,
-                    child: skin.kit.picture(
-                      context,
-                      Person(now.face, now.name),
-                      48,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Semantics(
-                    button: true,
-                    label: '${now.name}. Change the name for this link',
-                    excludeSemantics: true,
-                    child: InkWell(
-                      onTap: name,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(now.name, style: skin.rowTitle),
-                            ),
-                            const SizedBox(width: 6),
-                            CuteIcon(Cute.edit, size: 16, color: skin.muted),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                choice(
-                  'Default',
-                  Icons.person_outline_rounded,
-                  () => onChanged(null),
-                  flex: 24,
-                  selected: own,
-                  hint: own
-                      ? 'Using your default name and picture'
-                      : 'Back to my own name',
-                ),
-                choice(
-                  'My identity',
-                  Icons.switch_account_outlined,
-                  chooseSaved,
-                  flex: 32,
-                  selected: saved,
-                  hint: 'Choose an existing identity',
-                ),
-                choice(
-                  'New random identity',
-                  Icons.casino_rounded,
-                  roll,
-                  flex: 44,
-                  hint: 'Surprise name and picture',
-                ),
-              ],
-            ),
-            if (!own && !saved)
+      child: AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Padding(
-                padding: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Text(
-                  'New identity',
-                  textAlign: TextAlign.center,
-                  style: skin.rowNote,
+                  widget.title,
+                  style: skin.rowNote.copyWith(fontSize: 14),
                 ),
               ),
-          ],
+              const SizedBox(height: 4),
+              if (_open) _choices(store, profile, now) else _preview(now),
+            ],
+          ),
         ),
       ),
     );
@@ -286,7 +320,7 @@ Future<SeenAsChoice?> askSeenAs(
   required String title,
   required String note,
   required String button,
-  String card = 'They will see you as',
+  String card = 'They’ll see you as',
   bool createLink = false,
 }) => showModalBottomSheet<SeenAsChoice>(
   context: context,

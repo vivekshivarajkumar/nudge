@@ -76,8 +76,14 @@ void main() {
       await t.pump(const Duration(seconds: 20));
     }
 
-    final dice = find.byTooltip('Surprise name and picture');
-    final undo = find.byTooltip('Back to my own name');
+    final pencil = find.byTooltip('Choose identity');
+    final dice = find.text('New random identity');
+    final again = find.byTooltip('Roll again');
+
+    Future<void> roll(WidgetTester t) async {
+      await tap(t, pencil);
+      await tap(t, dice);
+    }
 
     testWidgets('your own name is there first, one tap more', (t) async {
       final copied = <String>[];
@@ -98,31 +104,37 @@ void main() {
         ),
       );
       await tap(t, find.text('go'));
-      expect(find.text('They will see you as'), findsOneWidget);
+      expect(find.text('They’ll see you as'), findsOneWidget);
       expect(find.text('Asha'), findsOneWidget);
-      expect(undo, findsNothing);
-      expect(find.text('Default'), findsOneWidget);
-      expect(find.text('New random identity'), findsOneWidget);
-      await tap(t, find.text('My identity'));
-      expect(find.textContaining('No other identities yet'), findsOneWidget);
-      await t.binding.handlePopRoute();
-      await t.pumpAndSettle();
+      expect(dice, findsNothing);
+      expect(again, findsNothing);
+      expect(find.text('Default'), findsNothing);
+      final before = t.getCenter(find.text('Copy link'));
+      await tap(t, pencil);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(dice, findsOneWidget);
+      expect(t.getCenter(find.text('Copy link')), before);
+      await tap(t, find.text('Asha'));
+      expect(dice, findsNothing);
       await tap(t, find.text('Copy link'));
       expect(line.made, [null]);
       expect(copied, hasLength(1));
 
       await tap(t, find.text('go'));
-      await tap(t, dice);
+      await roll(t);
       expect(find.text('Asha'), findsNothing);
-      expect(undo, findsOneWidget);
+      expect(dice, findsNothing);
       final first = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
-      await tap(t, find.text('New random identity'));
+      await tap(t, again);
       final second = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
       expect(second.name, isNot(first.name));
       expect(second.localId, isNot(first.localId));
-      await tap(t, find.text('Default'));
+      expect(line.made, [null]);
+      await tap(t, pencil);
+      await tap(t, find.text('Asha'));
+      expect(again, findsNothing);
       expect(find.text('Asha'), findsOneWidget);
-      await tap(t, dice);
+      await roll(t);
       await tap(t, find.text('Copy link'));
       expect(line.made, hasLength(2));
       expect(line.made.last!.name.split(' '), hasLength(2));
@@ -133,6 +145,57 @@ void main() {
       expect(line.made, hasLength(2));
       await close(t);
     });
+
+    testWidgets(
+      'sharing from Add a friend uses a single sheet and a roll can be edited',
+      (t) async {
+        await show(
+          t,
+          (context) => TextButton(
+            onPressed: () => showAddFriend(context),
+            child: const Text('go'),
+          ),
+        );
+        await tap(t, find.text('go'));
+        await tap(t, find.text('Share my invite link'));
+        await roll(t);
+        expect(find.byType(BottomSheet), findsOneWidget);
+        final first = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
+        await tap(t, find.text(first.name));
+        await t.enterText(find.byType(TextFormField), 'Rocket Raja');
+        await tap(t, find.text('Save'));
+        final edited = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
+        expect(edited.name, 'Rocket Raja');
+        expect(edited.face, first.face);
+        expect(again, findsNothing);
+        await tap(t, find.text('Not now'));
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(line.made, isEmpty);
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'accepting a friend link uses the chosen name only after confirmation',
+      (t) async {
+        final link = inviteOf(friendId);
+        await show(
+          t,
+          (context) => TextButton(
+            onPressed: () => openInvite(context, link.link),
+            child: const Text('go'),
+          ),
+        );
+        await tap(t, find.text('go'));
+        await roll(t);
+        await tap(t, again);
+        final chosen = t.widget<SeenAsCard>(find.byType(SeenAsCard)).value!;
+        expect(line.now, isNull);
+        await tap(t, find.text('Add friend'));
+        expect(line.now, chosen);
+        await close(t);
+      },
+    );
 
     testWidgets('type a name, keep your picture from Profile', (t) async {
       await show(
@@ -150,6 +213,8 @@ void main() {
       // Only pictures that come with the app, never a photo of yours.
       await tap(t, find.bySemanticsLabel('Change the picture for this link'));
       expect(find.text('Upload a photo'), findsNothing);
+      expect(find.text('Choose a picture'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
       await tap(t, find.text('Use this picture'));
       await tap(t, find.text('Copy link'));
       expect(line.made.single!.name, 'Lady Lychee');
@@ -169,9 +234,9 @@ void main() {
         );
         await tap(t, find.text('open invitation'));
         expect(find.text('Join this group?'), findsOneWidget);
-        expect(find.text('My identity'), findsOneWidget);
-        await tap(t, find.text('New random identity'));
-        await tap(t, find.text('Default'));
+        await roll(t);
+        await tap(t, pencil);
+        await tap(t, find.text('Asha'));
         expect(find.text('Asha'), findsOneWidget);
         expect(line.entered, isEmpty);
         await tap(t, find.text('Join'));
@@ -192,7 +257,7 @@ void main() {
       await tap(t, find.text('go'));
       expect(find.text('Join Trip?'), findsOneWidget);
       expect(find.text('The group will see you as'), findsOneWidget);
-      await tap(t, dice);
+      await roll(t);
       await tap(t, find.text('Join'));
       expect(line.entered.single, isNotNull);
       await t.pageBack();
@@ -209,10 +274,16 @@ void main() {
     testWidgets('the code has it, and the friend page tells you', (t) async {
       await show(t, (_) => const ScanFriend());
       await t.pump(const Duration(milliseconds: 300));
-      expect(find.text('They will see you as'), findsOneWidget);
-      await tap(t, dice);
+      expect(find.text('They’ll see you as'), findsOneWidget);
+      await roll(t);
       expect(line.now, isNotNull);
       expect(find.text(line.now!.name), findsOneWidget);
+      final old = line.now!;
+      await tap(t, again);
+      expect(line.now!.localId, isNot(old.localId));
+      await tap(t, pencil);
+      await tap(t, find.text('Asha'));
+      expect(line.now, isNull);
       await close(t);
 
       await show(t, (_) => const SizedBox());
