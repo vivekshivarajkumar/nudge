@@ -377,8 +377,11 @@ void main() {
     await t.pumpWidget(lookApp(s));
     await settle(t);
 
-    // Pulling the list down shows them, as does a tap on the header.
+    // Overscrolling the chat list never opens the chooser.
     await t.drag(find.byType(ChatsScreen), const Offset(0, 320));
+    await settle(t);
+    expect(find.byType(LookChooser), findsNothing);
+    await t.tap(find.byTooltip('Choose theme'));
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     if (allLooks.length > 1) {
@@ -408,6 +411,9 @@ void main() {
     await settle(t);
     await t.tap(find.text('Chats').last);
     await settle(t);
+    expect(find.byType(LookChooser), findsNothing);
+    await t.tap(find.byTooltip('Choose theme'));
+    await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     await t.tapAt(const Offset(195, 400));
     await settle(t, 1600);
@@ -422,6 +428,10 @@ void main() {
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     await t.drag(find.byType(LookChooser), const Offset(0, -150));
+    await settle(t, 1600);
+    expect(find.byType(LookChooser), findsOneWidget);
+    expect(s.kit.id, allLooks.first.id);
+    await t.tapAt(const Offset(195, 400));
     await settle(t, 1600);
     expect(find.byType(LookChooser), findsNothing);
     expect(s.kit.group, allLooks.last.group);

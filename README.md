@@ -18,9 +18,9 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 4.0.2
+## Turning Keys 1.5 in Nudge 4.0.3
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/39) is Nudge 4.0.2, build 39. It requires a matching Turning Keys 1.5 relay. Updating from 4.0.0 or 4.0.1 keeps your chats.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/40) is Nudge 4.0.3, build 40. It requires a matching Turning Keys 1.5 relay. Updating from any earlier 4.0 release keeps your chats.
 
 **Upgrading from before 4.0?** Save anything you need before updating. You must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
@@ -78,7 +78,8 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- Pull down on Chats to browse themes. Tap the centre card or swipe up to apply it. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
+- Tap the down arrow beside Nudge to browse themes. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
+- In Bubble, tap the multicoloured circle to choose a colour. Swipe up over the colours or the chat list to close the panel and keep your choice.
 - Tap the palette in a chat for a theme you both see.
 - Tap the grid beside a sticker, GIF, video preview, large emoji or lettering to cover just that message on this phone. Illustrated themes use their own patterns. Plain chats use a grid. Tap the eye to reveal it again. Anyone who can open the chat can undo the cover.
 - Pin, hide, rename, reorder or merge sticker packs in the **Stickers** tab.

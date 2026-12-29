@@ -47,7 +47,7 @@ parts there are, add a part.
 
 ## Opposites
 
-Tap a card or swipe up to choose a family. The app starts in light mode.
+Use the down arrow beside Nudge, then tap a card to choose a family. The app starts in light mode.
 The Dark mode switch in Profile applies to all families. `looksFor` in
 `all_looks.dart` gives the three looks for either setting.
 

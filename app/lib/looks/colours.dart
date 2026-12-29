@@ -10,8 +10,7 @@ import '../core/store.dart';
 import '../core/theme.dart';
 
 /// The button beside "New group": a dot of many colours. It lowers the chats
-/// to show [ColourDrop]. While that is open it is an arrow up, and the only
-/// way to close it.
+/// to show [ColourDrop]. Tap the up arrow or swipe up to close it.
 class ColourButton extends StatelessWidget {
   final List<Look> all;
   final bool open;

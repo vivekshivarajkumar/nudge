@@ -1346,6 +1346,9 @@ void main() {
     }
     expect(s.profile.style, 'bubble');
     await t.drag(find.byType(WelcomeScreen), const Offset(0, -160));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Get started'), findsOneWidget);
+    await t.tap(find.text('Get started'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.enterText(find.byType(TextField), 'Lini');
@@ -1465,8 +1468,14 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
-    // Tapping Chats again shows the looks, and leaves the colour alone.
+    // Only the arrow next to Nudge opens the chooser.
     await t.tap(find.text('Chats'));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(LookChooser), findsNothing);
+    await t.tap(find.byType(Wordmark));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(LookChooser), findsNothing);
+    await t.tap(find.byTooltip('Choose theme'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsOneWidget);
@@ -2830,8 +2839,7 @@ void main() {
     );
   });
 
-  testWidgets('the colours of Bubble drop down, and only their button closes '
-      'them', (t) async {
+  testWidgets('Bubble colours close on swipe up or the arrow', (t) async {
     final s = (await t.runAsync(() => makeStore(samples: false)))!;
     s.saveProfile((p) => p.style = 'bubble');
     final dropped = ValueNotifier(false), busy = ValueNotifier(false);
@@ -2870,6 +2878,16 @@ void main() {
     await t.pumpAndSettle();
     expect(s.look, all[next]);
     expect(find.text(all[next].name), findsOneWidget);
+    // A slow upward drag on the carousel keeps the selected colour.
+    await t.drag(find.byType(PageView), const Offset(0, -100));
+    await t.pumpAndSettle();
+    expect(find.byType(ColourDrop), findsNothing);
+    expect(s.look, all[next]);
+    expect(busy.value, isFalse);
+    expect(dropped.value, isFalse);
+    await t.tap(find.byTooltip('Colours'));
+    await t.pumpAndSettle();
+    expect(find.text(all[next].name), findsOneWidget);
     // So does a tap on a neighbour. The colour spreads for a moment.
     final spread = t.state<ColourSpreadState>(find.byType(ColourSpread));
     expect(spread.spreading, isFalse);
@@ -2881,11 +2899,10 @@ void main() {
     await t.pumpAndSettle();
     expect(spread.spreading, isFalse);
 
-    // Nothing but the button brings the chats up again: not a tap on them,
-    // not a swipe up, not the header.
+    // Taps outside and downward swipes leave the colours open.
     await t.tapAt(t.getCenter(card));
     await t.pumpAndSettle();
-    await t.flingFrom(t.getCenter(card), const Offset(0, -150), 900);
+    await t.flingFrom(t.getCenter(card), const Offset(0, 120), 900);
     await t.pumpAndSettle();
     await t.tap(find.byType(Wordmark));
     await t.pumpAndSettle();
@@ -2893,6 +2910,15 @@ void main() {
     expect(t.getTopLeft(card).dy, lowered);
     expect(dropped.value, isFalse);
     expect(find.byTooltip('Colours'), findsNothing);
+    // The same swipe as on the lowered pattern lock card.
+    await t.flingFrom(t.getCenter(card), const Offset(0, -150), 900);
+    await t.pumpAndSettle();
+    expect(find.byType(ColourDrop), findsNothing);
+    expect(t.getTopLeft(card).dy, lessThan(lowered));
+    expect(busy.value, isFalse);
+    expect(dropped.value, isFalse);
+    await t.tap(find.byTooltip('Colours'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Close colours'));
     await t.pumpAndSettle();
     expect(find.byType(ColourDrop), findsNothing);

@@ -50,8 +50,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _tell();
   }
 
-  /// The colours of the look are shown above the lowered chats. Only their
-  /// button brings the chats up again.
+  /// The colours of the look are shown above the lowered chats.
   bool get _colouring => _isColouring;
   set _colouring(bool on) {
     _isColouring = on;
@@ -60,6 +59,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _tell() => widget.locking?.value = _isLocking || _isColouring;
+
+  double _colourDrag = 0;
+
+  void _finishColourDrag(DragEndDetails details) {
+    if (_colourDrag <= -56 || (details.primaryVelocity ?? 0) < -550) {
+      setState(() => _colouring = false);
+    }
+  }
 
   void _tapMascot() {
     final store = StoreScope.read(context);
@@ -173,7 +180,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           children: [
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: _tapHeader,
+              onTap: _locking ? _raise : null,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   8,
@@ -194,11 +201,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         children: [
                           const Flexible(child: Wordmark(width: 92)),
                           if (!store.hiddenOpen && !_locking && !colouring)
-                            Icon(
-                              Icons.expand_more_rounded,
-                              size: 20,
-                              color: skin.onBackdrop,
-                              semanticLabel: 'Looks',
+                            IconButton(
+                              tooltip: 'Choose theme',
+                              onPressed: () => widget.dropped.value = true,
+                              icon: Icon(
+                                Icons.expand_more_rounded,
+                                size: 20,
+                                color: skin.onBackdrop,
+                              ),
                             ),
                         ],
                       ),
@@ -225,8 +235,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
               ),
             ),
             Expanded(
-              child: LayoutBuilder(
-                builder: (_, box) => Stack(
+              // Swipe up over either the swatches or the lowered chats.
+              // Horizontal drags still belong to the colour carousel.
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onVerticalDragStart: colouring ? (_) => _colourDrag = 0 : null,
+                onVerticalDragUpdate: colouring
+                    ? (d) => _colourDrag += d.delta.dy
+                    : null,
+                onVerticalDragEnd: colouring ? _finishColourDrag : null,
+                child: Stack(
                   children: [
                     Positioned(
                       top: 0,
@@ -269,20 +288,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  /// Anywhere on the header but its buttons: show the looks.
-  void _tapHeader() {
-    if (_locking) return _raise();
-    if (_colouring || StoreScope.read(context).hiddenOpen) return;
-    widget.dropped.value = true;
-  }
-
   void _raise() {
     setState(() => _locking = false);
   }
 
-  /// The card with the chats. Pull it down, or tap Chats below, to see the
-  /// looks. It is lowered while the pattern lock or the colours are open. A
-  /// tap or a swipe up closes the lock, but not the colours.
+  /// The chat list lowers while the pattern lock or colours are open.
+  /// The pattern grid handles drawing, so its dismissal stays on this card.
   Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) =>
       skin.kit.sheet(
         context,
@@ -296,89 +307,79 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 },
           child: AbsorbPointer(
             absorbing: dropped,
-            child: NotificationListener<ScrollUpdateNotification>(
-              onNotification: (n) {
-                if (n.dragDetails != null &&
-                    n.metrics.pixels < -70 &&
-                    !store.hiddenOpen) {
-                  widget.dropped.value = true;
-                }
-                return false;
-              },
-              child: CustomPaint(
-                // Only Bubble draws behind its text.
-                painter: store.hiddenOpen && skin.kit is BubbleKit
-                    ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
-                    : null,
-                child: CustomScrollView(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  slivers: [
-                    if (store.hiddenOpen)
-                      SliverToBoxAdapter(
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            // In the colours of the sheet, not of the page.
-                            child: Builder(
-                              builder: (context) {
-                                final skin = context.skin;
-                                return TextButton.icon(
-                                  onPressed: store.lock,
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: skin.ink,
-                                    backgroundColor: skin.card,
-                                    shape: skin.pill(40),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
-                                    ),
+            child: CustomPaint(
+              // Only Bubble draws behind its text.
+              painter: store.hiddenOpen && skin.kit is BubbleKit
+                  ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
+                  : null,
+              child: CustomScrollView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                slivers: [
+                  if (store.hiddenOpen)
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          // In the colours of the sheet, not of the page.
+                          child: Builder(
+                            builder: (context) {
+                              final skin = context.skin;
+                              return TextButton.icon(
+                                onPressed: store.lock,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: skin.ink,
+                                  backgroundColor: skin.card,
+                                  shape: skin.pill(40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
                                   ),
-                                  icon: CuteIcon(
-                                    Cute.unlock,
-                                    size: 22,
-                                    color: skin.accent,
-                                  ),
-                                  label: const Text('Lock now'),
-                                );
-                              },
-                            ),
+                                ),
+                                icon: CuteIcon(
+                                  Cute.unlock,
+                                  size: 22,
+                                  color: skin.accent,
+                                ),
+                                label: const Text('Lock now'),
+                              );
+                            },
                           ),
                         ),
                       ),
-                    if (chats.isEmpty && !store.hiddenOpen)
-                      const SliverToBoxAdapter(
-                        child: Column(children: [SetUpCard(), AddressRow()]),
-                      ),
-                    if (chats.isEmpty)
-                      SliverFillRemaining(hasScrollBody: false, child: _Empty())
-                    else ...[
-                      const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                      SliverList.builder(
-                        itemCount: chats.length,
-                        itemBuilder: (context, i) => skin.kit.row(
-                          context,
-                          index: i,
-                          last: i == chats.length - 1,
-                          child: _ChatRow(
-                            chats[i],
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ChatScreen(chats[i]),
-                              ),
+                    ),
+                  if (chats.isEmpty && !store.hiddenOpen)
+                    const SliverToBoxAdapter(
+                      child: Column(children: [SetUpCard(), AddressRow()]),
+                    ),
+                  if (chats.isEmpty)
+                    SliverFillRemaining(hasScrollBody: false, child: _Empty())
+                  else ...[
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                    SliverList.builder(
+                      itemCount: chats.length,
+                      itemBuilder: (context, i) => skin.kit.row(
+                        context,
+                        index: i,
+                        last: i == chats.length - 1,
+                        child: _ChatRow(
+                          chats[i],
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ChatScreen(chats[i]),
                             ),
-                            onLongPress: () => _options(chats[i]),
                           ),
+                          onLongPress: () => _options(chats[i]),
                         ),
                       ),
-                      if (!store.hiddenOpen) ...const [
-                        SliverToBoxAdapter(child: SetUpCard()),
-                        SliverToBoxAdapter(child: AddressRow()),
-                        SliverToBoxAdapter(child: _InviteRow()),
-                      ],
+                    ),
+                    if (!store.hiddenOpen) ...const [
+                      SliverToBoxAdapter(child: SetUpCard()),
+                      SliverToBoxAdapter(child: AddressRow()),
+                      SliverToBoxAdapter(child: _InviteRow()),
                     ],
                   ],
-                ),
+                ],
               ),
             ),
           ),

@@ -103,12 +103,7 @@ class _LookChooserState extends State<LookChooser>
   );
 
   @override
-  Widget build(BuildContext context) => swipeUpToChoose(
-    onChoose: () => _leave(use: true),
-    child: _chooser(context),
-  );
-
-  Widget _chooser(BuildContext context) {
+  Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
     final kit = kits[near];
@@ -298,7 +293,7 @@ class _LookChooserState extends State<LookChooser>
       ),
       const Spacer(),
       Text(
-        'Tap the card or swipe up to use it',
+        'Tap the card to use it',
         style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 14.5),
       ),
     ],

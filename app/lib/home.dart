@@ -149,12 +149,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void _go(int tab) {
     FocusScope.of(context).unfocus();
     StoreScope.read(context).openPacks(false);
-    // Tapping Chats while on Chats shows the looks.
-    if (tab == 0 && _tab == 0) {
-      _dropped.value = true;
-    } else {
-      setState(() => _tab = tab);
-    }
+    if (tab != _tab) setState(() => _tab = tab);
   }
 
   @override

@@ -89,10 +89,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   @override
-  Widget build(BuildContext context) =>
-      swipeUpToChoose(onChoose: _start, child: _welcome());
-
-  Widget _welcome() => Theme(
+  Widget build(BuildContext context) => Theme(
     data: _themes[near],
     child: Builder(
       builder: (context) {
