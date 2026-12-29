@@ -44,6 +44,7 @@ The whole app suite is 598 tests, and all of them pass. There were 770 before th
 
 **Tried on an Android emulator**
 
+- The released 3.0.0 with the live server and the real Tor: a new friend by link and messages both ways, with connections to Tor only. The released 2.3.0 offered the update, installed it from inside the app and started afresh.
 - 3.0.0 over 2.3.0, with a test server: old chats went only after the tap, and the name stayed. Tor was on. Without a network nothing reached the server, and the app said that Tor cannot get through. With Tor off: a friend by link, texts both ways, one that came while the app was closed, a group, and the code in person on the screen. The scanning itself was only tested on the computer.
 - 2.3.0 installed over the released 2.2.0, with the live server: the chat, a friend request that was still open and a waiting message stayed, a removed theme became Bubble, and 2.3.0 and 2.2.0 wrote to each other.
 - The order of messages (2.3.0): one phone wrote without a network, the other wrote two more, and then the network came back. Both showed the stuck message last.
