@@ -85,7 +85,7 @@ void main() {
     // These have their own background, so white is right there.
     const own = {
       'chat_themes.dart', 'theme_art.dart', 'kylo_cover.dart', //
-      'kylo_invite.dart', 'scan_friend.dart', 'verify_contact.dart',
+      'scan_friend.dart', 'verify_contact.dart',
       'friend_page.dart', 'reactions.dart', 'log_out.dart', 'chats_screen.dart',
       'profile_screen.dart', 'group_page.dart', 'group_code.dart',
     };
@@ -135,33 +135,20 @@ void main() {
       }
       expect(lookOf('from the future', dark: dark).family, 'bubble');
     }
-    // Saved, and null follows the phone.
-    final p = Profile(name: 'Lini', style: 'oldpc', shade: 'dark');
-    expect(Profile.fromJson(p.toJson()).shade, 'dark');
-    expect(Profile.fromJson((p..shade = null).toJson()).shade, isNull);
-    // Phones from before the setting stay as they looked.
-    for (final (was, style, shade) in const [
-      ('bubble', 'bubble', 'light'),
-      ('bubble-flip', 'bubble', 'dark'),
-      ('matrix', 'matrix', 'dark'),
-      ('matrix-flip', 'matrix', 'light'),
-      ('oldpc-flip', 'oldpc', 'dark'),
-    ]) {
-      final old = Profile.fromJson(
-        p.toJson()
-          ..remove('sh')
-          ..['k'] = was,
-      );
-      expect((old.style, old.shade), (style, shade), reason: was);
-    }
+    final p = Profile(name: 'Lini', style: 'oldpc');
+    expect(p.darkMode, isFalse);
+    expect(Profile.fromJson(p.toJson()..['sh'] = null).darkMode, isFalse);
+    expect(Profile.fromJson(p.toJson()..remove('sh')).darkMode, isFalse);
+    expect(Profile.fromJson((p..darkMode = true).toJson()).darkMode, isTrue);
   });
 
-  testWidgets('dark or light comes from Profile, or from the phone', (t) async {
+  testWidgets('dark mode is independent of phone brightness', (t) async {
+    t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
     final s = (await t.runAsync(() => lookStore(allLooks.first)))!;
-    final phone = Store.phoneDark;
-    addTearDown(() => Store.phoneDark = phone);
     expect(s.kit.id, 'bubble');
-    s.saveProfile((p) => p.shade = 'dark');
+    s.saveProfile((p) => p.darkMode = true);
+    t.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     expect(s.kit.id, 'bubble-flip');
     // Dark Bubble keeps the colour, and has all of them.
     s.saveProfile((p) => p.look = looks.indexOf(shownLooks[1]));
@@ -169,42 +156,34 @@ void main() {
     expect(s.skin.colour, shownLooks[1]);
     expect(s.skin.isLight, isFalse);
     expect(s.skin.strong, shownLooks[1].strong);
-    s.saveProfile((p) => p.shade = null);
-    expect(s.kit.id, 'bubble');
-    Store.phoneDark = () => true;
-    expect(s.kit.id, 'bubble-flip');
-    s.saveProfile((p) => p.shade = 'light');
+    s.saveProfile((p) => p.darkMode = false);
     expect(s.kit.id, 'bubble');
     s.saveProfile((p) => p.style = 'matrix');
     expect(s.kit.id, 'matrix-flip');
-    s.saveProfile((p) => p.shade = 'dark');
+    s.saveProfile((p) => p.darkMode = true);
     expect(s.kit.id, 'matrix');
     s.dispose();
   });
 
-  testWidgets('Profile asks for light, dark or as the phone is', (t) async {
+  testWidgets('Profile switches dark mode in one tap', (t) async {
     phone(t, ratio: 1);
     final s = (await t.runAsync(() => lookStore(allLooks.first)))!;
     await t.pumpWidget(lookApp(s));
     await settle(t);
     await t.tap(find.text('Profile'));
     await settle(t);
-    await t.scrollUntilVisible(find.text('Light or dark'), 200);
+    final toggle = find.text('Dark mode');
+    await t.ensureVisible(toggle);
     await settle(t);
-    // The row says what is chosen.
-    expect(find.text('Light'), findsOneWidget);
-    for (final (choice, shade, id) in const [
-      ('Dark', 'dark', 'bubble-flip'),
-      ('Follow the phone', null, 'bubble'),
-      ('Light', 'light', 'bubble'),
-    ]) {
-      await t.tap(find.text('Light or dark'));
+    expect(find.text('Light or dark'), findsNothing);
+    expect(find.text('Follow the phone'), findsNothing);
+    for (final dark in [true, false]) {
+      await t.tap(toggle);
       await settle(t);
-      await t.tap(find.text(choice).last);
-      await settle(t);
-      expect(s.profile.shade, shade);
-      expect(s.kit.id, id);
-      expect(find.text(choice), findsOneWidget, reason: 'the sheet closed');
+      expect(s.dark, dark);
+      expect(s.skin.isLight, !dark);
+      expect(Profile.fromJson(s.profile.toJson()).darkMode, dark);
+      expect(toggle, findsOneWidget);
       expect(t.takeException(), isNull);
     }
     await t.pumpWidget(const SizedBox());
@@ -439,8 +418,12 @@ void main() {
     await settle(t);
     await t.tap(find.text(allLooks.last.group.label).first);
     await settle(t, 1600);
-    await t.tapAt(const Offset(195, 400));
+    await t.drag(find.byType(LookChooser), const Offset(0, 140));
+    await settle(t);
+    expect(find.byType(LookChooser), findsOneWidget);
+    await t.drag(find.byType(LookChooser), const Offset(0, -150));
     await settle(t, 1600);
+    expect(find.byType(LookChooser), findsNothing);
     expect(s.kit.group, allLooks.last.group);
     expect(s.look, shownLooks[1], reason: 'Bubble keeps its colour');
     expect(t.takeException(), isNull);

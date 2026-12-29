@@ -53,9 +53,13 @@ class Yes extends ChatTransport {
   late IdCard entered;
   @override
   Account? groupIdentity(String chat) => made(60);
+  Duration? linkDelay;
   @override
-  Future<Invite?> groupLink(String chat, {required bool once}) async =>
-      inviteOf(made(_n++).id, group: true);
+  Future<Invite?> groupLink(String chat, {required bool once}) async {
+    if (linkDelay case final delay?) await Future<void>.delayed(delay);
+    return inviteOf(made(_n++).id, group: true);
+  }
+
   @override
   void onlyGroups(Set<String> chats) {}
   @override
@@ -133,6 +137,23 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 20));
   }
+
+  testWidgets('group link shows progress until the link can be shared', (
+    t,
+  ) async {
+    await start(t);
+    final c = (await store.createGroup('Trip', []))!;
+    line.linkDelay = const Duration(seconds: 2);
+    await show(t, GroupPage(c));
+    await tap(t, 'Group link');
+    expect(find.text('Creating link…'), findsOneWidget);
+    expect(find.text('Share link'), findsNothing);
+    await t.pump(const Duration(seconds: 3));
+    await t.pump();
+    expect(find.text('Creating link…'), findsNothing);
+    expect(find.text('Share link'), findsOneWidget);
+    await close(t);
+  });
 
   testWidgets('make one from the + button', (t) async {
     await start(t);

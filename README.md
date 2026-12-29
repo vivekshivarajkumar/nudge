@@ -18,9 +18,11 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 4.0.0
+## Turning Keys 1.5 in Nudge 4.0.1
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/37) is Nudge 4.0.0, build 37. It requires a matching Turning Keys 1.5 relay. Save anything you need before updating. This is a hard cutover. Existing users must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/38) is Nudge 4.0.1, build 38. It requires a matching Turning Keys 1.5 relay. Updating from 4.0.0 keeps your chats.
+
+**Upgrading from before 4.0?** Save anything you need before updating. You must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
 ## What is Nudge?
 
@@ -76,7 +78,8 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- Tap the Nudge wordmark for app themes, or the palette in a chat for a theme you both see.
+- Pull down on Chats to browse themes. Tap the centre card or swipe up to apply it. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
+- Tap the palette in a chat for a theme you both see.
 - Pin, hide, rename, reorder or merge sticker packs in the **Stickers** tab.
 - GIFs come from GIPHY, which sees what you look at there. Opening a chat alone does not load GIFs.
 

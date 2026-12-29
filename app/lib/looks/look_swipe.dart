@@ -62,6 +62,23 @@ mixin LookSwipe<T extends StatefulWidget>
         .catchError((_) {});
   }
 
+  double _vertical = 0;
+
+  /// A deliberate upward drag accepts the centred card on either chooser.
+  Widget swipeUpToChoose({
+    required VoidCallback onChoose,
+    required Widget child,
+  }) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    onVerticalDragStart: (_) => _vertical = 0,
+    onVerticalDragUpdate: (d) => _vertical += d.delta.dy,
+    onVerticalDragEnd: (d) {
+      if (_vertical <= -56 || (d.primaryVelocity ?? 0) < -550) onChoose();
+    },
+    child: child,
+  );
+
   void drag(DragUpdateDetails d, double step) {
     final next = at.value - d.primaryDelta! / step;
     // Pulls harder past the first and the last.

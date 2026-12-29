@@ -470,9 +470,6 @@ class GroupPage extends StatelessWidget {
   }
 
   Future<void> _link(BuildContext context) async {
-    final link = await StoreScope.read(context).groupLink(chat, review: true);
-    if (!context.mounted) return;
-    if (link == null) return toast(context, _offline);
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -796,9 +793,39 @@ class GroupPage extends StatelessWidget {
   }
 }
 
-class _LinkSheet extends StatelessWidget {
+class _LinkSheet extends StatefulWidget {
   final Chat chat;
   const _LinkSheet(this.chat);
+
+  @override
+  State<_LinkSheet> createState() => _LinkSheetState();
+}
+
+class _LinkSheetState extends State<_LinkSheet> {
+  Chat get chat => widget.chat;
+  bool _creating = false, _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (chat.group?.link == null) _makeLink();
+  }
+
+  Future<void> _makeLink() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    String? link;
+    try {
+      link = await StoreScope.read(context).groupLink(chat, review: true);
+    } on Exception {
+      // A failed request can be retried from this sheet.
+    }
+    if (!mounted) return;
+    setState(() {
+      _creating = false;
+      _failed = link == null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -815,11 +842,13 @@ class _LinkSheet extends StatelessWidget {
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 14),
-            if (link == null)
+            if (_creating)
+              const LinkProgress()
+            else if (link == null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 30),
                 child: Text(
-                  'The old link is off.',
+                  _failed ? _offline : 'The old link is off.',
                   style: context.skin.rowNote,
                 ),
               )
@@ -836,7 +865,7 @@ class _LinkSheet extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 16),
-            if (link != null) ...[
+            if (!_creating && link != null) ...[
               Builder(
                 builder: (button) => BigButton(
                   'Share link',
@@ -873,14 +902,8 @@ class _LinkSheet extends StatelessWidget {
                 },
                 child: const Text('Turn off link'),
               ),
-            ] else
-              BigButton(
-                'Make a new link',
-                onPressed: () async {
-                  final made = await store.groupLink(chat, review: true);
-                  if (made == null && context.mounted) toast(context, _offline);
-                },
-              ),
+            ] else if (!_creating)
+              BigButton('Make a new link', onPressed: _makeLink),
           ],
         ),
       ),

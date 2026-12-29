@@ -1344,7 +1344,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(s.profile.style, 'bubble');
-    await t.tap(find.text('Get started'));
+    await t.drag(find.byType(WelcomeScreen), const Offset(0, -160));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.enterText(find.byType(TextField), 'Lini');
@@ -1387,6 +1387,21 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Invite friends'), findsOneWidget);
+    Container frame() => t.widget<Container>(
+      find
+          .ancestor(
+            of: find.byType(ProfilePicture).first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(frame().decoration, isNull);
+    expect(frame().padding, isNull);
+    s.saveProfile((p) => p.face = 'orb-mint~2');
+    await t.pump();
+    expect(frame().decoration, isA<BoxDecoration>());
+    s.saveProfile((p) => p.face = firstFace);
+    await t.pump();
     await t.tap(find.byType(ProfilePicture).first);
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
@@ -1394,7 +1409,7 @@ void main() {
     await t.tap(find.byType(CloseButton));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
-    expect(find.text('Dark mode'), findsNothing);
+    expect(find.text('Dark mode'), findsOneWidget);
     expect(find.byTooltip('Show my code'), findsOneWidget);
     expect(find.byTooltip('Copy invite link'), findsOneWidget);
     for (final label in [
@@ -1858,7 +1873,7 @@ void main() {
     s.dispose();
   });
 
-  test('dark mode is gone, also for whoever had it on', () {
+  test('legacy d flag does not override light mode', () {
     final old = Profile(name: 'Vk').toJson()
       ..['d'] = true
       ..['an'] = true;
@@ -2895,6 +2910,111 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(chat.life, 0);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a successful invite closes progress and copies one link', (
+    t,
+  ) async {
+    final copied = <String>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add(call.arguments['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final s = (await t.runAsync(
+      () => makeStore(samples: false, line: FakeLine(true)),
+    ))!;
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(s.skin),
+          home: Scaffold(body: const ProfileScreen()),
+        ),
+      ),
+    );
+    await t.tap(find.byTooltip('Copy invite link'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Copy link'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Creating link…'), findsNothing);
+    expect(find.text('Invite a friend'), findsNothing);
+    expect(Invite.parse(copied.single)?.id, friendId);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets(
+    'link creation shows progress, supports retry and cancels safely',
+    (t) async {
+      final s = (await t.runAsync(
+        () => makeStore(samples: false, line: FakeLine(false)),
+      ))!;
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(s.skin),
+            home: const ProfileScreen(),
+          ),
+        ),
+      );
+      await t.tap(find.byTooltip('Copy invite link'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text('Copy link'));
+      await t.pump();
+      expect(find.text('Creating link…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Copy link'), findsNothing);
+      await t.pump(const Duration(seconds: 13));
+      await t.pump();
+      expect(find.textContaining('Check your connection'), findsOneWidget);
+      await t.tap(find.text('Copy link'));
+      await t.pump();
+      await t.tap(find.text('Cancel'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 13));
+      expect(find.text('Invite a friend'), findsNothing);
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets('empty chats keep manual invites without the speech bubble', (
+    t,
+  ) async {
+    final s = (await t.runAsync(() => makeStore(samples: false)))!;
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(s.skin),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Bring your people!'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('Kylo says')), findsNothing);
+    final share = find.text('Share my link');
+    await t.ensureVisible(share);
+    await t.tap(share);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Invite a friend'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   });

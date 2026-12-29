@@ -21,7 +21,7 @@ LookKit kitById(String id) =>
     allLooks.firstWhere((k) => k.id == id, orElse: () => allLooks.first);
 
 /// The looks to choose from: each family once, dark or light. Which of the
-/// two it is comes from Profile, or from the phone.
+/// two it is comes from the Dark mode switch in Profile.
 List<LookKit> looksFor({required bool dark}) => [
   for (final k in allLooks)
     if (k.skin(dusk).isLight != dark) k,

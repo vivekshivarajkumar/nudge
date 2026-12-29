@@ -27,7 +27,6 @@ import '../looks/colours.dart';
 import '../looks/look_kit.dart';
 import 'open_locks.dart';
 import 'friend_page.dart';
-import 'kylo_invite.dart';
 import 'pattern_lock.dart';
 import 'set_up.dart';
 
@@ -788,10 +787,7 @@ class _Empty extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          if (skin.kit is BubbleKit)
-            const KyloInvite()
-          else
-            const LookFigure(size: 104),
+          const LookFigure(size: 104),
           const SizedBox(height: 12),
           Text(
             'Invite your people',

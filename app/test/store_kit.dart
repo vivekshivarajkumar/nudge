@@ -222,6 +222,6 @@ Future<Store> startStore(
 extension WearLook on Profile {
   void wear(LookKit kit) {
     style = kit.family;
-    shade = kit.skin(dusk).isLight ? 'light' : 'dark';
+    darkMode = !kit.skin(dusk).isLight;
   }
 }

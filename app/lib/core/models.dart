@@ -10,7 +10,6 @@ import '../stickers/added.dart';
 import '../voice/voice.dart';
 import 'groups.dart';
 import 'identity.dart' show newFriend;
-import '../looks/all_looks.dart';
 import 'theme.dart';
 import 'tor.dart';
 
@@ -831,8 +830,7 @@ class Profile {
   /// The look in use, by its [LookKit.family].
   String style;
 
-  /// `light` or `dark`. Null follows the phone.
-  String? shade;
+  bool darkMode;
 
   /// Last used first.
   List<String> emojis;
@@ -851,7 +849,7 @@ class Profile {
     this.fingerprint = false,
     int? look,
     this.style = 'bubble',
-    this.shade,
+    this.darkMode = false,
     this.emojis = const [],
     Set<String>? swiped,
   }) : hideAddress = hideAddress ?? Tor.here,
@@ -871,7 +869,7 @@ class Profile {
     'fp': fingerprint,
     'l': look,
     'k': style,
-    'sh': shade,
+    'sh': darkMode ? 'dark' : 'light',
     'e': emojis,
     'sw': swiped.toList(),
   };
@@ -887,12 +885,7 @@ class Profile {
           fingerprint: j['fp'] ?? false,
           look: j['l'],
           style: '${j['k'] ?? 'bubble'}'.split('-').first,
-          // Saved before dark and light were a setting: stay as it looked.
-          shade: j.containsKey('sh')
-              ? j['sh']
-              : kitById(j['k'] ?? 'bubble').skin(dusk).isLight
-              ? 'light'
-              : 'dark',
+          darkMode: j['sh'] == 'dark',
           emojis: [...?(j['e'] as List?)?.cast<String>()],
           swiped: {...?(j['sw'] as List?)?.cast<String>()},
         )

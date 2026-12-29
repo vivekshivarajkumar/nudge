@@ -20,13 +20,9 @@ Future<Invite?> _newInvite(BuildContext context, String button) async {
     title: 'Invite a friend',
     note: 'This link works for one friend, for 24 hours.',
     button: button,
+    createLink: true,
   );
-  if (yes == null || !context.mounted) return null;
-  final made = await StoreScope.read(context).newInvite(as: yes.as);
-  if (made == null && context.mounted) {
-    toast(context, 'You need to be connected to make an invite link.');
-  }
-  return made;
+  return yes?.invite;
 }
 
 Future<void> shareInvite(BuildContext context) async {
@@ -48,8 +44,9 @@ Future<void> copyInvite(BuildContext context) async {
   final invite = await _newInvite(context, 'Copy link');
   if (invite == null) return;
   await Clipboard.setData(ClipboardData(text: invite.link));
-  if (context.mounted)
+  if (context.mounted) {
     toast(context, 'Link copied. It works for one friend, for 24 hours.');
+  }
 }
 
 const _broken = 'That invite link is not valid. Ask for a new one.';

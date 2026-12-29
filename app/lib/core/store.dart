@@ -486,19 +486,7 @@ class Store extends ChangeNotifier {
   /// The look in use.
   LookKit get kit => lookOf(profile.style, dark: dark);
 
-  /// Dark or light, as Profile says, or else as the phone is.
-  bool get dark => switch (profile.shade) {
-    'dark' => true,
-    'light' => false,
-    _ => phoneDark(),
-  };
-
-  /// Whether the phone itself is dark right now.
-  static bool Function() phoneDark = () =>
-      PlatformDispatcher.instance.platformBrightness == Brightness.dark;
-
-  /// The phone went dark or light. It only shows when Profile follows it.
-  void phoneShadeChanged() => notifyListeners();
+  bool get dark => profile.darkMode;
 
   Look get look => looks[profile.look % looks.length];
 

@@ -34,7 +34,6 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   static const _wide = 296.0;
   static const _done = AlwaysStoppedAnimation(1.0);
 
-  /// Dark or light as the phone is: nobody has chosen yet.
   @override
   late final kits = looksFor(dark: StoreScope.read(context).dark);
   @override
@@ -90,7 +89,10 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   @override
-  Widget build(BuildContext context) => Theme(
+  Widget build(BuildContext context) =>
+      swipeUpToChoose(onChoose: _start, child: _welcome());
+
+  Widget _welcome() => Theme(
     data: _themes[near],
     child: Builder(
       builder: (context) {

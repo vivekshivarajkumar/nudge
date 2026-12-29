@@ -36,6 +36,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final p = store.profile;
+    final defaultFace = p.face == Brand.avatar;
     final skin = context.skin;
     return Material(
       type: MaterialType.transparency,
@@ -48,29 +49,29 @@ class ProfileScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 8, 16, 14),
               child: Row(
                 children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: skin.kit.corner(46) == 46
-                          ? Colors.white
-                          : skin.card,
-                      borderRadius: skin.round(46),
-                      boxShadow: [
-                        if (skin.kit.corner(46) > 0)
-                          const BoxShadow(
-                            color: Color(0x33000000),
-                            blurRadius: 16,
-                            offset: Offset(0, 5),
+                  Container(
+                    decoration: defaultFace
+                        ? null
+                        : BoxDecoration(
+                            color: skin.kit.corner(46) == 46
+                                ? Colors.white
+                                : skin.card,
+                            borderRadius: skin.round(46),
+                            boxShadow: [
+                              if (skin.kit.corner(46) > 0)
+                                const BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 16,
+                                  offset: Offset(0, 5),
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: FaceButton(
-                        face: p.face,
-                        previewName: p.name,
-                        size: 84,
-                        onChanged: (f) => store.saveProfile((p) => p.face = f),
-                      ),
+                    padding: defaultFace ? null : const EdgeInsets.all(4),
+                    child: FaceButton(
+                      face: p.face,
+                      previewName: p.name,
+                      size: defaultFace ? 92 : 84,
+                      onChanged: (f) => store.saveProfile((p) => p.face = f),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -219,10 +220,11 @@ class ProfileScreen extends StatelessWidget {
                         children: [
                           _Row(
                             Cute.profile,
-                            'Light or dark',
-                            mark: Icons.brightness_6_rounded,
-                            note: shadeName(store.profile.shade),
-                            onTap: () => askShade(context),
+                            'Dark mode',
+                            mark: Icons.dark_mode_rounded,
+                            value: p.darkMode,
+                            onChanged: (v) =>
+                                store.saveProfile((p) => p.darkMode = v),
                           ),
                           if (Phone.android && store.updates != null)
                             _Row(
@@ -483,54 +485,6 @@ class _AdvancedSettings extends StatelessWidget {
       ),
     );
   }
-}
-
-/// What `Profile.shade` is called.
-String shadeName(String? shade) => switch (shade) {
-  'light' => 'Light',
-  'dark' => 'Dark',
-  _ => 'Follow the phone',
-};
-
-/// Light, dark, or as the phone is. It counts for every theme. The sheet
-/// closes on a choice: it would stay in the colours it was opened in.
-Future<void> askShade(BuildContext context) {
-  final store = StoreScope.read(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheet) {
-      final skin = sheet.skin, on = StoreScope.of(sheet).profile.shade;
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Light or dark', style: skin.rowTitle),
-            const SizedBox(height: 6),
-            for (final shade in const ['light', 'dark', null])
-              ListTile(
-                leading: Icon(switch (shade) {
-                  'light' => Icons.light_mode_rounded,
-                  'dark' => Icons.dark_mode_rounded,
-                  _ => Icons.smartphone_rounded,
-                }, color: skin.accent),
-                title: Text(shadeName(shade)),
-                selected: shade == on,
-                trailing: shade == on
-                    ? Icon(Icons.check_rounded, color: skin.accent)
-                    : null,
-                onTap: () {
-                  Haptics.play(Haptic.tick);
-                  Navigator.pop(sheet);
-                  store.saveProfile((p) => p.shade = shade);
-                },
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      );
-    },
-  );
 }
 
 /// The person picks who gets it. Nothing is ever sent by itself.

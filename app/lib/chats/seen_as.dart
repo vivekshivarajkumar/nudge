@@ -140,29 +140,59 @@ class SeenAsCard extends StatelessWidget {
   }
 }
 
+typedef SeenAsChoice = ({SeenAs? as, Invite? invite});
+
 /// Asks once more before something goes to somebody new. Null for no.
-Future<({SeenAs? as})?> askSeenAs(
+Future<SeenAsChoice?> askSeenAs(
   BuildContext context, {
   required String title,
   required String note,
   required String button,
   String card = 'They will see you as',
-}) => showModalBottomSheet<({SeenAs? as})>(
+  bool createLink = false,
+}) => showModalBottomSheet<SeenAsChoice>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
-  builder: (_) => _Ask(title, note, button, card),
+  builder: (_) => _Ask(title, note, button, card, createLink),
 );
 
 class _Ask extends StatefulWidget {
   final String title, note, button, card;
-  const _Ask(this.title, this.note, this.button, this.card);
+  final bool createLink;
+  const _Ask(this.title, this.note, this.button, this.card, this.createLink);
   @override
   State<_Ask> createState() => _AskState();
 }
 
 class _AskState extends State<_Ask> {
   SeenAs? _as;
+  var _creating = false, _failed = false;
+
+  Future<void> _confirm() async {
+    if (_creating) return;
+    Invite? invite;
+    if (widget.createLink) {
+      setState(() {
+        _creating = true;
+        _failed = false;
+      });
+      try {
+        invite = await StoreScope.read(context).newInvite(as: _as);
+      } on Exception {
+        // Show the same retry action as an offline relay.
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (invite == null) {
+        setState(() {
+          _creating = false;
+          _failed = true;
+        });
+        return;
+      }
+    }
+    Navigator.pop<SeenAsChoice>(context, (as: _as, invite: invite));
+  }
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -183,16 +213,51 @@ class _AskState extends State<_Ask> {
             style: TextStyle(color: context.skin.muted, fontSize: 15),
           ),
           const SizedBox(height: 16),
-          SeenAsCard(_as, (v) => setState(() => _as = v), title: widget.card),
-          const SizedBox(height: 16),
-          BigButton(
-            widget.button,
-            onPressed: () => Navigator.pop(context, (as: _as)),
+          IgnorePointer(
+            ignoring: _creating,
+            child: SeenAsCard(
+              _as,
+              (v) => setState(() => _as = v),
+              title: widget.card,
+            ),
           ),
+          const SizedBox(height: 16),
+          if (_failed)
+            const Text(
+              'Couldn’t create a link. Check your connection and try again.',
+              textAlign: TextAlign.center,
+            ),
+          if (_creating)
+            const LinkProgress()
+          else
+            BigButton(widget.button, onPressed: _confirm),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Not now'),
+            child: Text(_creating ? 'Cancel' : 'Not now'),
           ),
+        ],
+      ),
+    ),
+  );
+}
+
+class LinkProgress extends StatelessWidget {
+  const LinkProgress({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: SizedBox(
+      height: 54,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+          const SizedBox(width: 12),
+          Flexible(child: Text('Creating link…', style: context.skin.rowTitle)),
         ],
       ),
     ),
