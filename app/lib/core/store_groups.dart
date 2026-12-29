@@ -1,5 +1,13 @@
 part of 'store.dart';
 
+/// Captured for one selected conversation. A profile and a custom alias
+/// remain separate choices even if they have identical names and pictures.
+typedef GroupInviteChoice = ({Chat friend, SeenAs sender, SeenAs member});
+
+extension GroupInviteIdentity on GroupInviteChoice {
+  bool get differentIdentities => sender.localId != member.localId;
+}
+
 /// Groups: who is in, and getting every word to each of them. The rules are in
 /// groups.dart.
 extension GroupStore on Store {
@@ -21,7 +29,8 @@ extension GroupStore on Store {
 
   /// A photo stays between friends: a drawn picture travels, or none.
   String? _drawn(Chat c) => _drawnOnly(_me(c).face);
-  static String? _drawnOnly(String face) => face.contains('|') ? null : face;
+  static String? _drawnOnly(String face) =>
+      face.isEmpty || face.contains('|') ? null : face;
 
   // Making, joining and leaving ----------------------------------------------
 
@@ -36,6 +45,7 @@ extension GroupStore on Store {
     final id = 'g${newId()}';
     final me = await transport?.enterGroup(id, as: as);
     if (me == null) return null;
+    final initial = as ?? _profileIdentity;
     final c = Chat(
       id,
       name,
@@ -49,11 +59,11 @@ extension GroupStore on Store {
           me.id: Member(
             me.id,
             card: me,
-            name: as?.name ?? profile.name,
+            name: initial.name,
             role: Role.owner,
             at: DateTime.now().millisecondsSinceEpoch,
 
-            face: _drawnOnly(as?.face ?? profile.face),
+            face: _drawnOnly(initial.face),
           ),
         },
       ),
@@ -67,40 +77,59 @@ extension GroupStore on Store {
     return c;
   }
 
-  /// A direct invitation always identifies the sender of the private chat.
-  /// A custom identity stays separate even if its name matches Profile.
-  bool canInviteDirectly(Chat friend, {Chat? group, SeenAs? creatingAs}) {
+  /// The invite card always travels in the selected private chat.
+  /// Members see the group name and picture chosen separately.
+  GroupInviteChoice? groupInviteChoice(
+    Chat friend, {
+    Chat? group,
+    SeenAs? creatingAs,
+  }) {
     if (!friend.direct ||
         friend.request ||
+        friend.sealed ||
+        _blocked.contains(friend.id) ||
         chatById(friend.id) != friend ||
         transport?.reaches(friend.id) != true) {
-      return false;
+      return null;
     }
-    if (group == null) return seenAs(friend) == creatingAs;
-    final g = group.group;
-    if (g == null ||
-        !g.isOwner ||
-        g.full ||
-        chatById(group.id) != group ||
-        transport?.groupIdentity(group.id)?.id != g.me) {
-      return false;
+    final custom = group == null ? creatingAs : seenAs(group);
+    final member = custom ?? _profileIdentity;
+    if (custom != null && custom.localId.isEmpty) return null;
+    final sender = seenAs(friend);
+    if (sender != null && sender.localId.isEmpty) return null;
+    if (group != null) {
+      final g = group.group;
+      if (g == null ||
+          !g.isOwner ||
+          g.full ||
+          group.sealed ||
+          chatById(group.id) != group ||
+          transport?.groupIdentity(group.id)?.id != g.me) {
+        return null;
+      }
     }
-    final me = _me(group);
-    return seenAs(friend) == seenAs(group) &&
-        g.myself?.name == me.name &&
-        g.myself?.face == _drawnOnly(me.face);
+    return (friend: friend, sender: sender ?? _profileIdentity, member: member);
   }
 
-  /// Only matching identities may use the existing private conversation.
-  Future<bool> inviteToGroup(Chat c, Chat friend) async {
-    if (!canInviteDirectly(friend, group: c)) return false;
-    final line = transport!;
-    final identity = _me(c);
+  /// One private link per selected chat. Crossing identities requires
+  /// the exact choice reviewed in the picker, never an implicit send.
+  Future<bool> inviteToGroup(
+    Chat c,
+    Chat friend, {
+    GroupInviteChoice? expected,
+  }) async {
+    final choice = groupInviteChoice(friend, group: c);
+    if (choice == null ||
+        expected != null && expected != choice ||
+        choice.differentIdentities && expected == null) {
+      return false;
+    }
+    final line = transport!, title = c.name;
     final made = await line.groupLink(c.id, once: true);
     if (made == null) return false;
     if (line != transport ||
-        identity != _me(c) ||
-        !canInviteDirectly(friend, group: c)) {
+        title != c.name ||
+        choice != groupInviteChoice(friend, group: c)) {
       await line.dropLinks(c.id, only: made.id);
       return false;
     }
@@ -110,12 +139,24 @@ extension GroupStore on Store {
   }
 
   /// A preapproved invitation that can be shared independently of a DM.
-  Future<String?> privateGroupLink(Chat c) async {
+  Future<String?> privateGroupLink(
+    Chat c, {
+    GroupInviteChoice? expected,
+  }) async {
     final g = c.group, line = transport;
-    if (g == null || line == null || !g.isOwner || g.full) return null;
+    bool changed() =>
+        expected != null &&
+        expected != groupInviteChoice(expected.friend, group: c);
+    if (g == null || line == null || !g.isOwner || g.full || changed()) {
+      return null;
+    }
     final made = await line.groupLink(c.id, once: true);
     if (made == null) return null;
-    if (line != transport || !g.isOwner || g.full || chatById(c.id) != c) {
+    if (line != transport ||
+        !g.isOwner ||
+        g.full ||
+        chatById(c.id) != c ||
+        changed()) {
       await line.dropLinks(c.id, only: made.id);
       return null;
     }
@@ -421,6 +462,15 @@ extension GroupStore on Store {
       g.handoff = null;
     }
     if (g.name.isNotEmpty) c.name = g.name;
+    if (g.isIn && c.myNameVersion > 0) {
+      g.myself!.name = _me(c).name;
+      for (final m in g.others) {
+        if (before[m.id] == null) c.namePending.add(m.id);
+      }
+      c.namePending.removeWhere((id) => g.members[id]?.isIn != true);
+    } else if (!g.isIn) {
+      c.namePending.clear();
+    }
     if (someoneLeft) {
       // Links they may still have stop working, and so does their key.
       g.clearLink();
@@ -573,6 +623,7 @@ extension GroupStore on Store {
       if (!_authentic(by.card!, g.me, '', offer)) return;
       if (await transport?.attachPair(c.id, by.id, offer) != true) return;
       if (words['reply'] != true) await _introduce(c, by, reply: true);
+      _sendNames(c, by.id);
     }
     await _commit(notify: false);
   }
@@ -891,10 +942,30 @@ extension GroupStore on Store {
       await _commit();
       _settleGroup(c);
       await _missingPairs(c);
+      _sendNames(c);
       return _commit(notify: false);
     }
     final m = g.members[from];
     if (!g.isIn || m == null || !m.isIn) return;
+    if (what == 'name' || what == 'nameApplied') {
+      final version = words['version'];
+      if (version is! int ||
+          version < 1 ||
+          version > 9999999999 ||
+          from == g.me) {
+        return;
+      }
+      if (what == 'nameApplied') return _nameApplied(c, from, version);
+      final name = words['name'];
+      if (name is! String || name != cleanName(name)) return;
+      if (version > m.nameVersion) {
+        m.nameVersion = version;
+        m.name = name;
+        await _commit();
+      }
+      _groupNameNote(c, from, version, null);
+      return;
+    }
     if (what == 'edit' || what == 'edited') {
       return _receiveEdit(
         c,
@@ -1095,6 +1166,24 @@ extension GroupStore on Store {
 
   // Messages -----------------------------------------------------------------
 
+  // The authenticated pair identifies the only member a rename can affect.
+  void _groupNameNote(Chat c, String peer, int version, String? name) {
+    final g = c.group!;
+    if (!c.open || g.members[peer]?.isIn != true) return;
+    final id = name == null ? newId() : c.nameChange;
+    if (id == null) return;
+    transport?.sendRaw(
+      g.me,
+      peer,
+      _tag(id, peer),
+      () => _wordsOf(id, {
+        'o': name == null ? 'nameApplied' : 'name',
+        'version': version,
+        'name': ?name,
+      }),
+    );
+  }
+
   void _sendGroup(Chat c, Message m) {
     final g = c.group!;
     final out = Outgoing(m.id, null, {for (final o in g.others) o.id});
@@ -1200,6 +1289,7 @@ extension GroupStore on Store {
           await _missingPairs(c);
         });
       }
+      _sendNames(c, peer);
       for (final o in g.outbox.toList()) {
         for (final id in o.to) {
           if (peer != null && peer != id) continue;
@@ -1335,7 +1425,7 @@ extension GroupStore on Store {
     if (e.print case final print?) {
       g.heard(e.message.id, print, byAll: e.stamp == g.stamp);
     }
-    if (who.name == newFriend) who.name = e.name;
+    if (who.nameVersion == 0 && who.name == newFriend) who.name = e.name;
     who.face = _facePart(e.face) ?? who.face;
   }
 

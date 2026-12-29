@@ -263,7 +263,18 @@ class Mailboxes {
         told: j['told'],
         shown: j['shown'] ?? false,
         as: switch (j['as']) {
-          [final String name, final String face] => (name: name, face: face),
+          [final String name, final String face, final String localId] => (
+            localId: localId,
+            name: name,
+            face: face,
+          ),
+          // An existing alias belongs to this mailbox alone. Identical
+          // spelling in another mailbox is never permission to merge them.
+          [final String name, final String face] => (
+            localId: key,
+            name: name,
+            face: face,
+          ),
           _ => null,
         },
         member: j['member'],
@@ -317,7 +328,7 @@ class Mailboxes {
         if (b.over) 'over': true,
         'told': ?b.told,
         if (b.shown) 'shown': true,
-        if (b.as case final me?) 'as': [me.name, me.face],
+        if (b.as case final me?) 'as': [me.name, me.face, me.localId],
         'member': ?b.member,
         if (b.request) 'request': true,
         'applicant': ?b.applicant,

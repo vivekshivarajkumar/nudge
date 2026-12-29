@@ -30,6 +30,7 @@ import '../text/word_art.dart';
 import '../core/transport.dart';
 import '../links/link_text.dart';
 import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart' show Person;
 import '../links/video_card.dart';
 import '../links/giphy.dart';
 import '../links/gif_card.dart';
@@ -49,6 +50,71 @@ import 'lifetime.dart';
 import 'reply.dart';
 import 'tor_line.dart';
 import 'typing_hearts.dart';
+
+/// Keep the sender visible while the history scrolls and the keyboard opens.
+class _ChatIdentity extends StatelessWidget {
+  final Chat chat;
+  const _ChatIdentity(this.chat);
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    final identity = StoreScope.of(context).displayedIdentity(chat);
+    if (identity == null) return const SizedBox.shrink();
+    final me = identity.person;
+    final label = identity.alias ? 'Alias' : 'Profile';
+    final group = chat.group != null;
+    final compact =
+        MediaQuery.textScalerOf(context).scale(12.5) > 17 ||
+        MediaQuery.sizeOf(context).width < 350;
+    final prefix = compact
+        ? 'As '
+        : group
+        ? 'In ${chat.title} you’re '
+        : '${chat.title} knows you as ';
+    final text = skin.rowNote.copyWith(fontSize: 12.5, color: skin.ink);
+    return ColoredBox(
+      color: skin.card,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 5, 14, 4),
+        child: Row(
+          children: [
+            if (group && (me.face.isEmpty || me.face.contains('|')))
+              Icon(Icons.person_outline, size: 20, color: skin.accent)
+            else
+              skin.kit.picture(context, Person(me.face, me.name), 20),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  text: prefix,
+                  children: [
+                    TextSpan(
+                      text: me.name,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                style: text,
+                maxLines: compact ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                semanticsLabel: group
+                    ? 'In ${chat.title} you’re ${me.name}, $label'
+                    : '${chat.title} knows you as ${me.name}, $label',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: text.copyWith(color: skin.muted, fontSize: 11),
+              maxLines: 1,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class ChatScreen extends StatefulWidget {
   final Chat chat;
@@ -660,6 +726,7 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   if (chat.broken && chat.direct && !chat.request)
                     _Broken(chat, tight: _tray),
+                  if (chat.open && !chat.isDemo) _ChatIdentity(chat),
                   if (chat.request)
                     _Request(chat)
                   else if (!chat.open)

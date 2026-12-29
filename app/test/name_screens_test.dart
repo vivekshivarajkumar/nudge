@@ -23,7 +23,11 @@ import 'store_kit.dart';
 final na = SodiumSumoInit.init() as SodiumSumo;
 final account = Account.fromSeed(na, Uint8List(32)..fillRange(0, 32, 7));
 final friendId = Account.fromSeed(na, Uint8List(32)..fillRange(0, 32, 9)).id;
-const otter = (name: 'Disco Otter', face: 'mix-10014~9');
+const otter = (
+  localId: 'saved-mix-10014~9',
+  name: 'Disco Otter',
+  face: 'mix-10014~9',
+);
 
 void main() {
   group('on the screen', () {

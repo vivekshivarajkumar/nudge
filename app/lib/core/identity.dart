@@ -9,9 +9,9 @@ import 'mailbox.dart';
 /// What a friend is called until their first encrypted word tells their name.
 const newFriend = 'New friend';
 
-/// A name and a picture for one friend or one group, instead of those in
-/// Profile. Whoever gets it never hears the other ones.
-typedef SeenAs = ({String name, String face});
+/// A saved display identity. Only the name and allowed picture are shared.
+/// The local reference stays on this phone. An empty reference means Profile.
+typedef SeenAs = ({String localId, String name, String face});
 
 /// Longest name, in letters.
 const maxName = 24;

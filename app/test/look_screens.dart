@@ -427,7 +427,8 @@ class QuietLine extends ChatTransport {
   Future<Invite?> freshInvite({bool toShow = false, SeenAs? as}) async =>
       invite;
   @override
-  SeenAs? seenAs(String chat) => (name: 'Disco Otter', face: 'mix-10014~9');
+  SeenAs? seenAs(String chat) =>
+      (localId: 'saved-mix-10014~9', name: 'Disco Otter', face: 'mix-10014~9');
 }
 
 /// Five people, and one of everything they can write.

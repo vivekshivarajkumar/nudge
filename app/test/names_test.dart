@@ -9,14 +9,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
+import 'package:nudge/core/transport.dart' show groupInviteOf;
 import 'package:nudge/core/xmpp.dart';
 import 'package:nudge/faces/face.dart';
 import 'package:nudge/text/fun_names.dart';
 
 import 'people.dart';
 
-const otter = (name: 'Disco Otter', face: 'heart-love~4');
-const yeti = (name: 'Sleepy Yeti', face: 'orb-mint~7');
+const otter = (
+  localId: 'saved-heart-love~4',
+  name: 'Disco Otter',
+  face: 'heart-love~4',
+);
+const yeti = (
+  localId: 'saved-orb-mint~7',
+  name: 'Sleepy Yeti',
+  face: 'orb-mint~7',
+);
 
 void main() {
   group('over the network', () {
@@ -91,7 +100,7 @@ void main() {
     }
 
     test(
-      'a group alias never sends a card through an existing private identity',
+      'creating a group never silently crosses identities without a selection',
       () async {
         final a = await person('Vivian'), b = await person('Ravi');
         b.store.addFriend((await a.store.newInvite())!);
@@ -166,6 +175,162 @@ void main() {
         expect(other.edits.length, 1);
       },
     );
+
+    test(
+      'a saved name follows its chats and group, never a lookalike',
+      () async {
+        final a = await person('My profile'),
+            b = await person('Rahul'),
+            c = await person('Riya');
+        const vk = (
+          localId: 'private-reference-1',
+          name: 'VK',
+          face: 'orb-mint~7',
+        );
+        const twin = (
+          localId: 'private-reference-2',
+          name: 'VK',
+          face: 'orb-mint~7',
+        );
+        for (final (p, chosen) in [(b, vk), (c, twin)]) {
+          p.store.addFriend((await a.store.newInvite(as: chosen))!);
+          await until(() => a.chat(p) != null, 'request');
+          a.store.accept(a.chat(p)!);
+          await until(() => p.chat(a)?.name == 'VK', 'accepted');
+        }
+        final direct = a.chat(b)!, other = a.chat(c)!;
+        final group = (await a.store.createGroup('Team', [], as: vk))!;
+        final me = group.group!.me;
+        expect(a.store.identityChats.keys, unorderedEquals([vk, twin]));
+        expect(await a.store.inviteToGroup(group, other), isFalse);
+        expect(await a.store.inviteToGroup(group, direct), isTrue);
+        await until(() => b.chat(a)?.last?.kind == MsgKind.invited, 'invite');
+        final (link, title) = groupInviteOf(b.chat(a)!.last!.body)!;
+        final joined = (await b.store.joinGroup(link, title))!;
+        await until(() => joined.group!.isIn, 'joined');
+        final route = a.line.boxes.pair(group.id, joined.group!.me)!.id;
+        expect(route, isNot(link.id));
+        expect(route, isNot(a.line.boxes.of(direct.id)!.id));
+        expect(joined.group!.owner!.name, 'VK');
+        expect(await a.store.renameIdentity(vk, 'Vivek'), isTrue);
+        await until(
+          () =>
+              b.chat(a)!.name == 'Vivek' &&
+              joined.group!.owner!.name == 'Vivek' &&
+              group.namePending.isEmpty &&
+              direct.namePending.isEmpty,
+          'both name changes confirmed',
+        );
+        expect(c.chat(a)!.name, 'VK');
+        expect(other.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+        expect(group.group!.me, me);
+        expect(a.line.boxes.pair(group.id, joined.group!.me)!.id, route);
+        expect(
+          a.store.groupInviteChoice(direct, group: group)!.differentIdentities,
+          isFalse,
+        );
+        expect(
+          a.store.groupInviteChoice(other, group: group)!.differentIdentities,
+          isTrue,
+        );
+        expect(await a.store.renameIdentity(vk, 'Stale'), isFalse);
+        b.store.saveProfile((p) => p.name = 'Rahul Kumar');
+        await until(
+          () =>
+              group.group!.members[joined.group!.me]?.name == 'Rahul Kumar' &&
+              direct.name == 'Rahul Kumar',
+          'profile follows direct and group',
+        );
+        for (final data in said[a]!.values.expand((s) => s)) {
+          expect(data, isNot(contains(vk.localId)));
+          expect(data, isNot(contains(twin.localId)));
+        }
+        await a.restart();
+        expect(a.store.seenAs(direct)!.name, 'Vivek');
+        expect(a.store.seenAs(group)!.localId, vk.localId);
+        expect(a.store.seenAs(other), twin);
+      },
+    );
+
+    test('one friend, two mailboxes and independent one-use links', () async {
+      final a = await person('Vivian'), b = await person('Ravi');
+      const pancake = (
+        localId: 'saved-orb-mint~7',
+        name: 'Quiet Pancake',
+        face: 'orb-mint~7',
+      );
+      const lemon = (
+        localId: 'saved-heart-love~4',
+        name: 'Doodly Lemon',
+        face: 'heart-love~4',
+      );
+      const owner = (
+        localId: 'saved-orb-blue~5',
+        name: 'Blue Star',
+        face: 'orb-blue~5',
+      );
+      final first = b.store.addFriend(
+        (await a.store.newInvite(as: otter))!,
+        as: pancake,
+      )!;
+      final second = b.store.addFriend(
+        (await a.store.newInvite(as: yeti))!,
+        as: lemon,
+      )!;
+      await until(
+        () => a.store.friends.where((c) => c.request).length == 2,
+        'both requests',
+      );
+      final one = a.store.friends.singleWhere(
+        (c) => a.store.seenAs(c) == otter,
+      );
+      final two = a.store.friends.singleWhere((c) => a.store.seenAs(c) == yeti);
+      a.store
+        ..accept(one)
+        ..accept(two);
+      await until(
+        () => first.name == otter.name && second.name == yeti.name,
+        'accepted both',
+      );
+      final group = (await a.store.createGroup('Trip', [], as: owner))!;
+      final choice = a.store.groupInviteChoice(one, group: group)!;
+      expect(choice.sender, otter);
+      expect(choice.member, owner);
+      expect(
+        await a.store.inviteToGroup(group, two, expected: choice),
+        isFalse,
+      );
+      expect(await a.store.inviteToGroup(group, one), isFalse);
+      final other = a.store.groupInviteChoice(two, group: group)!;
+      expect(await a.store.inviteToGroup(group, one, expected: choice), isTrue);
+      expect(await a.store.inviteToGroup(group, two, expected: other), isTrue);
+      await until(
+        () =>
+            first.last?.kind == MsgKind.invited &&
+            second.last?.kind == MsgKind.invited,
+        'both one-use invitations',
+      );
+      final (link, _) = groupInviteOf(first.last!.body)!;
+      final (spare, _) = groupInviteOf(second.last!.body)!;
+      expect(spare.id, isNot(link.id));
+      expect(a.boxes.where((b) => b.link && b.once).length, 2);
+      expect(Invite.parse(first.last!.body.split('|').first)!.id, link.id);
+      final joined = (await b.store.joinGroup(link, null, pancake))!;
+      await until(() => joined.group!.isIn, 'private link accepted');
+      expect(joined.group!.owner!.name, owner.name);
+      expect(first.name, otter.name);
+      expect(second.name, yeti.name);
+      for (final data in said[a]![one.id]!) {
+        expect(data, isNot(contains(spare.code)));
+        expect(data, isNot(contains(owner.name)));
+        expect(data, isNot(contains(yeti.name)));
+      }
+      for (final data in said[a]![two.id]!) {
+        expect(data, isNot(contains(link.code)));
+        expect(data, isNot(contains(owner.name)));
+        expect(data, isNot(contains(otter.name)));
+      }
+    });
 
     test('two friends who compare notes know two people', () async {
       final a = await person('Vivian');

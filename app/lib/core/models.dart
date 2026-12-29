@@ -494,6 +494,12 @@ class Chat {
   /// Deleted: out of the list until one of you writes, but still a friend.
   bool gone;
 
+  // Each conversation counts its own renames. Only pending recipient IDs
+  // and the counter are needed to retry after reconnecting.
+  int myNameVersion = 0, theirNameVersion = 0;
+  String? nameChange;
+  final namePending = <String>{};
+
   /// The profile picture of yours that they were sent.
   String? toldFace;
 
@@ -699,6 +705,9 @@ class Chat {
     'tg': ?telling,
     'go': ?got,
     'gn': ?gotNote,
+    if (myNameVersion > 0) 'mnv': myNameVersion,
+    'nameChange': ?nameChange,
+    if (namePending.isNotEmpty) 'np': namePending.toList(),
     'tf': ?toldFace,
     'sl': ?sentLast,
     if (unfit > 0) 'uf': unfit,
@@ -719,6 +728,10 @@ class Chat {
           toldFace: j['tf'],
         )
         ..sealed = true
+        ..myNameVersion = j['mnv'] ?? 0
+        ..nameChange = j['nameChange']
+        ..theirNameVersion = j['tnv'] ?? 0
+        ..namePending.addAll(List<String>.from(j['np'] ?? const []))
         .._readPrivacy(j['privacy'])
         .._doubtsFrom(j);
 
@@ -731,6 +744,11 @@ class Chat {
     telling = stub.telling;
     got = stub.got;
     gotNote = stub.gotNote;
+    myNameVersion = stub.myNameVersion;
+    nameChange = stub.nameChange;
+    namePending
+      ..clear()
+      ..addAll(stub.namePending);
     toldFace = stub.toldFace;
     sentLast = stub.sentLast;
     unfit = stub.unfit;
@@ -741,6 +759,7 @@ class Chat {
     if (_choices.isNotEmpty) 'privacy': _privacy,
     'id': id,
     'n': name,
+    if (theirNameVersion > 0) 'tnv': theirNameVersion,
     'f': face,
     'h': hidden,
     'verified': verified,
@@ -769,6 +788,9 @@ class Chat {
     if (burst) 'mu': true,
     if (gone) 'go2': true,
     if (unhide) 'uh': true,
+    if (myNameVersion > 0) 'mnv': myNameVersion,
+    'nameChange': ?nameChange,
+    if (namePending.isNotEmpty) 'np': namePending.toList(),
     'tf': ?toldFace,
     'lm': ?lastMine,
     'la': ?lastAt?.millisecondsSinceEpoch,
@@ -843,6 +865,10 @@ class Chat {
           lifetime: Lifetime.fromJson(j['lf']),
           messages: [for (final m in j['ms']) Message.fromJson(m)],
         )
+        ..myNameVersion = j['mnv'] ?? 0
+        ..nameChange = j['nameChange']
+        ..theirNameVersion = j['tnv'] ?? 0
+        ..namePending.addAll(List<String>.from(j['np'] ?? const []))
         .._readPrivacy(j['privacy'])
         .._doubtsFrom(j);
 }

@@ -19,6 +19,7 @@ import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/looks/all_looks.dart';
+import 'package:nudge/profile/profile_screen.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import 'store_kit.dart';
@@ -50,13 +51,27 @@ class Yes extends ChatTransport {
     String chat, {
     Uint8List? key,
     SeenAs? as,
-  }) async => entered = made(_n++).card;
+  }) async {
+    if (as != null) aliases[chat] = as;
+    return entered = made(_n++).card;
+  }
+
   late IdCard entered;
   @override
   Account? groupIdentity(String chat) => made(60);
   final aliases = <String, SeenAs>{};
   @override
   SeenAs? seenAs(String chat) => aliases[chat];
+  @override
+  Future<bool> renameAlias(SeenAs current, String name) async {
+    aliases.updateAll(
+      (_, value) => value.localId == current.localId
+          ? (localId: current.localId, name: name, face: current.face)
+          : value,
+    );
+    return true;
+  }
+
   String? dropped;
   @override
   Future<void> dropLinks(String chat, {String? only}) async => dropped = only;
@@ -166,6 +181,226 @@ void main() {
   }
 
   testWidgets(
+    'two saved VK identities stay separate in the picker and rename screen',
+    (t) async {
+      await start(t);
+      final a = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+      final b = store.addFriend(inviteOf(made(22).id))!..name = 'Radha';
+      line.aliases[a.id] = (localId: 'one', name: 'VK', face: 'orb-mint~7');
+      line.aliases[b.id] = (localId: 'two', name: 'VK', face: 'orb-mint~7');
+      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+      await t.tap(find.byTooltip('New group'));
+      await t.pumpAndSettle();
+      await tap(t, 'Use a saved identity');
+      expect(find.text('VK'), findsNWidgets(2));
+      await tap(t, 'Rahul');
+      expect(find.text('They know you as VK'), findsNWidgets(2));
+      await t.enterText(find.byType(TextField).last, 'Team');
+      await tap(t, 'Make group');
+      await t.pumpAndSettle();
+      final group = store.friends.singleWhere((c) => c.group != null);
+      expect(store.seenAs(group)!.localId, 'one');
+      await close(t);
+      await show(t, const ProfileScreen());
+      await tap(t, 'My identities');
+      await tap(t, 'Alias · 2 chats');
+      expect(find.text('Rahul'), findsOneWidget);
+      expect(find.text('Radha'), findsNothing);
+      await tap(t, 'Rename identity');
+      await t.enterText(find.byType(TextFormField), 'Vivek');
+      await tap(t, 'Rename');
+      expect(store.seenAs(a)!.name, 'Vivek');
+      expect(group.group!.myself!.name, 'Vivek');
+      expect(store.seenAs(b)!.name, 'VK');
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'old name updates cannot undo new ones or rename another member',
+    (t) async {
+      await start(t);
+      final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+      final group = (await store.createGroup('Trip', []))!;
+      final member = await arrive(group, 'Rahul', 11);
+      final other = await arrive(group, 'Radha', 12);
+      for (final version in [2, 1, 2]) {
+        final name = version == 2 ? 'New name' : 'Old name';
+        await line.onNote(
+          Note(NoteKind.rename, 'f' * 32, '$version|$name', friend.id),
+        );
+        await line.onGroup(group.group!.me, member, {
+          'o': 'name',
+          'name': name,
+          'version': version,
+          'who': other,
+        });
+      }
+      expect(friend.name, 'New name');
+      expect(Chat.fromJson(friend.toJson()).theirNameVersion, 2);
+      final g = Group.fromJson(group.group!.toJson());
+      expect(g.members[member]!.name, 'New name');
+      expect(g.members[member]!.nameVersion, 2);
+      expect(g.members[other]!.name, 'Radha');
+      await close(t);
+    },
+  );
+
+  testWidgets('My identities shows visible people and collapses on lock', (
+    t,
+  ) async {
+    await start(t);
+    final friend = store.addFriend(inviteOf(made(21).id))!
+      ..name = 'Totally Lemon';
+    final hidden = store.addFriend(inviteOf(made(22).id))!
+      ..name = 'Hidden friend';
+    line.aliases[friend.id] = line.aliases[hidden.id] = (
+      localId: 'saved-1',
+      name: 'Spinny Badger',
+      face: 'heart-love~4',
+    );
+    store.setHidden(hidden, true);
+    final group = (await store.createGroup('Trip', []))!;
+    await arrive(group, 'Ravi', 11);
+    await show(t, const ProfileScreen());
+    expect(find.text('Spinny Badger'), findsNothing);
+    await tap(t, 'My identities');
+    expect(find.text('Alias · 1 chat'), findsOneWidget);
+    await tap(t, 'Spinny Badger');
+    expect(find.text('Totally Lemon'), findsOneWidget);
+    expect(find.text('Hidden friend'), findsNothing);
+    await tap(t, 'Asha');
+    expect(find.text('Ravi'), findsOneWidget);
+    expect(find.text('Trip'), findsOneWidget);
+    expect(find.text('Totally Lemon'), findsNothing);
+    store.hiddenOpen = true;
+    store.saveProfile((_) {});
+    await t.pump();
+    await tap(t, 'My identities');
+    await tap(t, 'Spinny Badger');
+    expect(find.text('Hidden friend'), findsOneWidget);
+    store.hiddenOpen = false;
+    store.saveProfile((_) {});
+    await t.pump();
+    expect(find.text('Spinny Badger'), findsNothing);
+    expect(find.text('Hidden friend'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('composer keeps the outgoing identity visible while typing', (
+    t,
+  ) async {
+    await start(t);
+    final friend = store.addFriend(inviteOf(made(21).id))!
+      ..name = 'Totally Lemon';
+    line.aliases[friend.id] = (
+      localId: 'saved-heart-love~4',
+      name: 'Spinny Badger',
+      face: 'heart-love~4',
+    );
+    await show(t, ChatScreen(friend));
+    final label = find.text(
+      'Totally Lemon knows you as Spinny Badger',
+      findRichText: true,
+    );
+    expect(label, findsOneWidget);
+    expect(find.text('Alias'), findsOneWidget);
+    final field = find.byType(EditableText).last;
+    await t.enterText(field, 'Hello!');
+    await t.pump();
+    expect(t.getBottomLeft(label).dy, lessThan(t.getTopLeft(field).dy));
+    line.aliases.remove(friend.id);
+    store.saveProfile((_) {});
+    await t.pump();
+    expect(
+      find.text('Totally Lemon knows you as Asha', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('Profile'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets(
+    'one action sends a private link to Rahul alone through the Raja chat',
+    (t) async {
+      await start(t);
+      store.saveProfile((p) => p.name = 'VK');
+      final a = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+      final b = store.addFriend(inviteOf(made(22).id))!..name = 'Radha';
+      line.aliases[a.id] = (localId: 'one', name: 'Raja', face: 'orb-mint~7');
+      line.aliases[b.id] = (
+        localId: 'two',
+        name: 'Maharaja',
+        face: 'orb-mint~7',
+      );
+      final group = (await store.createGroup('Team', []))!;
+      await show(t, GroupPage(group));
+      await tap(t, 'Add people');
+      await tap(t, 'They know you as Raja');
+      expect(a.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+      await tap(t, 'Send private link');
+      expect(a.messages.where((m) => m.kind == MsgKind.invited), hasLength(1));
+      expect(b.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+      expect(a.last!.body, isNot(contains('Raja')));
+      await close(t);
+    },
+  );
+
+  testWidgets('mixed selection sends one private link per selected chat', (
+    t,
+  ) async {
+    await start(t);
+    final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+    final alternate = store.addFriend(inviteOf(made(22).id))!..name = 'Raj';
+    line.aliases[alternate.id] = (
+      localId: 'saved-heart-love~4',
+      name: 'ABC',
+      face: 'heart-love~4',
+    );
+    final group = (await store.createGroup('Trip', []))!;
+    await show(t, GroupPage(group));
+    await tap(t, 'Add people');
+    await tap(t, 'They know you as Asha');
+    await tap(t, 'They know you as ABC');
+    await tap(t, 'Send private links');
+    expect(
+      friend.messages.where((m) => m.kind == MsgKind.invited),
+      hasLength(1),
+    );
+    expect(
+      alternate.messages.where((m) => m.kind == MsgKind.invited),
+      hasLength(1),
+    );
+    await close(t);
+  });
+
+  testWidgets('a profile rename keeps the original group relationships', (
+    t,
+  ) async {
+    await start(t);
+    final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+    final group = (await store.createGroup('Trip', []))!;
+    final g = group.group!;
+    expect(
+      store.groupInviteChoice(friend, group: group)!.differentIdentities,
+      isFalse,
+    );
+    store.saveProfile(
+      (p) => p
+        ..name = 'VK'
+        ..face = 'heart-love~4',
+    );
+    final choice = store.groupInviteChoice(friend, group: group)!;
+    expect(choice.differentIdentities, isFalse);
+    expect(choice.member.name, 'VK');
+    expect(choice.sender.name, 'VK');
+    expect(g.myself!.name, 'VK');
+    expect(store.displayedIdentity(group)!.person.name, 'VK');
+    expect(await store.inviteToGroup(group, friend), isTrue);
+    await close(t);
+  });
+
+  testWidgets(
     'switching the group identity clears direct recipients and offers a separate link',
     (t) async {
       await start(t);
@@ -184,7 +419,8 @@ void main() {
       await t.pumpAndSettle();
       final row = t.widget<CheckboxListTile>(find.byType(CheckboxListTile));
       expect(row.value, isFalse);
-      expect(row.onChanged, isNull);
+      expect(row.onChanged, isNotNull);
+      expect(find.textContaining('They know you as'), findsOneWidget);
       await tap(t, 'Make group and show link');
       expect(find.text('Copy link'), findsOneWidget);
       expect(friend.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
@@ -200,19 +436,92 @@ void main() {
       final group = (await store.createGroup('Trip', []))!;
       line.linkDelay = const Duration(seconds: 2);
       final pending = store.inviteToGroup(group, friend);
-      line.aliases[friend.id] = (name: store.profile.name, face: 'orb-mint~7');
+      line.aliases[friend.id] = (
+        localId: 'saved-orb-mint~7',
+        name: store.profile.name,
+        face: 'orb-mint~7',
+      );
       await t.pump(const Duration(seconds: 3));
       expect(await pending, isFalse);
       expect(line.dropped, isNotNull);
       expect(await store.inviteToGroup(group, friend), isFalse);
+      final choice = store.groupInviteChoice(friend, group: group)!;
+      final approved = store.privateGroupLink(group, expected: choice);
+      line.aliases[friend.id] = (
+        localId: 'saved-orb-mint~7',
+        name: 'Changed',
+        face: 'orb-mint~7',
+      );
+      await t.pump(const Duration(seconds: 3));
+      expect(await approved, isNull);
+      line.aliases[friend.id] = choice.sender;
+      final confirmed = store.inviteToGroup(group, friend, expected: choice);
+      line.aliases[group.id] = (
+        localId: 'new-group',
+        name: 'Asha',
+        face: store.profile.face,
+      );
+      await t.pump(const Duration(seconds: 3));
+      expect(await confirmed, isFalse);
+      line.aliases.remove(group.id);
       expect(friend.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
       await show(t, GroupPage(group));
       await tap(t, 'Add people');
-      expect(find.text('Use a separate link'), findsOneWidget);
+      expect(find.text('They know you as Asha'), findsOneWidget);
       expect(find.text('Show group link'), findsOneWidget);
       await close(t);
     },
   );
+
+  for (final fresh in [true, false]) {
+    testWidgets(
+      'make separate links for two aliases in ${fresh ? "New group" : "Add people"}',
+      (t) async {
+        await start(t);
+        final a = store.addFriend(inviteOf(made(21).id))!
+          ..name = 'Quiet Pancake';
+        final b = store.addFriend(inviteOf(made(22).id))!
+          ..name = 'Doodly Lemon';
+        line.aliases[a.id] = (
+          localId: 'saved-heart-love~4',
+          name: 'Disco Otter',
+          face: 'heart-love~4',
+        );
+        line.aliases[b.id] = (
+          localId: 'saved-orb-mint~7',
+          name: 'Snowy Sky',
+          face: 'orb-mint~7',
+        );
+        if (fresh) {
+          await show(
+            t,
+            Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+          );
+          await t.tap(find.byTooltip('New group'));
+          await t.pumpAndSettle();
+          await t.enterText(find.byType(TextField).last, 'Trip');
+          await t.pump();
+        } else {
+          final group = (await store.createGroup('Trip', []))!;
+          await show(t, GroupPage(group));
+          await tap(t, 'Add people');
+        }
+        await tap(t, 'They know you as Disco Otter');
+        await tap(t, 'They know you as Snowy Sky');
+        await tap(t, 'Send private links');
+        await t.pumpAndSettle();
+        final links = <String>{};
+        for (final c in [a, b]) {
+          final card = c.messages.singleWhere((m) => m.kind == MsgKind.invited);
+          final (link, title) = groupInviteOf(card.body)!;
+          expect(title, 'Trip');
+          expect(links.add(link.id), isTrue);
+        }
+        expect(t.takeException(), isNull);
+        await close(t);
+      },
+    );
+  }
 
   testWidgets('group link shows progress until the link can be shared', (
     t,

@@ -136,7 +136,12 @@ void main() {
     await until(() => !p.store.online, 'away');
   }
 
-  Future<void> say(Person from, List<Person> to, String text) async {
+  Future<void> say(
+    Person from,
+    List<Person> to,
+    String text, {
+    String? as,
+  }) async {
     from.store.send(from.g, MsgKind.text, text);
     await until(() => to.every((p) => p.has(text)), text);
     await until(
@@ -145,7 +150,7 @@ void main() {
     );
     for (final p in to) {
       final m = p.g.messages.firstWhere((m) => m.body == text);
-      expect(p.g.group!.members[m.from]!.name, from.store.profile.name);
+      expect(p.g.group!.members[m.from]!.name, as ?? from.store.profile.name);
     }
   }
 
@@ -1083,15 +1088,26 @@ void main() {
   );
 
   test('six distinct endpoints and no shared group delivery keys', () async {
-    final a = await person('One'),
+    final a = await person('Rocket Raja'),
         b = await person('Two'),
         c = await person('Three');
     await befriend(a, b);
-    await a.store.createGroup('Team', []);
+    await a.store.createGroup(
+      'Team',
+      [],
+      as: (localId: 'saved-orb-mint~7', name: 'VK', face: 'orb-mint~7'),
+    );
     await enter(a, b);
     await enter(a, c);
     await all(people, 3);
     await say(b, [a, c], 'private routes');
+    await say(a, [b, c], 'same name', as: 'VK');
+    expect(b.chat(a)!.name, 'Rocket Raja');
+    for (final recipient in [b, c]) {
+      expect(recipient.g.group!.owner!.name, 'VK');
+      expect(recipient.g.group!.owner!.id, a.g.group!.me);
+    }
+    expect(a.edge(b).id, isNot(a.edge(c).id));
     final roster = jsonEncode(a.g.group!.list());
     final endpoints = <String>{}, keys = <String>{};
     for (final p in people) {

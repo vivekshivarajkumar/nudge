@@ -102,7 +102,11 @@ void main() {
       final a = await person('Annabelle Quill'),
           b = await person('Bartholomew');
       final c = await person('Clementine');
-      const otter = (name: 'Cosmic Otter', face: 'mix-01234~5');
+      const otter = (
+        localId: 'saved-mix-01234~5',
+        name: 'Cosmic Otter',
+        face: 'mix-01234~5',
+      );
       b.store.addFriend(await a.link(), as: otter);
       await until(() => a.chat(b) != null, 'request');
       expect(a.chat(b)!.name, otter.name);

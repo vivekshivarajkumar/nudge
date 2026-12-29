@@ -185,6 +185,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   ChatsScreen(dropped: _dropped, locking: _locking),
                   const PacksScreen(),
                   ProfileScreen(
+                    active: _tab == 2,
                     onUpdateAvailable: () {
                       if (_tab == 2) _go(0);
                     },

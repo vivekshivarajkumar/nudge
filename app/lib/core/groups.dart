@@ -24,6 +24,8 @@ class Member {
   /// came in.
   IdCard? card;
   String name;
+  // Only this member's authenticated updates advance the local counter.
+  int nameVersion = 0;
   Role role;
 
   /// Goes up with every change of [role]. The higher one counts.
@@ -61,6 +63,7 @@ class Member {
     if (card case final c? when isIn || all) 'c': '$c' else 'id': id,
     if (isIn || all) 'n': name,
     if (all) ...{
+      if (nameVersion > 0) 'nv': nameVersion,
       'admission': ?admission,
       'proof': ?proof,
       if (verified) 'verified': true,
@@ -76,6 +79,7 @@ class Member {
   };
 
   factory Member.local(Map<String, dynamic> j) => Member.fromJson(j)
+    ..nameVersion = j['nv'] ?? 0
     ..told = j['told']
     ..lastSeen = j['ls'] == null
         ? null
@@ -464,7 +468,7 @@ class Group {
             ..role = m.role
             ..rev = m.rev;
         }
-        if (mine.name == newFriend) mine.name = m.name;
+        if (mine.nameVersion == 0 && mine.name == newFriend) mine.name = m.name;
         mine.card ??= m.card;
         mine.face ??= m.face;
       }

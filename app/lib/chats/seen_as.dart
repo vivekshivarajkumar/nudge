@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/haptics.dart';
 import '../core/identity.dart';
 import '../core/road.dart';
+import '../core/protocol.dart' show newId;
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../faces/face.dart';
@@ -34,9 +35,13 @@ class SeenAsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final skin = context.skin, profile = StoreScope.of(context).profile;
+    final skin = context.skin, store = StoreScope.of(context);
+    final profile = store.profile;
+    final aliases = store.identityChats.entries
+        .where((e) => e.key.localId.isNotEmpty)
+        .toList();
     final own = value == null;
-    final now = value ?? (name: profile.name, face: profile.face);
+    final now = value ?? (localId: '', name: profile.name, face: profile.face);
     // A photo is known to those who have it, so another name starts without.
     final face = now.face.contains('|') ? randomFace(_random) : now.face;
 
@@ -48,17 +53,21 @@ class SeenAsCard extends StatelessWidget {
         max: maxName,
       );
       if (v == null || cleanName(v) == now.name) return;
-      onChanged((name: cleanName(v), face: face));
+      onChanged((localId: newId(), name: cleanName(v), face: face));
     }
 
     Future<void> picture() async {
       final v = await pickFace(context, face, drawn: true);
-      if (v != null) onChanged((name: now.name, face: v));
+      if (v != null) onChanged((localId: newId(), name: now.name, face: v));
     }
 
     void roll() {
       Haptics.play(Haptic.tick);
-      onChanged((name: funName(_random), face: randomFace(_random)));
+      onChanged((
+        localId: newId(),
+        name: funName(_random),
+        face: randomFace(_random),
+      ));
     }
 
     return Material(
@@ -71,6 +80,45 @@ class SeenAsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: skin.rowNote),
+            if (aliases.isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.switch_account_outlined, size: 18),
+                label: const Text('Use a saved identity'),
+                onPressed: () async {
+                  final chosen = await showModalBottomSheet<SeenAs>(
+                    context: context,
+                    showDragHandle: true,
+                    useSafeArea: true,
+                    builder: (context) => SafeArea(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final entry in aliases)
+                            ListTile(
+                              leading: skin.kit.picture(
+                                context,
+                                Person(entry.key.face, entry.key.name),
+                                36,
+                              ),
+                              title: Text(entry.key.name),
+                              subtitle: Text(
+                                entry.value.map((c) => c.title).join(', '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => Navigator.pop(context, entry.key),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (chosen != null &&
+                      context.mounted &&
+                      store.identityChats.containsKey(chosen)) {
+                    onChanged(chosen);
+                  }
+                },
+              ),
             const SizedBox(height: 8),
             Row(
               children: [

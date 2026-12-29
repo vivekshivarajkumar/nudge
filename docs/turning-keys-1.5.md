@@ -128,7 +128,8 @@ Notes contain v, id, k and b (string up to 64 UTF-16 units, or 16,128 for edit).
 | here | `ask` requests presence, empty answers online |
 | gone | Nonnegative decimal seconds since leaving (empty means zero), or `hide` to clear disclosure |
 | delivered, seen | Newest received or read message ID. A read implies receipt. Group controls target only the author |
-| name, nick, face | Display name, nickname (empty clears) or avatar descriptor |
+| name, nick, face | Initial display name, nickname (empty clears) or avatar descriptor |
+| rename, nameApplied | Decimal revision, vertical bar, display name. Acknowledge the revision alone. |
 | theme, life | Decimal revision, vertical bar, theme index or lifetime in hours. Higher revision wins, then lexicographically greater change ID |
 | themeApplied, lifeApplied | Accepted change ID. Retry outstanding changes until confirmed or superseded |
 | edit | Original ID, version 1–10, elapsed milliseconds and replacement text separated by the first three vertical bars |
@@ -136,6 +137,8 @@ Notes contain v, id, k and b (string up to 64 UTF-16 units, or 16,128 for edit).
 | retract, retracted | Original message ID for deletion request and acknowledgement |
 | react | Message ID, vertical bar, one emoji grapheme or empty to remove |
 | verified | Empty. Peer reports its scan. Does not verify it locally |
+
+[Saved identities](group-identities.md) have local references. Never transmit a reference in invites, group records or name updates. A rename has a fresh operation ID and independent increasing revision per conversation. Split a direct rename at the first vertical bar. Group controls use o=name with version and name, or o=nameApplied with version. Accept updates only for the authenticated sender, only from active members in active groups, and only with a higher revision. Persist before acknowledging. Retry pending recipients after reconnect and ignore obsolete acknowledgements. Initial name announcements do not override renames. Nicknames, membership, mailbox routing and verification are independent.
 
 Only the original author may edit sent text before 86,400,000 ms have elapsed. Check the authenticated sender and, for groups, the original author's membership ID. Send only to remaining members of the original audience. Groups use the same bodies inside pair controls. For delayed delivery the recipient checks the sender's stated elapsed time, which cannot establish a trusted creation time. Reject negative values, blank text, conflicting versions and missing or expired originals. Store versions in numeric order, display the highest version and retain the original and history only for the lifetime of the message. A forward is a fresh message to one destination with the current content and no original sender, reply context or revision history.
 

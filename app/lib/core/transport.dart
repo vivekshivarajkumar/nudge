@@ -243,6 +243,7 @@ class Note {
   final NoteKind kind;
 
   /// delivered, seen: the newest message they have, or have seen. name: what they call themself.
+  /// rename: revision|display name. nameApplied: revision.
   /// theme: revision|catalog index. themeApplied: the accepted change ID.
   /// life: revision|hours that messages stay. lifeApplied: like themeApplied.
   /// retract and retracted carry the original message ID.
@@ -291,6 +292,8 @@ enum NoteKind {
   delivered,
   seen,
   name,
+  rename,
+  nameApplied,
   react,
   edit,
   edited,
@@ -386,6 +389,9 @@ abstract class ChatTransport {
   /// What this phone is called in a chat, when not by its profile. [chat] is
   /// the ID of a friend, a group, or an invite nobody has opened.
   SeenAs? seenAs(String chat) => null;
+
+  /// Local display data only. Never send this reference to another phone.
+  Future<bool> renameAlias(SeenAs current, String name) async => false;
 
   /// Another choice for an invite nobody has opened.
   Future<void> inviteAs(String invite, SeenAs? as) async {}

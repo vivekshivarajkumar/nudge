@@ -327,6 +327,21 @@ class XmppTransport extends ChatTransport {
   }
 
   @override
+  Future<bool> renameAlias(SeenAs current, String name) async {
+    if (current.localId.isEmpty) return false;
+    final matching = boxes.all
+        .where((b) => !b.over && b.as?.localId == current.localId)
+        .toList();
+    if (matching.isEmpty || matching.any((b) => b.as != current)) return false;
+    final updated = (localId: current.localId, name: name, face: current.face);
+    for (final box in matching) {
+      box.as = updated;
+    }
+    await Future.wait(matching.map(boxes.save));
+    return true;
+  }
+
+  @override
   Future<void> inviteAs(String invite, SeenAs? as) async {
     final box = boxes[invite];
     if (box == null || !box.unused) return;

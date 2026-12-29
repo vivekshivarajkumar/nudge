@@ -143,7 +143,7 @@ class GroupCard extends StatelessWidget {
             ),
             TextButton(
               onPressed: () => joinGroup(context, invite, name),
-              child: const Text('Choose another identity'),
+              child: const Text('Choose another name'),
             ),
           ],
         ],
@@ -166,8 +166,8 @@ Future<void> joinGroup(
       context,
       title: name == null ? 'Join this group?' : 'Join $name?',
       note:
-          'Everybody in it sees this name. They only know you by an ID made '
-          'for this group.',
+          'Everyone in the group sees this name. Nudge sets up a new private '
+          'connection with each member automatically.',
       button: 'Join',
       card: 'The group will see you as',
     );
@@ -236,8 +236,8 @@ class _Friends extends StatelessWidget {
   final Set<Chat> chosen;
   final ValueChanged<Chat> onTap;
   final List<Chat> friends;
-  final Set<Chat> allowed;
-  const _Friends(this.friends, this.chosen, this.allowed, this.onTap);
+  final Map<Chat, GroupInviteChoice> choices;
+  const _Friends(this.friends, this.chosen, this.choices, this.onTap);
 
   static List<Chat> of(Store store) => [
     for (final c in store.friends)
@@ -266,11 +266,14 @@ class _Friends extends StatelessWidget {
           for (final c in friends)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              value: allowed.contains(c) && chosen.contains(c),
-              onChanged: allowed.contains(c) ? (_) => onTap(c) : null,
-              subtitle: allowed.contains(c)
-                  ? null
-                  : const Text('Use a separate link'),
+              value: chosen.contains(c),
+              onChanged: chosen.contains(c) || choices.containsKey(c)
+                  ? (_) => onTap(c)
+                  : null,
+              subtitle: Text(switch (choices[c]) {
+                null => 'Chat unavailable',
+                final choice => 'They know you as ${choice.sender.name}',
+              }),
               secondary: ProfilePicture(c.face, c.title, size: 44),
               title: Text(c.title, style: context.skin.rowTitle),
             ),
@@ -305,7 +308,7 @@ class _PeopleSheet extends StatefulWidget {
 
 class _PeopleSheetState extends State<_PeopleSheet> {
   final _name = TextEditingController();
-  final _chosen = <Chat>{};
+  final _chosen = <Chat, GroupInviteChoice>{};
   var _busy = false;
   SeenAs? _as;
 
@@ -315,43 +318,73 @@ class _PeopleSheetState extends State<_PeopleSheet> {
     super.dispose();
   }
 
+  GroupInviteChoice? _choice(Store store, Chat c) =>
+      store.groupInviteChoice(c, group: widget.chat, creatingAs: _as);
+
+  void _toggle(Chat friend) {
+    final choice = _choice(StoreScope.read(context), friend);
+    setState(() {
+      if (_chosen.remove(friend) == null && choice != null) {
+        _chosen[friend] = choice;
+      }
+    });
+  }
+
   Future<void> _done({bool showLink = false}) async {
+    if (_busy) return;
     final store = StoreScope.read(context);
     if (!store.online) return toast(context, _offline);
-    final chosen = _chosen.toList();
-    if (chosen.any(
-      (c) => !store.canInviteDirectly(c, group: widget.chat, creatingAs: _as),
-    )) {
-      return toast(context, 'Check your identity before inviting people.');
+    final chosen = _chosen.values.toList();
+    if (chosen.any((choice) => choice != _choice(store, choice.friend))) {
+      setState(
+        () => _chosen.removeWhere(
+          (friend, choice) => choice != _choice(store, friend),
+        ),
+      );
+      return toast(context, 'Identity changed. Select the chat again.');
     }
     setState(() => _busy = true);
     var chat = widget.chat;
-    var ok = true;
-    if (chat == null) {
-      chat = await store.createGroup(_name.text, chosen, as: _as);
-    } else {
-      for (final friend in chosen) {
-        ok = await store.inviteToGroup(chat, friend) && ok;
-      }
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (chat == null) {
-      return toast(context, _whyNot(context));
-    }
-    if (!ok) {
-      return toast(
-        context,
-        'Could not send every invitation. Check your connection and identity.',
-      );
-    }
-    if (showLink) {
-      await _showGroupLink(context, chat);
+    final failed = <String>[];
+    try {
+      chat ??= await store.createGroup(_name.text, const [], as: _as);
       if (!mounted) return;
-    } else if (widget.chat != null) {
-      toast(context, 'Invitation sent');
+      if (chat == null) return toast(context, _whyNot(context));
+      for (final choice in chosen) {
+        try {
+          if (await store.inviteToGroup(
+            chat,
+            choice.friend,
+            expected: choice,
+          )) {
+            _chosen.remove(choice.friend);
+            continue;
+          }
+        } on Exception {
+          // A relay or storage error for one chat must not resend earlier invites.
+        }
+        failed.add(choice.friend.title);
+      }
+      if (!mounted) return;
+      if (failed.isNotEmpty) {
+        toast(
+          context,
+          'Couldn’t invite ${failed.join(', ')}. Try again in Add people.',
+        );
+        if (widget.chat != null) return;
+      } else if (showLink) {
+        await _showGroupLink(context, chat);
+        if (!mounted) return;
+      } else if (widget.chat != null && chosen.isNotEmpty) {
+        toast(
+          context,
+          chosen.length == 1 ? 'Invitation sent' : 'Invitations sent',
+        );
+      }
+      Navigator.pop(context, chat);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    Navigator.pop(context, chat);
   }
 
   @override
@@ -359,13 +392,9 @@ class _PeopleSheetState extends State<_PeopleSheet> {
     final fresh = widget.chat == null;
     final store = StoreScope.of(context);
     final friends = _Friends.of(store);
-    final allowed = friends
-        .where(
-          (c) =>
-              store.canInviteDirectly(c, group: widget.chat, creatingAs: _as),
-        )
-        .toSet();
-    final separate = allowed.length != friends.length;
+    final choices = {
+      for (final friend in friends) friend: ?_choice(store, friend),
+    };
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -403,29 +432,36 @@ class _PeopleSheetState extends State<_PeopleSheet> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                _Friends(
-                  friends,
-                  _chosen,
-                  allowed,
-                  (c) =>
-                      setState(() => _chosen.remove(c) ? null : _chosen.add(c)),
-                ),
-                const SizedBox(height: 12),
-                if (separate) ...[
+                if (!fresh) ...[
                   Text(
-                    'Sending an invite in a chat where you use a different identity would connect the two. Share the group QR code or link separately.',
-                    textAlign: TextAlign.center,
+                    'In the group you’re ${widget.chat!.group!.myself?.name ?? store.profile.name}',
                     style: context.skin.rowNote,
+                    textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                 ],
+                Text(
+                  'Everyone sees the same name. Each member gets a separate connection with you.',
+                  textAlign: TextAlign.center,
+                  style: context.skin.rowNote,
+                ),
+                const SizedBox(height: 8),
+                _Friends(friends, _chosen.keys.toSet(), choices, _toggle),
+                const SizedBox(height: 12),
                 ListenableBuilder(
                   listenable: _name,
                   builder: (_, _) => BigButton(
-                    fresh ? 'Make group' : 'Invite',
+                    _busy
+                        ? (_chosen.isEmpty
+                              ? 'Preparing…'
+                              : 'Sending private links…')
+                        : fresh && _chosen.isEmpty
+                        ? 'Make group'
+                        : _chosen.length == 1
+                        ? 'Send private link'
+                        : 'Send private links',
                     onPressed:
                         _busy ||
-                            !allowed.containsAll(_chosen) ||
                             (fresh
                                 ? Group.cleanTitle(_name.text).isEmpty
                                 : _chosen.isEmpty)
@@ -434,7 +470,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                if (_chosen.isEmpty && (separate || friends.isEmpty))
+                if (_chosen.isEmpty)
                   ListenableBuilder(
                     listenable: _name,
                     builder: (_, _) => TextButton(
@@ -452,7 +488,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
                   ),
                 if (_chosen.isNotEmpty)
                   Text(
-                    'The invitation will appear in your existing private chat.',
+                    'Each selected chat gets its own one-use link. People can see which chat sent it.',
                     textAlign: TextAlign.center,
                     style: context.skin.rowNote,
                   ),

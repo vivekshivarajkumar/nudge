@@ -597,12 +597,15 @@ class Store extends ChangeNotifier {
   }
 
   void saveProfile(void Function(Profile p) edit) {
-    final face = profile.face;
+    final face = profile.face, previousName = profile.name;
     final shared = {
       for (final c in _chats)
         if (c.shares(Activity.lastSeen, profile)) c,
     };
     edit(profile);
+    if (previousName.isNotEmpty && previousName != profile.name) {
+      _identityRenamed(_profileIdentity);
+    }
     for (final c in _chats) {
       _respectChoices(c, shared.contains(c));
     }
@@ -711,6 +714,110 @@ class Store extends ChangeNotifier {
   /// The name and picture you chose for this chat. Null when they get those in
   /// Profile.
   SeenAs? seenAs(Chat c) => transport?.seenAs(c.id);
+  SeenAs get _profileIdentity =>
+      (localId: '', name: profile.name, face: profile.face);
+
+  /// Local presentation only. Keep the profile distinct from an explicit
+  /// alias, even if someone chose the same name and picture.
+  ({SeenAs person, bool alias})? displayedIdentity(Chat c) {
+    final line = transport;
+    if (line == null ||
+        c.request ||
+        c.isDemo ||
+        c.sealed ||
+        c.hidden && !hiddenOpen ||
+        c.group?.isIn == false ||
+        c.direct && !line.reaches(c.id)) {
+      return null;
+    }
+    final alias = seenAs(c);
+    return (person: alias ?? _profileIdentity, alias: alias != null);
+  }
+
+  /// Only an explicit selection reuses an alias. Never infer this from a
+  /// name, picture, or another person's mailbox.
+  Map<SeenAs, List<Chat>> get identityChats {
+    final result = <SeenAs, List<Chat>>{};
+    for (final chat in friends) {
+      final identity = displayedIdentity(chat);
+      if (identity != null) (result[identity.person] ??= []).add(chat);
+    }
+    return result;
+  }
+
+  Future<bool> renameIdentity(SeenAs current, String raw) async {
+    final name = cleanName(raw);
+    if (raw.trim().isEmpty || !identityChats.containsKey(current)) return false;
+    if (name == current.name) return true;
+    if (current.localId.isEmpty) {
+      saveProfile((p) => p.name = name);
+      return true;
+    }
+    final line = transport;
+    if (line == null ||
+        !await line.renameAlias(current, name) ||
+        line != transport) {
+      return false;
+    }
+    await _identityRenamed((
+      localId: current.localId,
+      name: name,
+      face: current.face,
+    ));
+    return true;
+  }
+
+  Future<void> _identityRenamed(SeenAs identity) async {
+    if (transport == null) return;
+    final changed = <Chat>[];
+    for (final c in _chats) {
+      if (c.isDemo ||
+          c.request ||
+          _blocked.contains(c.id) ||
+          _me(c).localId != identity.localId) {
+        continue;
+      }
+      final g = c.group;
+      if (g != null && !g.isIn && g.joining == null) continue;
+      c.myNameVersion++;
+      c.nameChange = newId();
+      if (g == null) {
+        c.namePending.add(c.id);
+      } else {
+        g.myself?.name = identity.name;
+        c.namePending.addAll(g.others.map((m) => m.id));
+      }
+      changed.add(c);
+    }
+    await _commit();
+    for (final c in changed) {
+      _sendNames(c);
+    }
+  }
+
+  void _sendNames(Chat c, [String? only]) {
+    if (!c.open ||
+        c.sealed ||
+        c.namePending.isEmpty ||
+        !_chats.contains(c) ||
+        _blocked.contains(c.id)) {
+      return;
+    }
+    for (final peer in c.namePending.toList()) {
+      if (only != null && only != peer) continue;
+      if (c.group == null) {
+        if (peer == c.id) _tellName(c);
+      } else if (c.group!.members[peer]?.isIn == true && peer != c.group!.me) {
+        _groupNameNote(c, peer, c.myNameVersion, _me(c).name);
+      }
+    }
+  }
+
+  Future<void> _nameApplied(Chat c, String peer, int version) async {
+    if (version == c.myNameVersion && c.namePending.remove(peer)) {
+      await _commit(notify: false);
+    }
+  }
 
   /// The same for an invite nobody has used.
   SeenAs? invitedAs(Invite invite) => transport?.seenAs(invite.id);
@@ -719,7 +826,7 @@ class Store extends ChangeNotifier {
 
   /// What the people in a chat are told. The only way to a name or a picture
   /// of yours that leaves this phone.
-  SeenAs _me(Chat c) => seenAs(c) ?? (name: profile.name, face: profile.face);
+  SeenAs _me(Chat c) => seenAs(c) ?? _profileIdentity;
 
   /// Whether nobody has used [invite] yet.
   bool waits(Invite invite) => transport?.isUnused(invite.id) ?? false;
@@ -2155,9 +2262,9 @@ class Store extends ChangeNotifier {
 
   final _telling = <String, Timer>{};
 
-  /// Invites carry no name, so it comes later, encrypted and signed.
+  /// Invites carry no name. It arrives over the established chat.
   void _learnName(Chat c, String name) {
-    if (c.name == newFriend) c.name = name;
+    if (c.theirNameVersion == 0 && c.name == newFriend) c.name = name;
   }
 
   /// Photos on their way, until the server has every piece.
@@ -2232,8 +2339,14 @@ class Store extends ChangeNotifier {
     _forgetPhoto(old);
   }
 
-  void _tellName(Chat c) =>
-      transport?.sendNote(c.id, Note(NoteKind.name, newId(), _me(c).name));
+  void _tellName(Chat c) {
+    final name = _me(c).name;
+    final change = c.nameChange;
+    final note = change == null
+        ? Note(NoteKind.name, newId(), name)
+        : Note(NoteKind.rename, change, '${c.myNameVersion}|$name');
+    transport?.sendNote(c.id, note);
+  }
 
   Future<void> _noted(Note n) => _alone(
     () => _heed(
@@ -2280,9 +2393,33 @@ class Store extends ChangeNotifier {
       }
       return;
     }
+    if (n.kind == NoteKind.nameApplied) {
+      return _nameApplied(c, c.id, int.tryParse(n.body) ?? -1);
+    }
     if (n.kind == NoteKind.name) {
       _learnName(c, cleanName(n.body));
       return _commit();
+    }
+    if (n.kind == NoteKind.rename) {
+      final split = n.body.indexOf('|');
+      if (split < 1 ||
+          split > 10 ||
+          !RegExp(r'^[0-9a-f]{32}$').hasMatch(n.id)) {
+        return;
+      }
+      final version = int.tryParse(n.body.substring(0, split), radix: 10) ?? 0;
+      final name = n.body.substring(split + 1);
+      if (version < 1 || name != cleanName(name)) return;
+      if (version > c.theirNameVersion) {
+        c.theirNameVersion = version;
+        c.name = name;
+        await _commit();
+      }
+      transport?.sendNote(
+        c.id,
+        Note(NoteKind.nameApplied, newId(), '$version'),
+      );
+      return;
     }
     if (n.kind == NoteKind.proof) {
       final card = transport?.card(c.id);
@@ -2361,7 +2498,11 @@ class Store extends ChangeNotifier {
         _requestDelete(c, id);
       }
       // Not sure they have your name until you have written.
-      if (!c.sealed && !c.messages.any((m) => m.mine)) _tellName(c);
+      if (!c.sealed &&
+          (c.namePending.isNotEmpty ||
+              !c.messages.any((m) => m.mine) && c.myNameVersion == 0)) {
+        _tellName(c);
+      }
       _sendDelivered(c);
       if (c.toldFace != _me(c).face) _tellFace(c);
       if (c.nickNote != null) _sendNick(c);
