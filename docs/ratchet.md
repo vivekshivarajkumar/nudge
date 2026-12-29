@@ -40,10 +40,11 @@ Every ID is a new one, so older versions cannot write to 3.0.0 and it cannot rea
 | One order for everybody (2.3.0) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it, added up for the page in Advanced settings | [7](../app/test/battery_test.dart) |
 
-The whole app suite is 605 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
+The whole app suite is 617 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
+- 3.0.2 over the released 3.0.1, without a network: the name stayed, "Hacker light" became Hacker with Light chosen in Profile, and Dark changed the app at once. A test build took five of eight picked zips of 21 MB each and left three out, took a zip opened from outside with the app open and closed, and followed the phone into dark.
 - The released 3.0.0 with the live server and the real Tor: a new friend by link and messages both ways, with connections to Tor only. The released 2.3.0 offered the update, installed it from inside the app and started afresh.
 - 3.0.0 over 2.3.0, with a test server: old chats went only after the tap, and the name stayed. Tor was on. Without a network nothing reached the server, and the app said that Tor cannot get through. With Tor off: a friend by link, texts both ways, one that came while the app was closed, a group, and the code in person on the screen. The scanning itself was only tested on the computer.
 - 2.3.0 installed over the released 2.2.0, with the live server: the chat, a friend request that was still open and a waiting message stayed, a removed theme became Bubble, and 2.3.0 and 2.2.0 wrote to each other.
