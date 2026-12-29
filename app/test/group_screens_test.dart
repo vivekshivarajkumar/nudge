@@ -237,7 +237,7 @@ void main() {
   );
 
   testWidgets(
-    'chat filter follows the identity across groups and renames and resets when locked',
+    'grouped chats show smaller sections first and respect renames and locking',
     (t) async {
       await start(t);
       final a = store.addFriend(inviteOf(made(21).id))!..name = 'Minty Bubble';
@@ -257,48 +257,78 @@ void main() {
       store.setHidden(hidden, true);
       final group = (await store.createGroup('Film Guys', as: known))!;
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
-      await tap(t, 'All identities');
+      final groupButton = find.byTooltip('Group by identity');
+      final closeButton = find.byTooltip('Show recent chats');
+      final position = t.getCenter(groupButton);
+      final initialY = t.getTopLeft(find.text('Rahul')).dy;
+      expect(position.dx, lessThan(t.getCenter(find.byTooltip('Colours')).dx));
+      await t.tap(groupButton);
+      await t.pumpAndSettle();
+      expect(t.getCenter(closeButton), position);
       expect(find.text('Star Wolf'), findsNothing);
-      expect(find.text('Default'), findsOneWidget);
-      expect(find.text('3'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
-      await tap(t, 'Groovy Bagel');
-      expect(find.text('Minty Bubble'), findsOneWidget);
-      expect(find.text('Film Guys'), findsOneWidget);
-      expect(find.text('Rahul'), findsNothing);
+      expect(find.text('Secret'), findsNothing);
+      expect(find.text('1 chat'), findsOneWidget);
+      expect(find.text('2 chats'), findsOneWidget);
+      double y(String name) => t.getCenter(find.text(name)).dy;
+      expect(y('Asha'), lessThan(y('Rahul')));
+      expect(y('Rahul'), lessThan(y('Groovy Bagel')));
+      expect(y('Groovy Bagel'), lessThan(y('Minty Bubble')));
+      expect(y('Groovy Bagel'), lessThan(y('Film Guys')));
       expect(await store.renameIdentity(known, 'Bagel'), isTrue);
       await t.pump();
       expect(find.text('Bagel'), findsOneWidget);
-      expect(find.text('Rahul'), findsNothing);
-      await tap(t, 'Bagel');
-      await tap(t, 'Default');
-      expect(find.text('Rahul'), findsOneWidget);
-      expect(find.text('Film Guys'), findsNothing);
       expect(store.seenAs(b), isNull);
       expect(store.seenAs(group)!.localId, known.localId);
       expect(store.seenAs(a)!.localId, known.localId);
-      await tap(t, 'Asha');
-      await tap(t, 'All identities');
-      expect(find.text('Film Guys'), findsOneWidget);
+      await t.tap(closeButton);
+      await t.pumpAndSettle();
+      expect(find.text('Bagel'), findsNothing);
+      expect(t.getTopLeft(find.text('Rahul')).dy, initialY);
+      await t.tap(groupButton);
       store.hiddenOpen = true;
       store.saveProfile((_) {});
-      await t.pump();
-      await tap(t, 'All identities');
-      await tap(t, 'Star Wolf');
+      await t.pumpAndSettle();
+      expect(find.text('Star Wolf'), findsOneWidget);
       expect(find.text('Secret'), findsOneWidget);
-      await tap(t, 'Star Wolf');
       store.hiddenOpen = false;
       store.saveProfile((_) {});
       await t.pumpAndSettle();
       expect(find.text('Secret'), findsNothing);
       expect(find.text('Star Wolf'), findsNothing);
-      expect(find.byType(MenuItemButton), findsNothing);
-      expect(find.text('All identities'), findsOneWidget);
       await close(t);
     },
   );
 
-  testWidgets('same-name identities have separate chat filters in every look', (
+  testWidgets(
+    'grouping starts at the top and closing restores the previous position',
+    (t) async {
+      await start(t);
+      for (var i = 21; i < 39; i++) {
+        store.addFriend(inviteOf(made(i).id))!.name = 'Friend $i';
+      }
+      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+      final list = find.byType(CustomScrollView);
+      double offset() => t
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+          )
+          .position
+          .pixels;
+      await t.drag(list, const Offset(0, -320));
+      await t.pumpAndSettle();
+      final before = offset();
+      expect(before, greaterThan(0));
+      await t.tap(find.byTooltip('Group by identity'));
+      await t.pumpAndSettle();
+      expect(offset(), 0);
+      await t.tap(find.byTooltip('Show recent chats'));
+      await t.pumpAndSettle();
+      expect(offset(), before);
+      await close(t);
+    },
+  );
+
+  testWidgets('same-name identities stay separate when grouped in every look', (
     t,
   ) async {
     await start(t);
@@ -313,17 +343,15 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.binding.setSurfaceSize(const Size(320, 640));
       await t.pump();
-      await tap(t, 'All identities');
-      expect(find.text('VK'), findsNWidgets(2));
-      await t.tap(
-        find.descendant(
-          of: find.byType(MenuItemButton),
-          matching: find.text('Rahul'),
-        ),
-      );
+      await t.tap(find.byTooltip('Group by identity'));
       await t.pumpAndSettle();
+      expect(find.text('VK'), findsNWidgets(2));
+      expect(find.text('1 chat'), findsNWidgets(2));
       expect(find.text(kit.rowName('Rahul')), findsOneWidget);
-      expect(find.text(kit.rowName('Radha')), findsNothing);
+      expect(find.text(kit.rowName('Radha')), findsOneWidget);
+      await t.tap(find.byTooltip('Show recent chats'));
+      await t.pumpAndSettle();
+      expect(find.text('VK'), findsNothing);
       await close(t);
     }
   });

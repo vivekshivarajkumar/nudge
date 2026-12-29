@@ -22,7 +22,7 @@ import 'add_friend.dart';
 import 'chat_screen.dart';
 import 'chat_themes.dart';
 import 'group_page.dart';
-import 'identity_filter.dart';
+import 'identity_sections.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/colours.dart';
 import '../looks/look_kit.dart';
@@ -61,9 +61,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _tell() => widget.locking?.value = _isLocking || _isColouring;
 
-  // Only a local selection. Null includes every visible chat and the empty
-  // local ID selects the main profile. Never change a chat's identity here.
-  String? _filter;
+  bool _grouped = false;
   double _colourDrag = 0;
 
   void _finishColourDrag(DragEndDetails details) {
@@ -164,12 +162,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
-    final all = store.visibleChats;
-    final selected = _filter == null
-        ? null
-        : chatIdentities(store, all)[_filter];
-    if (selected == null) _filter = null;
-    final chats = selected?.chats ?? all;
+    final chats = store.visibleChats;
+    final headerGap = skin.isDusk ? 12.0 : 8.0;
     // Hidden chats have a colour of their own.
     final colours =
         skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
@@ -195,7 +189,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   8,
                   skin.isDusk ? 10 : 4,
                   14,
-                  skin.isDusk ? 12 : 8,
+                  headerGap,
                 ),
                 child: Row(
                   children: [
@@ -205,31 +199,39 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       onTap: _tapMascot,
                     ),
                     Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          if (!_locking && !colouring && !store.hiddenOpen)
-                            Tooltip(
-                              message: 'Choose theme',
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onDoubleTap: () => widget.dropped.value = true,
-                                child: const Wordmark(width: 84),
+                          Flexible(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onDoubleTap:
+                                  !store.hiddenOpen && !_locking && !colouring
+                                  ? () => widget.dropped.value = true
+                                  : null,
+                              child: const Wordmark(width: 92),
+                            ),
+                          ),
+                          if (!store.hiddenOpen && !_locking && !colouring)
+                            IconButton(
+                              tooltip: 'Choose theme',
+                              onPressed: () => widget.dropped.value = true,
+                              icon: Icon(
+                                Icons.expand_more_rounded,
+                                size: 20,
+                                color: skin.onBackdrop,
                               ),
-                            )
-                          else
-                            const Wordmark(width: 84),
-                          if (!_locking && !colouring)
-                            IdentityFilter(
-                              key: ValueKey(store.hiddenOpen),
-                              selected: selected?.person,
-                              onChanged: (id) => setState(() => _filter = id),
                             ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    if (!_locking &&
+                        !colouring &&
+                        (chats.isNotEmpty || _grouped))
+                      IdentityButton(
+                        grouped: _grouped,
+                        gap: headerGap,
+                        onTap: () => setState(() => _grouped = !_grouped),
+                      ),
                     if (colours) ...[
                       ColourButton(
                         skin.kit.colours,
@@ -310,98 +312,108 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The chat list lowers while the pattern lock or colours are open.
   /// The pattern grid handles drawing, so its dismissal stays on this card.
-  Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) =>
-      skin.kit.sheet(
-        context,
-        title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
-        child: GestureDetector(
-          onTap: _locking ? _raise : null,
-          onVerticalDragEnd: !_locking
-              ? null
-              : (d) {
-                  if ((d.primaryVelocity ?? 0) < 0) _raise();
-                },
-          child: AbsorbPointer(
-            absorbing: dropped,
-            child: CustomPaint(
-              // Only Bubble draws behind its text.
-              painter: store.hiddenOpen && skin.kit is BubbleKit
-                  ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
-                  : null,
-              child: CustomScrollView(
-                key: ValueKey(_filter),
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                slivers: [
-                  if (store.hiddenOpen)
-                    SliverToBoxAdapter(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          // In the colours of the sheet, not of the page.
-                          child: Builder(
-                            builder: (context) {
-                              final skin = context.skin;
-                              return TextButton.icon(
-                                onPressed: store.lock,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: skin.ink,
-                                  backgroundColor: skin.card,
-                                  shape: skin.pill(40),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                  ),
+  Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) {
+    final rows = _grouped ? groupedChatRows(store, chats) : null;
+    return skin.kit.sheet(
+      context,
+      title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
+      child: GestureDetector(
+        onTap: _locking ? _raise : null,
+        onVerticalDragEnd: !_locking
+            ? null
+            : (d) {
+                if ((d.primaryVelocity ?? 0) < 0) _raise();
+              },
+        child: AbsorbPointer(
+          absorbing: dropped,
+          child: CustomPaint(
+            // Only Bubble draws behind its text.
+            painter: store.hiddenOpen && skin.kit is BubbleKit
+                ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
+                : null,
+            child: CustomScrollView(
+              key: _grouped
+                  ? const ValueKey('grouped')
+                  : PageStorageKey(('recent', store.hiddenOpen)),
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              slivers: [
+                if (store.hiddenOpen)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        // In the colours of the sheet, not of the page.
+                        child: Builder(
+                          builder: (context) {
+                            final skin = context.skin;
+                            return TextButton.icon(
+                              onPressed: store.lock,
+                              style: TextButton.styleFrom(
+                                foregroundColor: skin.ink,
+                                backgroundColor: skin.card,
+                                shape: skin.pill(40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
                                 ),
-                                icon: CuteIcon(
-                                  Cute.unlock,
-                                  size: 22,
-                                  color: skin.accent,
-                                ),
-                                label: const Text('Lock now'),
-                              );
-                            },
-                          ),
+                              ),
+                              icon: CuteIcon(
+                                Cute.unlock,
+                                size: 22,
+                                color: skin.accent,
+                              ),
+                              label: const Text('Lock now'),
+                            );
+                          },
                         ),
                       ),
                     ),
-                  if (chats.isEmpty && !store.hiddenOpen)
-                    const SliverToBoxAdapter(
-                      child: Column(children: [SetUpCard(), AddressRow()]),
-                    ),
-                  if (chats.isEmpty)
-                    SliverFillRemaining(hasScrollBody: false, child: _Empty())
-                  else ...[
-                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                    SliverList.builder(
-                      itemCount: chats.length,
-                      itemBuilder: (context, i) => skin.kit.row(
+                  ),
+                if (chats.isEmpty && !store.hiddenOpen)
+                  const SliverToBoxAdapter(
+                    child: Column(children: [SetUpCard(), AddressRow()]),
+                  ),
+                if (chats.isEmpty)
+                  SliverFillRemaining(hasScrollBody: false, child: _Empty())
+                else ...[
+                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  SliverList.builder(
+                    itemCount: chats.length,
+                    itemBuilder: (context, i) {
+                      final entry = rows?[i];
+                      final chat = entry?.chat ?? chats[i];
+                      final tile = skin.kit.row(
                         context,
                         index: i,
-                        last: i == chats.length - 1,
+                        last: entry?.last ?? i == chats.length - 1,
                         child: _ChatRow(
-                          chats[i],
+                          chat,
                           onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ChatScreen(chats[i]),
-                            ),
+                            MaterialPageRoute(builder: (_) => ChatScreen(chat)),
                           ),
-                          onLongPress: () => _options(chats[i]),
+                          onLongPress: () => _options(chat),
                         ),
-                      ),
-                    ),
-                    if (!store.hiddenOpen) ...const [
-                      SliverToBoxAdapter(child: SetUpCard()),
-                      SliverToBoxAdapter(child: AddressRow()),
-                      SliverToBoxAdapter(child: _InviteRow()),
-                    ],
+                      );
+                      if (entry?.heading case final heading?) {
+                        return Column(children: [heading, tile]);
+                      }
+                      return tile;
+                    },
+                  ),
+                  if (!store.hiddenOpen) ...const [
+                    SliverToBoxAdapter(child: SetUpCard()),
+                    SliverToBoxAdapter(child: AddressRow()),
+                    SliverToBoxAdapter(child: _InviteRow()),
                   ],
                 ],
-              ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// The last row of the list, lined up with the chats above it.

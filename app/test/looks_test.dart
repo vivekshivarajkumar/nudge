@@ -16,6 +16,7 @@ import 'package:nudge/looks/all_looks.dart';
 import 'package:nudge/looks/look_chooser.dart';
 import 'package:nudge/looks/look_kit.dart';
 import 'package:nudge/widgets/cute_icons.dart';
+import 'package:nudge/widgets/wordmark.dart';
 
 import 'look_screens.dart';
 
@@ -432,9 +433,9 @@ void main() {
     await t.drag(find.byType(ChatsScreen), const Offset(0, 320));
     await settle(t);
     expect(find.byType(LookChooser), findsNothing);
-    await t.tap(find.byTooltip('Choose theme'));
+    await t.tap(find.byType(Wordmark));
     await t.pump(const Duration(milliseconds: 80));
-    await t.tap(find.byTooltip('Choose theme'));
+    await t.tap(find.byType(Wordmark));
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
     if (allLooks.length > 1) {
@@ -470,14 +471,9 @@ void main() {
     expect(find.byType(LookChooser), findsNothing);
     expect(s.look, shownLooks[1]);
 
-    await t.tap(find.byIcon(Icons.expand_more_rounded));
+    await t.tap(find.byTooltip('Choose theme'));
     await settle(t);
-    expect(find.byType(LookChooser), findsNothing);
-    expect(find.byType(MenuItemButton), findsWidgets);
-    await t.tap(find.text('All identities').last);
-    await settle(t);
-    await t.tap(find.text('Chats').last);
-    await settle(t);
+    expect(find.byType(LookChooser), findsOneWidget);
     await t.tap(find.text(allLooks.last.group.label).first);
     await settle(t, 1600);
     await t.drag(find.byType(LookChooser), const Offset(0, 140));
