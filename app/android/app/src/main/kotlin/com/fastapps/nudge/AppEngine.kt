@@ -71,6 +71,9 @@ object AppEngine {
                         result.success(null)
                     }
                     "pickStickers" -> StickerImport.pick(VoiceRecorder.screen.get(), result)
+                    "pickDocument" -> ChatDocument.choose(VoiceRecorder.screen.get(), result, null, null)
+                    "saveDocument" -> ChatDocument.choose(VoiceRecorder.screen.get(), result,
+                        call.argument<String>("name"), call.argument<ByteArray>("bytes")!!)
                     "pickPhoto" -> PhotoPick.pick(VoiceRecorder.screen.get(), result)
                     "jpeg" -> PhotoPick.jpeg(
                         call.argument<ByteArray>("pixels")!!,

@@ -44,13 +44,14 @@ extension GroupStore on Store {
       group: Group(
         me: me.card.id,
         name: name,
+        life: profile.defaultHours,
         key: key,
         members: {
           me.card.id: Member(
             me.card.id,
             card: me.card,
             name: as?.name ?? profile.name,
-            role: Role.admin,
+            role: Role.owner,
             at: DateTime.now().millisecondsSinceEpoch,
             print: me.print,
             face: _drawnOnly(as?.face ?? profile.face),
@@ -69,21 +70,27 @@ extension GroupStore on Store {
 
   /// Sends a friend a link that only works for one person. They choose.
   Future<bool> inviteToGroup(Chat c, Chat friend) async {
-    if (!(c.group?.isAdmin ?? false) || !friend.direct) return false;
+    if (!(c.group?.isOwner ?? false) ||
+        c.group!.full ||
+        !friend.direct ||
+        friend.request) {
+      return false;
+    }
     final made = await transport?.groupLink(c.id, once: true);
-    if (made == null) return false;
+    if (made == null || c.group?.isOwner != true) return false;
     final link = made.on(server?.host).link;
     _send(friend, Message(MsgKind.invited, '$link|${c.name}', mine: true));
     return true;
   }
 
   /// The link anybody can come in with. Null without a connection.
-  Future<String?> groupLink(Chat c) async {
+  Future<String?> groupLink(Chat c, {bool review = true}) async {
     final g = c.group;
-    if (g == null || !g.isAdmin) return null;
+    if (g == null || !g.isOwner || g.full) return null;
     if (g.link != null) return g.link;
     final made = await transport?.groupLink(c.id, once: false);
-    if (made == null) return null;
+    if (made == null || !g.isOwner) return null;
+    g.review = review;
     g.link = made.on(server?.host).link;
     await _commit();
     return g.link;
@@ -91,8 +98,9 @@ extension GroupStore on Store {
 
   /// The old link stops working at once.
   Future<void> resetGroupLink(Chat c) async {
+    if (c.group?.isOwner != true) return;
     final old = Invite.parse(c.group?.link ?? '');
-    c.group?.link = null;
+    c.group?.clearLink();
     if (old != null) await transport?.dropLinks(c.id, only: old.id);
     await _commit();
   }
@@ -141,15 +149,72 @@ extension GroupStore on Store {
       final others = {for (final m in g.others) m.id};
       g.leave(g.me);
       // What you wrote before is still on its way to them.
-      _post(c, {'o': 'bye'}, others);
+      final signer = transport?.groupIdentity(c.id);
+      _post(c, {
+        'o': 'bye',
+        if (signer?.id == g.me) 'proof': signer!.groupDecision(0, ''),
+      }, others);
       _line(c, 'You left');
     }
     g
       ..joining = null
-      ..link = null;
+      ..clearLink();
     transport?.dropLinks(c.id);
     _settleGroup(c);
     _commit();
+  }
+
+  Account? memberIdentity(Chat c, Member m) {
+    final g = c.group;
+    if (g == null ||
+        !g.isIn ||
+        !m.isIn ||
+        !identical(g.members[m.id], m) ||
+        m.id == g.me) {
+      return null;
+    }
+    final own = transport?.groupIdentity(c.id);
+    return own?.id == g.me ? own : null;
+  }
+
+  void showMemberCode(Chat c, Member m) {
+    final me = memberIdentity(c, m);
+    if (me == null ||
+        c.group!.outbox.any(
+          (o) => o.words?['o'] == 'proof' && o.to.contains(m.id),
+        )) {
+      return;
+    }
+    _post(c, {'o': 'proof', 'b': base64Encode(me.contactProof(m.id))}, {m.id});
+    _commit(notify: false);
+  }
+
+  Future<Seen> verifyMember(Chat c, Member m, String code) async {
+    final me = memberIdentity(c, m);
+    if (me == null || m.card == null) return Seen.wrong;
+    final got = me.matchesContact(
+      m.card!,
+      code,
+      m.proof == null ? null : base64Decode(m.proof!),
+    );
+    if (got != Seen.right) return got;
+    final before = (m.verified, m.verifiedAt);
+    m
+      ..verified = true
+      ..verifiedAt = DateTime.now();
+    try {
+      await _commit();
+    } catch (_) {
+      m
+        ..verified = before.$1
+        ..verifiedAt = before.$2;
+      rethrow;
+    }
+    if (memberIdentity(c, m) != null) {
+      _post(c, {'o': 'verified'}, {m.id});
+      await _commit(notify: false);
+    }
+    return got;
   }
 
   /// With the code on the phone of another member. Null when it is none.
@@ -167,11 +232,11 @@ extension GroupStore on Store {
     return got;
   }
 
-  // For admins ---------------------------------------------------------------
+  // For the owner ---------------------------------------------------------------
 
   void renameGroup(Chat c, String title) {
     final g = c.group, name = Group.cleanTitle(title);
-    if (g == null || !g.isAdmin || name.isEmpty || name == g.name) return;
+    if (g == null || !g.isOwner || name.isEmpty || name == g.name) return;
     g
       ..name = name
       ..nameRev += 1;
@@ -180,12 +245,40 @@ extension GroupStore on Store {
     _sendList(c);
   }
 
-  void setAdmin(Chat c, Member m, bool admin) {
-    final g = c.group;
-    if (g == null || !g.mayChange(m)) return;
-    if ((m.role == Role.admin) == admin) return;
-    _rule(c, () => g.change(m, admin ? Role.admin : Role.member), by: g.me);
-  }
+  /// The old owner authorises exactly one successor. Save the transfer and
+  /// its pending copies together before releasing any of them to the relay.
+  Future<void> transferOwnership(Chat c, Member m) => _alone(() async {
+    final g = c.group, signer = transport?.groupIdentity(c.id);
+    if (g == null || !g.mayChange(m) || signer == null || signer.id != g.me) {
+      return;
+    }
+    final before = _rolesOf(c);
+    final transfer = {
+      'from': g.me,
+      'next': m.id,
+      'rev': g.revision + 1,
+      'proof': signer.groupDecision(g.revision + 1, m.id),
+    };
+    g
+      ..change(g.myself!, Role.member)
+      ..change(m, Role.owner);
+    g.revision++;
+    g.transfers.add(transfer);
+    final out = Outgoing(
+      newId(),
+      {...g.list(), 'transfer': transfer},
+      {for (final p in g.others) p.id},
+    );
+    g.handoff = out.words;
+    g.outbox.add(out);
+    g.clearLink();
+    await _commit();
+    _changed(c, before, by: g.me);
+    for (final peer in out.to) {
+      _sendPosted(c, out, peer);
+    }
+    await _commit();
+  });
 
   void removeMember(Chat c, Member m) {
     final g = c.group;
@@ -197,34 +290,27 @@ extension GroupStore on Store {
       ..change(m, Role.gone)
       ..rekey(account.fresh(16));
     _changed(c, before, by: g.me);
-    _post(c, {'o': 'out'}, {m.id}, key: known);
+    _post(
+      c,
+      {'o': 'out', if (g.transfers.isNotEmpty) 'transfer': g.transfers.last},
+      {m.id},
+      key: known,
+    );
     _sendList(c);
   }
 
-  /// The keeper does not believe that somebody is out.
-  void keepMember(Chat c, Member m) {
-    c.group!
-      ..kept.add(m.id)
-      ..claims.remove(m.id);
-    _commit();
-  }
-
-  /// Does [job], shows what came of it, and tells everybody.
-  void _rule(Chat c, void Function() job, {required String by}) {
-    final before = _rolesOf(c);
-    job();
-    _changed(c, before, by: by);
-    _sendList(c);
-  }
-
-  void _sendList(Chat c) {
+  Future<void> _sendList(Chat c) async {
     final g = c.group!;
+    if (!g.isOwner) return;
+    g.revision++;
     // Only the newest one is worth sending, to whoever still misses one.
-    final old = g.outbox.where((o) => o.words?['o'] == 'list').toList();
+    final old = g.outbox
+        .where((o) => o.words?['o'] == 'list' && o.words?['transfer'] == null)
+        .toList();
     g.outbox.removeWhere(old.contains);
     _post(c, g.list(), {for (final m in g.others) m.id});
     _settleGroup(c);
-    _commit();
+    await _commit();
   }
 
   // What members say to each other -------------------------------------------
@@ -253,26 +339,31 @@ extension GroupStore on Store {
         g.shared.clear(); // they do not have it
       } else if (!m.isIn) {
         someoneLeft = true;
-        g.claims.remove(m.id);
+        _here.remove(m.id)?.cancel();
+        _answered.remove(m.id);
+        _stopTyping(m.id);
         _line(c, m.id == by ? '$who left' : '$who removed $name');
-      } else if (m.role == Role.admin) {
+      } else if (m.role == Role.owner) {
         _line(
           c,
-          m.id == g.me ? 'You are an admin now' : '$name is an admin now',
+          m.id == g.me ? 'You own this group now' : '$name owns this group now',
         );
       } else {
         _line(
           c,
           m.id == g.me
-              ? 'You are no longer an admin'
-              : '$name is no longer an admin',
+              ? 'You transferred ownership'
+              : '$name transferred ownership',
         );
       }
+    }
+    if (g.handoff?['transfer']['next'] != g.owner?.id || !g.isIn) {
+      g.handoff = null;
     }
     if (g.name.isNotEmpty) c.name = g.name;
     if (someoneLeft) {
       // Links they may still have stop working, and so does their key.
-      g.link = null;
+      g.clearLink();
       transport?.dropLinks(c.id);
       for (final o in g.outbox) {
         // Whoever is out still has to hear that they are.
@@ -281,14 +372,16 @@ extension GroupStore on Store {
       }
       _swept(c);
     }
-    if (!g.isAdmin) {
-      if (g.link != null) transport?.dropLinks(c.id);
-      g.link = null;
+    if (!g.isOwner) {
+      if (g.link != null || before[g.me] == Role.owner) {
+        transport?.dropLinks(c.id);
+      }
+      g.clearLink();
     }
   }
 
   /// Every week another key waits for whoever starts with this phone. The
-  /// others hear of it from here, and new people from an admin.
+  /// others hear of it from here, and new people from the owner.
   Future<void> _renewKeys() async {
     final now = await transport?.renewKeys() ?? const {};
     if (_over || now.isEmpty) return;
@@ -315,7 +408,7 @@ extension GroupStore on Store {
   }
 
   /// The key that waits for [peer] is not the one on the list. They may have
-  /// made another one while this phone was away, so the admins are asked.
+  /// made another one while this phone was away, so the owner is asked.
   void _askKey(String to, String peer) {
     final c = _groupAs(to);
     if (c == null) return;
@@ -328,10 +421,10 @@ extension GroupStore on Store {
     _askedKey[key] = now;
     _post(
       c,
-      {'o': 'lost', 'h': ''},
+      {'o': 'lost', 'h': '', 'rev': g.revision},
       {
         for (final m in g.others)
-          if (m.role == Role.admin && m.id != peer) m.id,
+          if (m.role == Role.owner && m.id != peer) m.id,
       },
     );
     _commit(notify: false);
@@ -374,7 +467,11 @@ extension GroupStore on Store {
   ) => _alone(() async {
     const no = {'o': 'no'};
     final c = _chats.where((c) => c.id == chat).firstOrNull, g = c?.group;
-    if (c == null || g == null || !g.isAdmin || words['o'] != 'knock') {
+    if (c == null || g == null || !g.isOwner || words['o'] != 'knock') {
+      return no;
+    }
+    if (words['once'] == false &&
+        Invite.parse(g.link ?? '')?.id != words['link']) {
       return no;
     }
     final known = g.members[from];
@@ -389,8 +486,7 @@ extension GroupStore on Store {
     // The start they came with has proved that this card is theirs.
     final card = IdCard.read(words['c']);
     if (print.length != 32 || card?.id != from) return no;
-    final before = _rolesOf(c);
-    g.members[from] = Member(
+    final incoming = Member(
       from,
       name: cleanName(words['n'] is String ? words['n'] as String : null),
       at: DateTime.now().millisecondsSinceEpoch,
@@ -398,10 +494,52 @@ extension GroupStore on Store {
       print: print,
       face: _facePart(words['f'] is String ? words['f'] as String : null),
     );
-    _changed(c, before, by: g.me);
-    _sendList(c);
+    if (words['once'] == false) {
+      if (g.review) {
+        if (g.declined.contains(from) ||
+            g.requests.length >= Group.most && !g.requests.containsKey(from)) {
+          return no;
+        }
+        g.requests[from] = incoming;
+        await _commit();
+        return {'o': 'wait'};
+      }
+    }
+    await _admit(c, incoming);
     return g.list();
   });
+
+  Future<void> _admit(Chat c, Member m) async {
+    final before = _rolesOf(c), g = c.group!;
+    g.members[m.id] = m;
+    _changed(c, before, by: g.me);
+    await _sendList(c);
+  }
+
+  Future<void> reviewRequest(Chat c, Member m, {required bool allow}) => _alone(
+    () async {
+      final g = c.group;
+      if (g == null ||
+          !g.isOwner ||
+          !g.review ||
+          !identical(g.requests[m.id], m)) {
+        return;
+      }
+      final link = Invite.parse(g.link ?? '');
+      if (link == null || allow && g.full) return;
+      g.requests.remove(m.id);
+      if (allow) {
+        if (g.members.containsKey(m.id)) return;
+        await _admit(c, m);
+      } else {
+        g.declined.add(m.id);
+        await _commit();
+      }
+      if (g.isOwner && g.link != null) {
+        transport?.answerRequest(link.id, m.id, allow ? g.list() : {'o': 'no'});
+      }
+    },
+  );
 
   /// Asks to be let in. Again with every connection, until there is an answer.
   Future<void> _knock(Chat c) async {
@@ -445,8 +583,12 @@ extension GroupStore on Store {
         if (c == null || g == null) return;
         try {
           await _heedGroup(c, g, from, words);
-        } catch (_) {
-          return; // not something a phone would write
+        } on FormatException {
+          return;
+        } on TypeError {
+          return;
+        } on RangeError {
+          return;
         }
       });
 
@@ -478,21 +620,33 @@ extension GroupStore on Store {
     }
     if (what == 'list') {
       final first = g.myself == null, title = g.name, life = g.life;
-      final out = !first && !g.isIn; // and the goodbye is still on its way
       final before = first ? <String, Role>{} : _rolesOf(c);
-      final early = _early[c.id] ??= {};
-      if (!first && g.members[from]?.role != Role.admin) {
-        // Perhaps they were made one, and that is still on its way here.
-        early[from] = words;
-        return;
-      }
       final key = g.key;
-      if (!g.take(from, words)) {
-        // The answer from another link, or one more time the same.
+      if (!first && !g.isIn) return;
+      if (!first && from != g.owner?.id) {
+        // A new owner's snapshot can overtake the transfer. Ask for the
+        // missing signed record, never grant authority to its sender.
+        if (g.members[from]?.isIn == true &&
+            words['rev'] is int &&
+            words['rev'] > g.revision) {
+          _sync(c, from);
+        }
         return;
       }
+      final transfer = words['transfer'];
+      String? successor;
+      if (transfer != null) {
+        if (transfer is! Map<String, dynamic> ||
+            first ||
+            transfer['rev'] != words['rev'] ||
+            !_validTransfer(g, transfer)) {
+          return;
+        }
+        successor = transfer['next'];
+      }
+      if (!g.take(from, words, successor: successor)) return;
       if (first) g.joining = null;
-      _takeEarly(c);
+      if (transfer != null) g.transfers.add(transfer);
       if (!identical(key, g.key)) {
         _differ.clear();
         _told.clear();
@@ -506,22 +660,54 @@ extension GroupStore on Store {
       if (!first && life != g.life) {
         _line(c, Store._lifeLine(_called(g, from), g.life));
       }
-      if (!g.isIn && !out) {
-        // Nothing more is sent, and nothing more comes in.
-        g.outbox.clear();
-      }
       _settleGroup(c);
       return _commit();
     }
     final m = g.members[from];
-    if (m == null || !m.isIn) return;
-    if (what == 'bye') {
+    if (!g.isIn || m == null || !m.isIn) return;
+    if (what == 'proof') {
+      final me = memberIdentity(c, m);
+      if (me == null || m.proof != null || m.card == null) return;
+      final proof = me.checkProof(m.card!, base64Decode(words['b']));
+      if (proof == null) return;
+      m.proof = base64Encode(proof);
+      return _commit();
+    }
+    if (what == 'verified') {
+      m.verifiedMe = true;
+      return _commit();
+    }
+    if (what == 'transfer') {
+      final record = words['transfer'] as Map<String, dynamic>;
+      if (!_validTransfer(g, record)) return;
+      final next = g.members[record['next']];
+      if (next == null || !next.isIn || next.id == g.me) return;
       final before = _rolesOf(c);
-      if (!g.leave(from)) return;
-      // The next admin may have been faster than this goodbye.
-      _takeEarly(c);
-      _changed(c, before, by: from);
-      if (g.keeper?.id == g.me) {
+      g
+        ..change(g.owner!, Role.member)
+        ..change(next, Role.owner);
+      // Still need the corresponding snapshot from the new owner.
+      g.revision = (record['rev'] as int) - 1;
+      g.transfers.add(record);
+      _changed(c, before, by: record['from']);
+      _sync(c, next.id);
+      return _commit();
+    }
+    if (what == 'bye') {
+      final id = words['who'] as String? ?? from;
+      final leaver = g.members[id];
+      if (leaver == null || !leaver.isIn || id == g.me) return;
+      final proof = words['proof'] as String?;
+      if (proof != null) {
+        if (!account.validDecision(leaver.card!, 0, '', proof)) return;
+        g.departures[id] = proof;
+      } else if (from != id) {
+        return;
+      }
+      final before = _rolesOf(c);
+      if (!g.leave(id)) return;
+      _changed(c, before, by: id);
+      if (g.isOwner) {
         g.rekey(account.fresh(16)); // they know the one from before
         return _sendList(c);
       }
@@ -529,7 +715,14 @@ extension GroupStore on Store {
       return _commit();
     }
     if (what == 'out') {
-      if (m.role != Role.admin || !g.isIn) return;
+      if (m.role != Role.owner) {
+        final record = words['transfer'];
+        if (record is! Map<String, dynamic> ||
+            record['next'] != from ||
+            !_validTransfer(g, record)) {
+          return;
+        }
+      }
       final before = _rolesOf(c);
       g.change(g.myself!, Role.gone);
       _changed(c, before, by: from);
@@ -549,18 +742,41 @@ extension GroupStore on Store {
       return _commit(notify: false);
     }
     if (what == 'lost') {
-      final h = words['h'];
-      if (!g.isAdmin || h is! String) return;
-      for (final id in (words['g'] as List? ?? const []).take(20)) {
-        final m = g.members[id];
-        if (m == null || !m.isIn || id == from || id == g.me) continue;
-        (g.claims[m.id] ??= {}).add(from);
+      final rev = words['rev'];
+      if (rev is! int || rev < 1 || words['h'] is! String) return;
+      final handoff = g.handoff;
+      if (handoff != null &&
+          handoff['transfer']['next'] == from &&
+          handoff['rev'] > rev &&
+          g.owner?.id == from) {
+        _post(c, handoff, {from});
+        return _commit(notify: false);
       }
-      _compare(c, from, h, asked: true);
+      for (final record in g.transfers) {
+        if (record['rev'] > rev) {
+          _post(c, {'o': 'transfer', 'transfer': record}, {from});
+        }
+      }
+      if (g.isOwner && words['h'] != g.stamp) {
+        // A lost waiting key may require a fresh snapshot even when the
+        // roster is unchanged. Only the owner may advance that revision.
+        if (words['h'] == '' && rev == g.revision) {
+          return _sendList(c);
+        } else {
+          _post(c, g.list(), {from});
+        }
+      }
       return _commit(notify: false);
     }
     final id = words['i'];
     if (id is! String || !Files.isId(id)) return;
+    if (what == 'seen' || what == 'delivered') {
+      final target = c.message(id);
+      if (target == null || !target.mine || !wroteIt(g.me, id)) return;
+      target.delivered = true;
+      if (what == 'seen') target.read = true;
+      return _commit();
+    }
     if (what == 'react') {
       final emoji = words['e'] as String, on = c.message(id);
       final one = isOnlyEmoji(emoji) && emoji.characters.length == 1;
@@ -582,21 +798,17 @@ extension GroupStore on Store {
     }
   }
 
-  /// Lists that came before this phone heard that their writer is an admin.
-  void _takeEarly(Chat c) {
-    final g = c.group!, early = _early[c.id] ?? {};
-    for (var again = true; again;) {
-      again = false;
-      for (final MapEntry(key: id, value: list) in [...early.entries]) {
-        if (g.members[id]?.role != Role.admin) continue;
-        early.remove(id);
-        try {
-          again = g.take(id, list) || again;
-        } catch (_) {
-          // Damaged.
-        }
-      }
-    }
+  bool _validTransfer(Group g, Map<String, dynamic> record) {
+    final signer = g.owner?.card, rev = record['rev'], next = record['next'];
+    return signer != null &&
+        signer.id == record['from'] &&
+        next is String &&
+        next != signer.id &&
+        Invite.isValidId(next) &&
+        rev is int &&
+        rev > g.revision &&
+        rev <= 1 << 40 &&
+        account.validDecision(signer, rev, next, record['proof']);
   }
 
   static String? _facePart(String? face) =>
@@ -655,7 +867,7 @@ extension GroupStore on Store {
         },
         room: transport!.room(c.group!.me, peer),
       ),
-      again: true,
+      message: m,
     );
   }
 
@@ -673,8 +885,8 @@ extension GroupStore on Store {
     }
   }
 
-  static Uint8List _wordsOf(String id, Map<String, dynamic> words) =>
-      utf8.encode(jsonEncode({'v': 1, 'k': 'group', 'id': id, ...words}));
+  static Uint8List _wordsOf(String id, Map<String, dynamic> words) => utf8
+      .encode(jsonEncode({'v': wireVersion, 'k': 'group', 'id': id, ...words}));
 
   void _sendPosted(Chat c, Outgoing out, String peer) => transport?.sendRaw(
     c.group!.me,
@@ -848,10 +1060,14 @@ extension GroupStore on Store {
     }
   }
 
-  /// Two phones that see different groups for a while. Every admin tells the
-  /// other what they know. What is still different after that, the admin who
-  /// has been one the longest settles. [asked] when the other one wants to know.
-  void _compare(Chat c, String from, String? stamp, {bool asked = false}) {
+  void _sync(Chat c, String peer) {
+    final g = c.group!;
+    _post(c, {'o': 'lost', 'rev': g.revision, 'h': g.stamp}, {peer});
+  }
+
+  /// Repair from a snapshot or a signed departure. A member's assertion
+  /// about another member is never enough to remove them.
+  void _compare(Chat c, String from, String? stamp) {
     final g = c.group!, key = '${c.id}$from';
     if (stamp == null || stamp == g.stamp) {
       _differ.remove(key);
@@ -859,30 +1075,27 @@ extension GroupStore on Store {
       return;
     }
     final now = DateTime.now(), since = _differ.putIfAbsent(key, () => now);
-    final past = now.difference(since), keeper = g.keeper?.id;
-    if (!asked && past < Store.agreeWithin) return;
-    bool rules(Member m) => m.role == Role.admin;
-    // Another admin may know better, so they get the time to say so first.
-    final settle =
-        keeper == g.me &&
-        !rules(g.members[from]!) &&
-        (!g.others.any(rules) || past >= Store.agreeWithin * 10);
-    // Once is enough, until something changes or an hour is over.
-    final what = '$stamp${g.stamp}$settle', told = _told[key];
-    if (!asked &&
-        told?.$1 == what &&
-        now.difference(told!.$2) < Store.agreeWithin * 60) {
+    if (now.difference(since) < Store.agreeWithin) return;
+    final what = '$stamp${g.stamp}', told = _told[key];
+    if (told?.$1 == what &&
+        now.difference(told!.$2) < const Duration(minutes: 1)) {
       return;
     }
     _told[key] = (what, now);
-    if (g.isAdmin) _post(c, g.list(settle: settle), {from});
-    if (asked) return;
-    final gone = g.goners;
-    final ask = {'o': 'lost', 'h': g.stamp, if (gone.isNotEmpty) 'g': gone};
-    if (keeper != null && keeper != g.me) {
-      _post(c, ask, {keeper});
-    } else if (keeper == g.me && rules(g.members[from]!)) {
-      _post(c, ask, {from});
+    if (g.isOwner) {
+      _post(c, g.list(), {from});
+    } else {
+      final handoff = g.handoff;
+      if (handoff != null && handoff['transfer']['next'] == from) {
+        _post(c, handoff, {from});
+      } else {
+        _sync(c, from);
+      }
+      final owner = g.owner?.id;
+      if (owner != null && owner != from) _sync(c, owner);
+    }
+    for (final e in g.departures.entries) {
+      _post(c, {'o': 'bye', 'who': e.key, 'proof': e.value}, {from});
     }
     _commit(notify: false);
   }

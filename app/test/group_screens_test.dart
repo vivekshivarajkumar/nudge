@@ -52,6 +52,8 @@ class Yes extends ChatTransport {
   }) async => (card: entered = made(_n++).card, print: Uint8List(32));
   late IdCard entered;
   @override
+  Account? groupIdentity(String chat) => made(60);
+  @override
   Future<Invite?> groupLink(String chat, {required bool once}) async =>
       inviteOf(made(_n++).id, group: true);
   @override
@@ -70,7 +72,7 @@ class Yes extends ChatTransport {
     String peer,
     String tag,
     Uint8List Function() plain, {
-    bool again = false,
+    Message? message,
   }) => raw.add((peer, tag));
 }
 
@@ -120,6 +122,7 @@ void main() {
 
   Future<void> tap(WidgetTester t, String text) async {
     await t.ensureVisible(find.text(text).last);
+    await t.pump();
     await t.tap(find.text(text).last);
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 120));
@@ -149,7 +152,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('the next admin may be faster than the goodbye before', (
+  testWidgets('no successor can appoint themselves before or after a goodbye', (
     t,
   ) async {
     await start(t);
@@ -168,7 +171,7 @@ void main() {
             card.id,
             card: card,
             name: 'P$i',
-            role: i == 0 ? Role.admin : Role.member,
+            role: i == 0 ? Role.owner : Role.member,
             at: i,
             print: Uint8List(32),
           ),
@@ -177,17 +180,17 @@ void main() {
     Future<void> hears(String from, Map<String, dynamic> words) =>
         line.onGroup(me, from, words);
     await hears(asked.id, seenBy(asha).list());
-    expect((c.group!.isIn, c.group!.keeper!.id), (true, asha));
-    // Asha left. Ravi's phone made itself admin and changed the secret.
+    expect((c.group!.isIn, c.group!.owner!.id), (true, asha));
     final after = seenBy(ravi)
       ..leave(asha)
-      ..rekey(Uint8List(16)..fillRange(0, 16, 5));
+      ..revision = 2;
+    after.members[ravi]!.role = Role.owner;
     await hears(ravi, after.list());
-    expect(c.group!.keyRev, 1, reason: 'no admin, as far as this phone knows');
+    expect(c.group!.owner!.id, asha);
     await hears(asha, {'o': 'bye'});
-    expect(c.group!.keeper!.id, ravi);
-    expect((c.group!.keyRev, c.group!.key!.first), (2, 5));
-    expect(c.group!.stamp, after.stamp);
+    await hears(ravi, after.list());
+    expect(c.group!.owner, isNull);
+    expect(c.group!.isIn, isTrue);
     await close(t);
   });
 
@@ -231,42 +234,42 @@ void main() {
     await close(t);
   });
 
-  testWidgets('notices above the field, also on a small phone', (t) async {
+  testWidgets(
+    'privacy settings inherit, override and follow the device again',
+    (t) async {
+      await start(t);
+      final c = (await store.createGroup('Trip', []))!;
+      await show(t, GroupPage(c));
+      await tap(t, 'Chat privacy');
+      expect(find.text('Inherit (off)'), findsNWidgets(5));
+      await tap(t, 'Typing indicators');
+      await tap(t, 'Enabled');
+      expect(c.shares(Activity.typing, store.profile), isTrue);
+      await tap(t, 'Read receipts');
+      await tap(t, 'Disabled');
+      store.saveProfile((p) => p.setDefault(Activity.read, true));
+      await t.pump();
+      expect(c.shares(Activity.read, store.profile), isFalse);
+      await tap(t, 'Read receipts');
+      await tap(t, 'Inherit (on)');
+      expect(c.shares(Activity.read, store.profile), isTrue);
+      await close(t);
+    },
+  );
+
+  testWidgets('ownership transfer requires explicit confirmation', (t) async {
     await start(t);
     final c = (await store.createGroup('Trip', []))!, g = c.group!;
     final ravi = await arrive(c, 'Ravi', 20);
-    final meena = await arrive(c, 'Meena', 22);
-    await arrive(c, 'Kabir', 24);
-    g.claims[ravi] = {meena};
-    t.platformDispatcher.textScaleFactorTestValue = 1.6;
-    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-    await show(t, ChatScreen(c));
-    await t.binding.setSurfaceSize(const Size(320, 640));
-    await t.pump(const Duration(milliseconds: 300));
-    expect(t.takeException(), isNull);
-    expect(find.text('Is Ravi still in this group?'), findsOneWidget);
-    expect(find.textContaining('Meena says that Ravi is out'), findsOneWidget);
-    await tap(t, 'Keep');
-    expect(find.text('Is Ravi still in this group?'), findsNothing);
-    expect(g.members[ravi]!.isIn, isTrue);
-    g.kept.clear();
-    g.claims[ravi] = {meena};
-    await t.pumpWidget(const SizedBox());
-    await show(t, ChatScreen(c));
-    await tap(t, 'Remove');
-    expect(g.members[ravi]!.isIn, isFalse);
-    expect(find.text('Is Ravi still in this group?'), findsNothing);
-    // An admin who was here first is not changed by one who came later.
-    g.members[meena] = Member(meena, name: 'Meena', role: Role.admin, at: 1);
-    await t.pumpWidget(const SizedBox());
     await show(t, GroupPage(c));
-    await tap(t, 'Meena');
-    expect(find.text('They have been here longer than you'), findsOneWidget);
-    expect(find.text('Remove as admin'), findsNothing);
-    store.removeMember(c, g.members[meena]!);
-    store.setAdmin(c, g.members[meena]!, false);
-    expect(g.members[meena]!.role, Role.admin);
-    expect(t.takeException(), isNull);
+    await tap(t, 'Ravi');
+    await tap(t, 'Transfer ownership');
+    expect(g.isOwner, isTrue);
+    await tap(t, 'Transfer');
+    expect(g.owner!.id, ravi);
+    expect(find.text('Owner'), findsOneWidget);
+    expect(find.text('Add people'), findsNothing);
+    expect(find.text('Group link'), findsNothing);
     await close(t);
   });
 
@@ -408,7 +411,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('admins see what they can do, others do not', (t) async {
+  testWidgets('owners can remove members, others cannot', (t) async {
     await start(t);
     final c = (await store.createGroup('Trip', []))!;
     final ravi = await arrive(c, 'Ravi', 11);
@@ -419,12 +422,6 @@ void main() {
     }
     await t.drag(find.byType(ListView), const Offset(0, 2000));
     await t.pump(const Duration(milliseconds: 600));
-    await tap(t, 'Ravi');
-    await tap(t, 'Make admin');
-    expect(find.text('Admin'), findsNWidgets(2));
-    await tap(t, 'Ravi');
-    await tap(t, 'Remove as admin');
-    expect(find.text('Admin'), findsOneWidget);
     await tap(t, 'Ravi');
     await tap(t, 'Remove from group');
     await tap(t, 'Remove');
@@ -443,7 +440,7 @@ void main() {
     expect(find.text('Add people'), findsNothing);
     expect(find.text('Group link'), findsNothing);
     await tap(t, 'Meena');
-    expect(find.text('Make admin'), findsNothing);
+    expect(find.text('Transfer ownership'), findsNothing);
     expect(t.takeException(), isNull);
     await close(t);
   });

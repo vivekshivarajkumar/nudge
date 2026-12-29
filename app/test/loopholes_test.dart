@@ -134,6 +134,7 @@ void main() {
       s.saveProfile(
         (p) => p
           ..name = 'Shals'
+          ..setDefault(Activity.delivery, true)
           ..sounds = false,
       );
       await until(() => s.online, 'online');

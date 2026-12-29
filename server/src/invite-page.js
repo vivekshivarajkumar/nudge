@@ -22,7 +22,7 @@ if(!m)$('get').className='main'}).catch(()=>{});`;
 // still comes from Nudge's.
 const script = (site) => `
 const $=(id)=>document.getElementById(id);
-const m=location.hash.match(/^#([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\\?g=1)?/);
+const m=location.hash.match(/^#(15[.][A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\\?g=1)?/);
 if(m){$('title').textContent=m[2]?'Come and join our group':'Your friend wants to chat with you';
 $('text').textContent=(m[2]?'Open Nudge to join. ':'Open Nudge to add each other. ')+'New here? Get the app, then come back and tap this link again.';
 $('open').href='nudge://add/'+m[1]+(m[2]||'')${site ? "+(m[2]?'&':'?')+'s='+location.host" : ''};$('open').hidden=false}

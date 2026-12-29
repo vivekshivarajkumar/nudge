@@ -251,7 +251,7 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
     (t, s) async {
       final asha = s.chatById('demo-meera')!, c = _group(s);
       final link = inviteOf(
-        c.group!.keeper!.id,
+        c.group!.owner!.id,
         host: 'chat.example.com',
         group: true,
       ).link;
@@ -453,7 +453,7 @@ Chat _group(Store s) {
             name: names[i],
             face: faces[i],
             at: i,
-            role: i < 2 ? Role.admin : Role.member,
+            role: i == 0 ? Role.owner : Role.member,
           ),
       },
     ),
@@ -472,7 +472,7 @@ Chat _group(Store s) {
     Message(MsgKind.text, 'Friday', mine: true, reply: asked.id, sent: true),
     say(3, '', kind: MsgKind.nudge),
     say(4, 'mochi_4', kind: MsgKind.sticker),
-    say(0, 'You are an admin now', kind: MsgKind.event),
+    say(0, 'You own this group now', kind: MsgKind.event),
   ]);
   s.addSample(c);
   return c;

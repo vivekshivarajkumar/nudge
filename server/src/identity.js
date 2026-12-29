@@ -48,7 +48,7 @@ export const newNonce = () => randomBytes(32);
 
 /** What the phone signs. The domain stops a signature being used elsewhere. */
 export const authMessage = (domain, id, nonce) =>
-  Buffer.concat([Buffer.from(`nudge-auth-v2\n${domain}\n${id}\n`), nonce]);
+  Buffer.concat([Buffer.from(`nudge-auth-v15\n${domain}\n${id}\n`), nonce]);
 
 const ED = 32, ML = 1952, XW = 32, ED_SIGNED = 64, ML_SIGNED = 3309;
 export const ANSWER = ED + ML + XW + ED_SIGNED + ML_SIGNED;

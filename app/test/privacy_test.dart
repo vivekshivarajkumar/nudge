@@ -114,7 +114,7 @@ void main() {
           p.store.visibleChats.firstWhere((c) => c.group != null);
       for (final p in [b, c]) {
         await p.store.joinGroup(
-          Invite.parse((await a.store.groupLink(of(a)))!)!,
+          Invite.parse((await a.store.groupLink(of(a), review: false))!)!,
         );
       }
       await until(
@@ -129,8 +129,8 @@ void main() {
         ..typing(onA)
         ..open(onA)
         ..send(of(a), MsgKind.text, 'bring your umbrellas')
-        ..setAdmin(of(a), member['Clementine']!, true);
-      await until(() => of(c).group!.isAdmin, 'an admin');
+        ..transferOwnership(of(a), member['Clementine']!);
+      await until(() => of(c).group!.isOwner, 'an admin');
       await until(
         () => [b, c].every(
           (p) =>
@@ -155,7 +155,7 @@ void main() {
       );
       final sizes = {...Wire.sizes};
       // A list with a first answer, which has a check, takes the second length.
-      expect({4096, 8192}.containsAll(sizes), isTrue, reason: '$sizes');
+      expect({4096, 8192, 16384}.containsAll(sizes), isTrue, reason: '$sizes');
 
       // A voice, long or short, is pieces of one length.
       Wire.sizes.clear();
@@ -202,6 +202,7 @@ void main() {
                   'x-nudge-door',
                   'x-nudge-mid',
                   'x-nudge-live',
+                  'x-nudge-version',
                 ]),
               );
             }

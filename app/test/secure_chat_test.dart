@@ -96,7 +96,7 @@ Future<Store> phone(Account a, String name, {int? port}) async {
   );
   s.saveProfile(
     (p) => p
-      ..shareSeen = true
+      ..activity.addAll(Activity.values)
       ..name = name
       ..sounds = false,
   );
@@ -137,8 +137,10 @@ void main() {
         pb.accept(ba);
         await until(() => ab.name == 'Ravi', 'accepted');
         final ac = pa.addFriend(inviteOf(other.id))!;
-        pa.saveProfile((p) => p.shareSeen = false);
-        pb.saveProfile((p) => p.shareSeen = false);
+        pa.saveProfile((p) => p.activity.clear());
+        pb.saveProfile(
+          (p) => p.activity.removeWhere((f) => f != Activity.delivery),
+        );
         final unread = ba.unread;
         pa.setTheme(ab, 4);
         await until(() => ba.theme == 4 && !ab.themePending, 'A to B');
@@ -191,7 +193,9 @@ void main() {
         final ba = chatWith(pb, pa)!;
         pb.accept(ba);
         await until(() => ab.name == 'Ravi', 'accepted');
-        pb.saveProfile((p) => p.shareSeen = false);
+        pb.saveProfile(
+          (p) => p.activity.removeWhere((f) => f != Activity.delivery),
+        );
         pa.send(ab, MsgKind.text, 'keep');
         final keep = ab.last!;
         pa.send(ab, MsgKind.sticker, 'yaar_1');
@@ -325,12 +329,14 @@ void main() {
       expect(pa.isHere(onA), isFalse);
 
       // Switching it off hides it, both ways.
-      pb.saveProfile((p) => p.shareSeen = false);
+      pb.saveProfile(
+        (p) => p.activity.removeWhere((f) => f != Activity.delivery),
+      );
       expect(pb.lastSeen(onB), isNull);
       await Future.delayed(const Duration(seconds: 3));
       pa.open(onA);
       await until(() => pa.lastSeen(onA) == null, 'last seen hidden');
-      pb.saveProfile((p) => p.shareSeen = true);
+      pb.saveProfile((p) => p.activity.addAll(Activity.values));
       pb.cameBack();
       pa.closeChat();
 
@@ -452,7 +458,9 @@ void main() {
 
       // Switched off, neither is sent.
       pb.closeChat();
-      pb.saveProfile((p) => p.shareSeen = false);
+      pb.saveProfile(
+        (p) => p.activity.removeWhere((f) => f != Activity.delivery),
+      );
       pa.send(onA, MsgKind.text, 'psst');
       await until(() => onB.last?.body == 'psst', 'message without seen');
       pb.open(onB);

@@ -1,7 +1,8 @@
+import 'protocol.dart';
 import '../stickers/pack_tab.dart' show PackTab;
 import '../stickers/tray_history.dart';
 
-import 'dart:io' show Directory;
+import 'dart:io' show Directory, IOException;
 
 import '../stickers/sticker_data.dart'
     show Sticker, StickerPack, packs, friendsPack, builtInPacks;
@@ -51,6 +52,7 @@ import 'transport.dart';
 import 'vault.dart';
 
 part 'store_groups.dart';
+part 'store_activity.dart';
 
 class Store extends ChangeNotifier {
   final SharedPreferences _prefs;
@@ -261,6 +263,10 @@ class Store extends ChangeNotifier {
       ..isFriend = _isFriend
       ..onKnock = _knocks
       ..onDead = _deadLink
+      ..onLive = (me, note) {
+        final c = _groupAs(me);
+        if (c != null) _activity(c, note);
+      }
       ..onGroup = _grouped
       ..onCertain = _certain
       ..onAnswered = _groupAnswered
@@ -275,13 +281,10 @@ class Store extends ChangeNotifier {
   bool _isFriend(String id) =>
       _chats.any((c) => c.id == id && !c.request) || _fellows.contains(id);
 
-  /// Lists of people who are no admin, as far as this phone knows.
-  final _early = <String, Map<String, Map<String, dynamic>>>{};
-
   /// Since when a member sees another group than this phone.
   final _differ = <String, DateTime>{};
 
-  /// When the admins were last asked which key waits for a member.
+  /// When the owner was last asked which key waits for a member.
   final _askedKey = <String, DateTime>{};
 
   /// What was last said about it, and when.
@@ -307,14 +310,15 @@ class Store extends ChangeNotifier {
     // this the chat would wait for them for ever.
     for (final c in _chats.where((c) => c.direct && !c.request).toList()) {
       if (transport?.reaches(c.id) != false) continue;
-      if (!c.messages.any((m) => m.body == GroupStore._dead))
+      if (!c.messages.any((m) => m.body == GroupStore._dead)) {
         _deadLink('', c.id);
+      }
     }
     notifyListeners();
   }
 
   /// Goes up when chats from before can no longer be used.
-  static const _system = 3;
+  static const _system = 4;
   var _old = false;
 
   /// This phone has chats of a system that nobody speaks any more. They wait
@@ -341,6 +345,8 @@ class Store extends ChangeNotifier {
       await _prefs.remove(key);
     }
     // For everybody, whatever was there before. They read it on that screen.
+    profile.activity.clear();
+    profile.defaultHours = 24;
     if (Tor.here) profile.hideAddress = true;
     _chats.clear();
     _blocked.clear();
@@ -518,20 +524,13 @@ class Store extends ChangeNotifier {
 
   void saveProfile(void Function(Profile p) edit) {
     final face = profile.face;
+    final shared = {
+      for (final c in _chats)
+        if (c.shares(Activity.lastSeen, profile)) c,
+    };
     edit(profile);
-    if (!profile.shareSeen) {
-      _prefs.remove('used');
-      for (final id in _answered.keys) {
-        transport?.sendNote(id, Note(NoteKind.gone, newId(), 'hide'));
-      }
-      _answered.clear();
-      for (final timer in _here.values) {
-        timer.cancel();
-      }
-      _here.clear();
-      for (final chat in _chats) {
-        chat.lastSeen = null;
-      }
+    for (final c in _chats) {
+      _respectChoices(c, shared.contains(c));
     }
     if (profile.face != face) {
       _forgetPhoto(face);
@@ -583,7 +582,7 @@ class Store extends ChangeNotifier {
     transport?.locksChanged(invite.id);
     final c = _newChat(invite.id, newFriend);
     // Tells them who opened their invite, so they get you as well.
-    final hello = Message(MsgKind.hello, '', mine: true);
+    final hello = Message(MsgKind.hello, '${c.life}', mine: true);
     _put(c, hello);
     _sendMessage(c, hello);
     _commit();
@@ -613,6 +612,7 @@ class Store extends ChangeNotifier {
 
   Chat _newChat(String id, String name, {bool request = false}) {
     final c = Chat(id, name, friendFace(id), request: request);
+    if (!request) c.lifetime.hours = profile.defaultHours;
     _chats.add(c);
     return c;
   }
@@ -624,7 +624,11 @@ class Store extends ChangeNotifier {
     } else if (c.themeChange != null) {
       _confirmTheme(c);
     }
-    _sendLife(c);
+    if (c.lifetime.pending) {
+      _sendLife(c);
+    } else if (c.lifetime.change case final id?) {
+      transport?.sendNote(c.id, Note(NoteKind.lifeApplied, newId(), id));
+    }
     _tellName(c);
     _tellFace(c);
     // What they sent while they waited was not kept.
@@ -1439,17 +1443,18 @@ class Store extends ChangeNotifier {
     );
   }
 
-  /// For the messages from now on. In groups only admins can.
+  /// For the messages from now on. In groups only the owner can.
   void setLife(Chat c, int hours) {
     if (!_chats.contains(c) || !lifetimes.contains(hours)) return;
     if (hours == c.life || c.isDemo) return;
     if (c.group case final g?) {
-      if (!g.isAdmin) return;
+      if (!g.isOwner) return;
       g
         ..life = hours
         ..lifeRev += 1;
       _line(c, _lifeLine('You', hours));
-      return _sendList(c);
+      _sendList(c);
+      return;
     }
     c.lifetime
       ..hours = hours
@@ -1571,82 +1576,19 @@ class Store extends ChangeNotifier {
     _asking?.cancel();
   }
 
-  // Who is here now ----------------------------------------------------------
-  // Phones ask each other, encrypted, so the server is not told anything new.
-
+  bool get _away => _outside || alerts != null && Alerts.away;
+  bool _outside = false;
+  void _activityChanged() => notifyListeners();
   final _here = <String, Timer>{};
+  final _typing = <String, Timer>{};
+  final _typedAt = <String, DateTime>{};
   final _answered = <String, DateTime>{};
   Timer? _asking;
   static const _askEvery = Duration(seconds: 15);
 
-  bool isHere(Chat c) => online && _here.containsKey(c.id);
-  bool get _away => _outside || alerts != null && Alerts.away;
-  bool _outside = false;
-
-  /// Null when it is not known, or not shared.
-  String? lastSeen(Chat c) => c.lastSeen == null || !profile.shareSeen
-      ? null
-      : lastSeenText(c.lastSeen!, DateTime.now());
-
   void setMerge(Chat c, bool on) {
     c.mergeNudges = on;
     _commit();
-  }
-
-  void _ask(Chat c) {
-    _asking?.cancel();
-    if (!c.direct || c.request || transport == null) return;
-    void ask() {
-      if (_away || !profile.shareSeen) return;
-      _answered[c.id] = DateTime.now(); // so they know if we leave
-      transport!.sendNote(c.id, Note(NoteKind.here, newId(), 'ask'));
-    }
-
-    ask();
-    _asking = Timer.periodic(_askEvery, (_) {
-      ask();
-      notifyListeners(); // "last seen" grows older
-    });
-  }
-
-  void _isHere(Chat c, {required bool asks}) {
-    _here[c.id]?.cancel();
-    _here[c.id] = Timer(_askEvery * 2.5, () => _left(c.id));
-    c.lastSeen = DateTime.now();
-    if (asks) _answer(c);
-  }
-
-  /// Here, or when this phone was last used, or that it is not shared.
-  void _answer(Chat c) {
-    final before = _answered[c.id], now = DateTime.now();
-    if (before != null && now.difference(before).inSeconds.abs() < 3) return;
-    _answered[c.id] = now;
-    if (profile.shareSeen && !_away) {
-      transport?.sendNote(c.id, Note(NoteKind.here, newId()));
-      return;
-    }
-    final used = _prefs.getInt('used');
-    if (profile.shareSeen && used == null) return;
-    final ago = max(0, now.millisecondsSinceEpoch - (used ?? 0)) ~/ 1000;
-    transport?.sendNote(
-      c.id,
-      Note(NoteKind.gone, newId(), profile.shareSeen ? '$ago' : 'hide'),
-    );
-  }
-
-  /// They are not in the app, and say since when.
-  void _isGone(Chat c, String body) {
-    final ago = body.isEmpty ? 0 : int.tryParse(body);
-    c.lastSeen = ago == null || ago < 0 || ago > 4e8
-        ? null
-        : DateTime.now().subtract(Duration(seconds: ago));
-    _here.remove(c.id)?.cancel();
-    _commit();
-  }
-
-  void _left(String id) {
-    _here.remove(id)?.cancel();
-    notifyListeners();
   }
 
   /// Left the app: friends who were just told you are here learn it at once.
@@ -1659,13 +1601,7 @@ class Store extends ChangeNotifier {
       log.tidyNext();
       _commit(notify: false).ignore();
     }
-    if (!profile.shareSeen) return;
-    _prefs.setInt('used', DateTime.now().millisecondsSinceEpoch);
-    for (final MapEntry(key: id, value: at) in _answered.entries) {
-      if (DateTime.now().difference(at) > _askEvery * 3) continue;
-      transport?.sendNote(id, Note(NoteKind.gone, newId()));
-    }
-    _answered.clear();
+    _awayActivity();
   }
 
   void _onlineChanged() {
@@ -1694,6 +1630,39 @@ class Store extends ChangeNotifier {
   /// Null for a hidden chat while hidden mode is locked.
   Chat? chatById(String id) =>
       _chats.where((c) => c.id == id && (hiddenOpen || !c.hidden)).firstOrNull;
+
+  Future<bool> sendDocument(Chat c, String name, Uint8List bytes) async {
+    final storage = files;
+    if (storage == null ||
+        bytes.isEmpty ||
+        bytes.length > DocumentRef.limit ||
+        !c.open ||
+        c.sealed ||
+        c.isDemo ||
+        !_chats.contains(c)) {
+      return false;
+    }
+    final id = _idFor(c);
+    try {
+      await storage.save(id, bytes, secret: _inVault(c));
+      if (c.open && !c.sealed && _chats.contains(c)) {
+        _send(
+          c,
+          Message(
+            MsgKind.document,
+            DocumentRef.of(name, bytes).toString(),
+            mine: true,
+            id: id,
+          ),
+        );
+        return true;
+      }
+    } on IOException {
+      // Remove any partial write.
+    }
+    await storage.remove(id);
+    return false;
+  }
 
   /// [bytes] is the sound as it was recorded.
   Future<void> sendVoice(
@@ -1808,16 +1777,16 @@ class Store extends ChangeNotifier {
     if (c == null || c.request) return;
     if (group != null) {
       if (group.group!.members[p.from]?.isIn != true) return;
-      if (p.isVoice && !wroteIt(p.from, p.file)) return;
+      if (p.isMessageFile && !wroteIt(p.from, p.file)) return;
     }
     // A voice message is named after its message, which only the two of you know.
-    final file = p.isVoice ? p.file : _fileOf(p.from, p.file);
+    final file = p.isMessageFile ? p.file : _fileOf(p.from, p.file);
     if (c.sealed) _secretFiles.add(file);
     await files?.savePart(
       file,
       p.index,
       p.bytes,
-      secret: p.isVoice && _inVault(c),
+      secret: p.isMessageFile && _inVault(c),
     );
   }
 
@@ -1839,7 +1808,7 @@ class Store extends ChangeNotifier {
     if (c.isDemo) m.place = c.nextPlace(_now);
     c.put(m);
     if (endsNudgeFight(c)) nudgeFights.value++;
-    _typedAt = null;
+    _typedAt.remove(c.id);
     if (_isSweet(c, m)) heart(m);
     sounds.play(kind == MsgKind.nudge ? Tone.nudge : Tone.sent);
     Haptics.play(kind == MsgKind.nudge ? Haptic.nudge : Haptic.tick);
@@ -2042,41 +2011,7 @@ class Store extends ChangeNotifier {
       m.kind == MsgKind.named ||
       m.kind == MsgKind.text && cuteName(m.body, c.nickIn(m)) != null;
 
-  /// Tells a friend how far you have read. Off means they never learn it.
-  void _tellSeen(Chat c) {
-    if (!profile.shareSeen || c.request || !c.direct) return;
-    final newest = c.messages.where((m) => !m.mine && !m.isLine).lastOrNull;
-    if (newest == null || newest.id == c.told) return;
-    c.told = newest.id;
-    c.telling = newId();
-    transport?.sendNote(c.id, Note(NoteKind.seen, c.telling!, c.told!));
-  }
-
   final _telling = <String, Timer>{};
-
-  /// Says a message reached this phone. Strangers are not told, and a pile of
-  /// messages gets one answer.
-  void _tellDelivered(Chat c, [String? newest]) {
-    if (c.request || !c.direct || _emptying) return;
-    if (!profile.shareDelivered) return;
-    c.got =
-        newest ??
-        c.messages.where((m) => !m.mine && !m.kind.localOnly).lastOrNull?.id;
-    if (c.got == null) return;
-    c.gotNote = newId();
-    _telling[c.id]?.cancel();
-    _telling[c.id] = Timer(const Duration(milliseconds: 250), () {
-      _telling.remove(c.id);
-      _sendDelivered(c);
-    });
-  }
-
-  void _sendDelivered(Chat c) {
-    final id = c.gotNote, got = c.got;
-    if (id == null || got == null || !_chats.contains(c)) return;
-    if (!profile.shareDelivered) return;
-    transport?.sendNote(c.id, Note(NoteKind.delivered, id, got));
-  }
 
   /// Invites carry no name, so it comes later, encrypted and signed.
   void _learnName(Chat c, String name) {
@@ -2145,31 +2080,6 @@ class Store extends ChangeNotifier {
 
   void _tellName(Chat c) =>
       transport?.sendNote(c.id, Note(NoteKind.name, newId(), _me(c).name));
-
-  final _typing = <String, Timer>{};
-  DateTime? _typedAt;
-  bool isTyping(Chat c) => _typing.containsKey(c.id);
-
-  /// Called on every key press; tells the friend at most every 4 seconds.
-  void typing(Chat c) {
-    if (!profile.shareSeen || c.request || !c.direct) return;
-    final now = DateTime.now(), before = _typedAt;
-    if (before != null && now.difference(before).inSeconds.abs() < 4) return;
-    _typedAt = now;
-    transport?.sendNote(c.id, Note(NoteKind.typing, newId()));
-  }
-
-  void _stopTyping(String id) => _typing.remove(id)?.cancel();
-
-  /// [c] has just typed something.
-  @visibleForTesting
-  void typed(Chat c) {
-    _stopTyping(c.id);
-    _typing[c.id] = Timer(const Duration(seconds: 6), () {
-      _stopTyping(c.id);
-      notifyListeners();
-    });
-  }
 
   Future<void> _noted(Note n) => _alone(
     () => _heed(
@@ -2252,17 +2162,8 @@ class Store extends ChangeNotifier {
       _nicked(c, n.body);
       return _commit();
     }
-    if (n.kind != NoteKind.delivered && !profile.shareSeen) return;
-    if (n.kind == NoteKind.gone) return _isGone(c, n.body);
-    if (n.kind == NoteKind.here) {
-      _isHere(c, asks: n.body == 'ask');
-      return notifyListeners();
-    }
-    if (n.kind == NoteKind.typing) {
-      _isHere(c, asks: false);
-      typed(c);
-      return notifyListeners();
-    }
+    if (n.kind.live) return _activity(c, n);
+    if (n.kind != NoteKind.delivered && n.kind != NoteKind.seen) return;
     final it = c.messages.reversed
         .where((m) => m.mine && m.id == n.body)
         .firstOrNull;
@@ -2282,6 +2183,10 @@ class Store extends ChangeNotifier {
 
   void _sendWaiting([String? peer]) {
     _sendGroupWaiting(peer);
+    if (peer == null) {
+      final c = chatById(openChatId ?? '');
+      if (c?.group != null) _ask(c!);
+    }
     _photos.removeWhere((_, entry) => peer == null || entry.to.id == peer);
     _faceNotes.removeWhere((_, entry) => peer == null || entry.$1.id == peer);
     for (final c in _chats.where((c) => c.direct && !c.request)) {
@@ -2297,7 +2202,7 @@ class Store extends ChangeNotifier {
       if (c.verified && !c.toldVerified) _sendVerified(c);
       if (c.proofNote != null) _sendProof(c);
       if (c.id == openChatId) _ask(c);
-      if (c.telling case final id? when profile.shareSeen) {
+      if (c.telling case final id? when c.shares(Activity.read, profile)) {
         transport?.sendNote(c.id, Note(NoteKind.seen, id, c.told!));
       }
       for (final m in c.messages.where((m) => m.mine && !m.sent)) {
@@ -2411,6 +2316,10 @@ class Store extends ChangeNotifier {
     final known = _chats.where((c) => c.id == e.from).firstOrNull;
     if (known == null && _requests >= _mostRequests) return;
     final c = known ?? _newChat(e.from, e.name, request: true);
+    if (known == null && m.kind == MsgKind.hello) {
+      final hours = int.tryParse(m.body);
+      if (hours != null && lifetimes.contains(hours)) c.lifetime.hours = hours;
+    }
     if (c.sealed) return _slip(c, e);
     if (c.seen.contains(e.message.id)) return;
     c.seen.add(e.message.id);
@@ -2430,8 +2339,7 @@ class Store extends ChangeNotifier {
     final i = _chats.indexWhere((c) => c.id == chatId);
     if (i < 0) return;
     final c = _chats[i];
-    final away = alerts != null && Alerts.away;
-    final onScreen = openChatId == chatId && !away;
+    final onScreen = openChatId == chatId && !_away;
     _relist(c);
     m.place ??= c.nextPlace(_emptying ? m.at : _now);
     c.put(m);
@@ -2440,8 +2348,10 @@ class Store extends ChangeNotifier {
       onScreen ? nudgeFights.value++ : c.burst = true;
     }
     if (onScreen && _isSweet(c, m)) heart(m);
-    _stopTyping(c.id);
-    if (!(onScreen && profile.shareSeen)) _tellDelivered(c);
+    _stopTyping(m.from ?? c.id);
+    if (!(onScreen && c.shares(Activity.read, profile))) {
+      _tellDelivered(c, m.id);
+    }
     onScreen ? _tellSeen(c) : c.unread++;
     // Somebody new rings once. After that they wait for a yes.
     if (!c.request || c.messages.length == 1 && _requests <= _ringingRequests) {
@@ -2459,7 +2369,7 @@ class Store extends ChangeNotifier {
     if (c.seen.length > 2000) c.seen.removeAt(0);
     _secretFiles.addAll([?m.file?.$1, ?PhotoRef.parse(e.face ?? '')?.file]);
     c.unread++;
-    _stopTyping(c.id);
+    _stopTyping(m.from ?? c.id);
     try {
       await _vault!.put({
         'p': c.id,
@@ -2794,7 +2704,9 @@ class Store extends ChangeNotifier {
     } catch (_) {
       return; // it stays where it is until the vault opens
     }
-    for (final m in c.messages.where((m) => m.kind == MsgKind.voice)) {
+    for (final m in c.messages.where(
+      (m) => m.kind == MsgKind.voice || m.kind == MsgKind.document,
+    )) {
       final (id, parts) = m.file!;
       await files?.settle(id, parts, secret: true);
     }
@@ -2811,7 +2723,11 @@ class Store extends ChangeNotifier {
   /// Voice messages are locked where their chat is.
   Future<void> _settleVoices() async {
     for (final c in [..._chats.where((c) => !c.sealed)]) {
-      for (final m in [...c.messages.where((m) => m.kind == MsgKind.voice)]) {
+      for (final m in [
+        ...c.messages.where(
+          (m) => m.kind == MsgKind.voice || m.kind == MsgKind.document,
+        ),
+      ]) {
         final (id, parts) = m.file!;
         await files?.settle(id, parts, secret: _inVault(c));
       }

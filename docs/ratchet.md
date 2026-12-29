@@ -1,5 +1,7 @@
 # Nudge PQ Ratchet
 
+> Historical notes for the previous protocol. For this branch see [Turning Keys 1.5](turning-keys-1.5.md). The older group rules and test counts below do not apply.
+
 One post-quantum double ratchet for every pair of phones, and a separate ID and mailbox for every friend and group.
 
 - [What is done and what is missing](#what-is-done-and-what-is-missing)
@@ -32,7 +34,7 @@ Every ID is a new one, so older versions cannot write to 3.0.0 and it cannot rea
 | Names per friend (2.1.0) | a friend or group with its own name and picture never hears the usual one, also after a profile change; the dice; the screens in every theme | [names](../app/test/names_test.dart), [screens](../app/test/name_screens_test.dart) |
 | Privacy checks (2.1.0) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
 | Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
-| Removed stays removed (2.1.1) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_keeper_test.dart) |
+| Removed stays removed (2.1.1) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_owner_test.dart) |
 | Who starts in a group (2.2.0) | somebody with a member's Ed25519 key gets nowhere; leaving and removing while the other phone is off; restarts; the note on the screen | [group chat](../app/test/group_chat_test.dart), [ratchet](../app/test/ratchet_test.dart), [screen](../app/test/group_screens_test.dart) |
 | Links end after 24 hours (2.1.1) | opened in time while this phone was off, opened too late, the app left open, a code on the screen | [7](../app/test/link_expiry_test.dart) |
 | What the chat notices (2.2.0) | a server that throws messages away; a copied phone that writes; different texts for different members; an admin who gives out false keys; a new waiting key every week; no false alarms after restarts and lost connections | [missing](../app/test/missing_test.dart), [group chat](../app/test/group_chat_test.dart), [rules](../app/test/groups_test.dart) |

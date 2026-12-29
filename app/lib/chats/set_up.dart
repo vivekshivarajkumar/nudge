@@ -186,8 +186,8 @@ class _SetUpCardState extends State<SetUpCard> with WidgetsBindingObserver {
         row(
           'seen',
           CuteIcon(Cute.seen, color: skin.accent),
-          'Seen, typing and online',
-          'Share these with each other',
+          'Read receipts',
+          'Let senders know when you read messages',
           p.shareSeen,
           (v) => _seen(store, v),
         ),

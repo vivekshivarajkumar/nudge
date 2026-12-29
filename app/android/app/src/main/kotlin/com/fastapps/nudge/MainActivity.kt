@@ -40,6 +40,9 @@ class MainActivity : FlutterActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(code, result, data)
         if (code == StickerImport.PICK) StickerImport.picked(applicationContext, data)
+        if (code == ChatDocument.PICK || code == ChatDocument.SAVE) {
+            ChatDocument.finish(applicationContext, code, if (result == RESULT_OK) data else null)
+        }
         if (code == PhotoPick.PICK) PhotoPick.picked(applicationContext, data)
     }
 

@@ -31,10 +31,13 @@ class Contact {
   /// One that came with a start in their name, which may not be from them.
   String? hinted;
 
+  /// This contact is only retained to deliver an authenticated removal.
+  bool farewell;
+
   /// What their ID stands for. Null until it was fetched, after a link.
   IdCard? card;
 
-  /// From a link or an admin, for starting a ratchet with them: which public
+  /// From a link or the owner, for starting a ratchet with them: which public
   /// key has to be waiting in their mailbox, and a secret that goes with it.
   Uint8List? print, secret;
 
@@ -43,6 +46,7 @@ class Contact {
   final List<(String, Uint8List)> held;
   Contact({
     this.door,
+    this.farewell = false,
     this.card,
     this.print,
     this.secret,
@@ -52,6 +56,7 @@ class Contact {
 
   Map<String, dynamic> toJson() => {
     'd': ?door,
+    if (farewell) 'farewell': true,
     if (card case final c?) 'c': '$c',
     if (print case final p?) 'p': base64Encode(p),
     if (secret case final s?) 's': base64Encode(s),
@@ -62,6 +67,7 @@ class Contact {
   };
   factory Contact.fromJson(Map<String, dynamic> j) => Contact(
     door: j['d'],
+    farewell: j['farewell'] == true,
     card: IdCard.read(j['c']),
     print: j['p'] == null ? null : base64Decode(j['p']),
     secret: j['s'] == null ? null : base64Decode(j['s']),

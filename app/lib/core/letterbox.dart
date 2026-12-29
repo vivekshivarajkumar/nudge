@@ -37,6 +37,7 @@ class Letterbox {
           ..followRedirects = false
           ..contentLength = sealed.length
           ..headers.contentType = ContentType.binary
+          ..headers.set('x-nudge-version', '15')
           ..headers.set('x-nudge-to', to)
           ..headers.set('x-nudge-door', door)
           ..headers.set('x-nudge-mid', mid);
@@ -67,6 +68,7 @@ class Letterbox {
             .getUrl(_server.replace(path: '/offer'));
         r
           ..followRedirects = false
+          ..headers.set('x-nudge-version', '15')
           ..headers.set('x-nudge-to', to)
           ..headers.set('x-nudge-door', door);
         final answer = await r.close();

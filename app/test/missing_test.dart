@@ -176,11 +176,7 @@ void main() {
     final ab = a.chat(b)!, ba = b.chat(a)!;
     // Otherwise a receipt of the real phone is faster than the thief.
     for (final p in [a, b]) {
-      p.store.saveProfile(
-        (p) => p
-          ..shareSeen = false
-          ..shareDelivered = false,
-      );
+      p.store.saveProfile((p) => p..activity.clear());
     }
     await say(a, ab, 'one', ba);
     await say(b, ba, 'two', ab);
@@ -258,7 +254,9 @@ void main() {
     Chat g(Person p) => p.store.friends.firstWhere((c) => c.group != null);
     await a.store.createGroup('Trip', []);
     for (final p in [b, c]) {
-      await p.store.joinGroup(Invite.parse((await a.store.groupLink(g(a)))!)!);
+      await p.store.joinGroup(
+        Invite.parse((await a.store.groupLink(g(a), review: false))!)!,
+      );
     }
     await until(
       () =>
@@ -347,7 +345,9 @@ void main() {
 
     // Whoever comes later is not told of what was before.
     final d = await person('Divya');
-    await d.store.joinGroup(Invite.parse((await a.store.groupLink(g(a)))!)!);
+    await d.store.joinGroup(
+      Invite.parse((await a.store.groupLink(g(a), review: false))!)!,
+    );
     await until(
       () => people.every((p) => g(p).group!.people.length == 4),
       'four',

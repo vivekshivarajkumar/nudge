@@ -9,7 +9,7 @@ import '../core/store.dart';
 import '../core/theme.dart';
 import 'group_page.dart' show ChatPicture, peopleText;
 
-/// Two members compare the group in person, or read the numbers out. An admin
+/// Two members compare the group in person, or read the numbers out. The owner
 /// who gave them different people would be found out.
 class GroupCode extends StatefulWidget {
   final Chat chat;
@@ -51,7 +51,7 @@ class GroupCodeState extends State<GroupCode> {
       if (names.isNotEmpty) 'Only on your phone: $names.',
       if (got.there > 0) 'Only on their phone: ${peopleText(got.there)}.',
       'If somebody just came or left, wait until both phones are online and '
-          'scan again. If it stays like this, an admin gave you different '
+          'scan again. If it stays like this, the owner gave you different '
           'people. Do not trust this group.',
     ].join(' ');
   }

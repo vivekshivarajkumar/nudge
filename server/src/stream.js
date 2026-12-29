@@ -8,8 +8,8 @@ const SASL = 'urn:ietf:params:xml:ns:xmpp-sasl';
 const BIND = 'urn:ietf:params:xml:ns:xmpp-bind';
 const STREAMS = 'http://etherx.jabber.org/streams';
 const CLIENT = 'jabber:client';
-export const E2E = 'urn:nudge:e2e:2';
-export const MECHANISM = 'X-ED25519-MLDSA65-CHALLENGE';
+export const E2E = 'urn:nudge:e2e:15';
+export const MECHANISM = 'X-ED25519-MLDSA65-TK15';
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -27,6 +27,12 @@ export class Stream {
   constructor(wire, { config, router, queue, only = null, domain = config.domain }, saved) {
     Object.assign(this, { wire, config, router, queue, only, domain });
     this.bucket = new Bucket(config.ratePerSec, config.rateBurst);
+    if (saved && saved.version !== 15) {
+      this.state = 'closed';
+      this.id = null;
+      wire.close();
+      return;
+    }
     if (saved) {
       const { nonce, bucket, ...rest } = saved;
       Object.assign(this, rest);
@@ -46,7 +52,7 @@ export class Stream {
   snapshot() {
     const { state, id, claimed, nonce, sent, bucket, domain } = this;
     return {
-      state, id, claimed, sent, domain,
+      version: 15, state, id, claimed, sent, domain,
       nonce: nonce && nonce.toString('base64'),
       bucket: { tokens: bucket.tokens, at: bucket.at },
     };

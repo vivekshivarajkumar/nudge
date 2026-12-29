@@ -120,7 +120,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
     }
 
     Future<void> enter(Person admin, Person p) async {
-      final link = await admin.store.groupLink(admin.g);
+      final link = await admin.store.groupLink(admin.g, review: false);
       await p.store.joinGroup(Invite.parse(link!)!);
     }
 
@@ -375,11 +375,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([s, r, m]) => {
         a.store.accept(a.chat(b)!);
         await until(() => b.chat(a)!.name != newFriend, 'accepted');
         for (final p in [a, b]) {
-          p.store.saveProfile(
-            (p) => p
-              ..shareSeen = false
-              ..shareDelivered = false,
-          );
+          p.store.saveProfile((p) => p..activity.clear());
         }
         var i = 0;
         await renews(

@@ -1,3 +1,4 @@
+import 'activity_settings.dart';
 import '../faces/face.dart';
 import 'verify_contact.dart';
 
@@ -332,6 +333,16 @@ class FriendPage extends StatelessWidget {
                                 ),
                                 divider(),
                                 if (chat.direct) ...[
+                                  ListTile(
+                                    leading: const Icon(
+                                      Icons.privacy_tip_outlined,
+                                      size: 23,
+                                    ),
+                                    title: const Text('Chat privacy'),
+                                    trailing: arrow,
+                                    onTap: () =>
+                                        ActivitySettings.show(context, chat),
+                                  ),
                                   ListTile(
                                     leading: const Icon(
                                       Icons.timer_outlined,

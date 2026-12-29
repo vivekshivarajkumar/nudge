@@ -10,6 +10,8 @@ import 'package:nudge/core/models.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/core/xmpp.dart';
 
+import 'package:nudge/core/store.dart';
+
 import 'people.dart';
 
 const port = 5298;
@@ -156,7 +158,7 @@ void main() {
   test('nothing but the word is missing when "delivered" is off', () async {
     final a = await person('Asha'), b = await person('Ravi');
     for (final p in [a, b]) {
-      p.store.saveProfile((p) => p.shareDelivered = false);
+      p.store.saveProfile((p) => p.setDefault(Activity.delivery, false));
     }
     await befriend(a, b);
     await talk(a, b, 'one');
@@ -178,7 +180,7 @@ void main() {
     a.store.open(a.chat(b)!);
     await until(() => b.chat(a)!.last!.read, 'seen');
     a.store.closeChat();
-    a.store.saveProfile((p) => p.shareDelivered = true);
+    a.store.saveProfile((p) => p.setDefault(Activity.delivery, true));
     await talk(b, a, 'five');
     await until(() => b.chat(a)!.last!.delivered, 'on again');
   });

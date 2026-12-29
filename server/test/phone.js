@@ -114,11 +114,11 @@ const site = (port) =>
 /** Leaves mail without saying who it is from. Returns the status. */
 export const mail = (to, door, body, { mid = randomBytes(9).toString('hex'), port, ...more } = {}) =>
   fetch(`${site(port)}/send`, {
-    method: 'POST', body, headers: { 'x-nudge-to': to.id, 'x-nudge-door': door, 'x-nudge-mid': mid, ...more },
+    method: 'POST', body, headers: { 'x-nudge-version': '15', 'x-nudge-to': to.id, 'x-nudge-door': door, 'x-nudge-mid': mid, ...more },
   }).then((r) => r.status);
 export const live = { 'x-nudge-live': '1' };
 export const offer = (to, door, more = {}) =>
-  fetch(`${site()}/offer`, { headers: { 'x-nudge-to': to.id, 'x-nudge-door': door, ...more } });
+  fetch(`${site()}/offer`, { headers: { 'x-nudge-version': '15', 'x-nudge-to': to.id, 'x-nudge-door': door, ...more } });
 
 /** A signed-in mailbox with one friend's key to it. */
 export async function mailbox(port) {

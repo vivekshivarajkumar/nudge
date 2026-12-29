@@ -382,7 +382,7 @@ void main() {
     test('a friend cannot choose another time than there is', () async {
       Uint8List letter(Object? x) => utf8.encode(
         jsonEncode({
-          'v': 1,
+          'v': 15,
           'id': newId(),
           'k': 'text',
           'b': 'hi',
@@ -505,7 +505,7 @@ void main() {
       final b = await person('Ravi'), c = await person('Meena');
       await a.store.createGroup('Trip', []);
       Chat g(Person p) => p.store.friends.singleWhere((c) => c.group != null);
-      final link = await a.store.groupLink(g(a));
+      final link = await a.store.groupLink(g(a), review: false);
       for (final p in [b, c]) {
         await p.store.joinGroup(Invite.parse(link!)!);
       }

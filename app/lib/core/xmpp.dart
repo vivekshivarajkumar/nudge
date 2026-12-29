@@ -1,3 +1,5 @@
+import 'protocol.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -70,6 +72,8 @@ class XmppTransport extends ChatTransport {
 
   @override
   Account? mine(String peer) => boxes.of(peer)?.account;
+  @override
+  Account? groupIdentity(String chat) => boxes.inGroup(chat)?.account;
   @override
   bool reaches(String peer) => boxes.of(peer) != null;
   @override
@@ -491,6 +495,17 @@ class XmppTransport extends ChatTransport {
 
   static int get _now => DateTime.now().millisecondsSinceEpoch;
 
+  // A peer may be several membership updates behind. Never try a door
+  // from after removal, or reuse a previous door for a current member.
+  Iterable<Uint8List> _priorDoors(Mailbox box, Contact c, Uint8List? secret) {
+    if (!c.farewell || box.group == null || box.link || secret == null) {
+      return const [];
+    }
+    final previous = box.older.toList();
+    final at = previous.indexWhere((key) => listEquals(key, secret));
+    return at < 0 ? const [] : previous.skip(at + 1);
+  }
+
   /// Fetches the public key that waits for whoever starts, and does. Nothing
   /// happens when it is up to them.
   Future<void> _begin(Mailbox box, String peer) async {
@@ -499,7 +514,20 @@ class XmppTransport extends ChatTransport {
     if (door == null || print == null || secret == null) return;
     if (!_starting.add(pair)) return;
     unawaited(() async {
-      final got = await _letterbox.offer(peer, door, patience: _wait);
+      var access = door, opening = secret;
+      var got = await _letterbox.offer(peer, access, patience: _wait);
+      // A removal can follow another departure before this peer has seen
+      // the intervening rekey. Only its farewell may use the previous doors.
+      // Keep the expected ID, card and offer fingerprint pinned throughout.
+      if (got.code == 403) {
+        for (final past in _priorDoors(box, c, secret)) {
+          if (!_lives(box, peer) || box.people[peer] != c) break;
+          access = groupDoor(past, peer);
+          opening = past;
+          got = await _letterbox.offer(peer, access, patience: _wait);
+          if (got.code != 403) break;
+        }
+      }
       _starting.remove(pair);
       if (!_lives(box, peer)) return;
       if (got.code == 403 || got.code == 400) return _dead(box, peer);
@@ -513,11 +541,12 @@ class XmppTransport extends ChatTransport {
       }
       _tries.remove(pair);
       _serial(() async {
-        if (!_lives(box, peer)) return;
+        if (!_lives(box, peer) || box.people[peer] != c) return;
         final talk = ratchets.of(box, peer);
         if (talk.out != null) return;
         // A link has no room for it. In a group it is on the list.
-        final card = c.card ?? Ratchet.cardIn(box.account, peer, offer, secret);
+        final card =
+            c.card ?? Ratchet.cardIn(box.account, peer, offer, opening);
         final r = card == null
             ? null
             : Ratchet.answer(
@@ -525,14 +554,19 @@ class XmppTransport extends ChatTransport {
                 card,
                 offer,
                 print: print,
-                secret: secret,
+                secret: opening,
               );
         // Not the key that the link is about: somebody swapped it.
         if (r == null) {
           if (box.group != null) onStale(box.id, peer);
           return _dead(box, peer);
         }
-        if (c.card == null) {
+        if (c.farewell) {
+          c
+            ..door = access
+            ..secret = opening;
+        }
+        if (c.card == null || c.farewell) {
           c.card = card;
           await boxes.save(box);
         }
@@ -702,7 +736,13 @@ class XmppTransport extends ChatTransport {
     Future<void> heed(Uint8List body) async {
       final words = groupWords(body);
       if (!box.link) return onGroup(box.id, peer, words!);
-      if (words != null) answer = await onKnock(box.group!, peer, words);
+      if (words != null) {
+        answer = await onKnock(box.group!, peer, {
+          ...words,
+          'link': box.id,
+          'once': box.once,
+        });
+      }
     }
 
     if (proved) {
@@ -773,7 +813,7 @@ class XmppTransport extends ChatTransport {
         talk,
         'setup.${newId()}',
         r,
-        utf8.encode(jsonEncode({'v': 1, 'k': 'group', ...answer!})),
+        utf8.encode(jsonEncode({'v': wireVersion, 'k': 'group', ...answer!})),
       );
     }
     if (box.link || isFriend(peer)) {
@@ -807,7 +847,11 @@ class XmppTransport extends ChatTransport {
   }) async {
     final note = Note.decode(peer, plain);
     if (note != null) {
-      if (note.kind.live == live) await onNote(note);
+      if (box.group != null) {
+        if (live && note.kind.live && doubt == null) onLive(box.id, note);
+      } else if (note.kind.live == live) {
+        await onNote(note);
+      }
       return;
     }
     if (live) return;
@@ -868,13 +912,27 @@ class XmppTransport extends ChatTransport {
   }) => _give(boxes.of(friend), friend, tag, plain, live: live, again: again);
 
   @override
+  void sendLive(String me, String peer, Note note) {
+    if (note.kind.live) {
+      _give(boxes[me], peer, note.id, note.encode, live: true);
+    }
+  }
+
+  @override
   void sendRaw(
     String as,
     String peer,
     String tag,
     Uint8List Function() plain, {
-    bool again = false,
-  }) => _give(boxes[as], peer, tag, plain, again: again);
+    Message? message,
+  }) => _give(
+    boxes[as],
+    peer,
+    tag,
+    plain,
+    again: message != null,
+    message: message,
+  );
 
   void _give(
     Mailbox? box,
@@ -883,10 +941,11 @@ class XmppTransport extends ChatTransport {
     Uint8List Function() plain, {
     bool live = false,
     bool again = false,
+    Message? message,
   }) {
     if (box == null || !online.value) return;
     final data = plain();
-    final anew = again ? plain : null;
+    final anew = again ? _Retry(plain, message) : null;
     _serial(() => _send(box, peer, tag, data, live, anew));
   }
 
@@ -896,7 +955,7 @@ class XmppTransport extends ChatTransport {
     String id,
     Uint8List plain,
     bool live, [
-    Uint8List Function()? anew,
+    _Retry? anew,
   ]) async {
     if (!_lives(box, peer) || isBlocked(peer) || !isFriend(peer)) return;
     final lane = _lanes[_pair(box, peer)];
@@ -932,7 +991,7 @@ class XmppTransport extends ChatTransport {
     Ratchet r,
     List<int> plain, {
     bool live = false,
-    Uint8List Function()? anew,
+    _Retry? anew,
   }) async {
     final peer = talk.peer;
     final letter = await _pack(box, talk, id, r, plain, anew);
@@ -963,7 +1022,7 @@ class XmppTransport extends ChatTransport {
     String id,
     Ratchet r,
     List<int> plain,
-    Uint8List Function()? anew,
+    _Retry? anew,
   ) async {
     final peer = talk.peer, card = box.people[peer]?.card;
     if (card == null) return null;
@@ -993,9 +1052,16 @@ class XmppTransport extends ChatTransport {
         final old = letters.firstOrNull, words = old?.anew;
         final talk = ratchets.of(box, peer), r = talk.out;
         if (words == null || r == null || !_lives(box, peer)) return;
-        final plain = words();
+        final plain = words.encode();
         if (listEquals(plain, old!.plain)) return;
-        final letter = await _pack(box, talk, old.id, r, plain, words);
+        final letter = await _pack(
+          box,
+          talk,
+          old.id,
+          r,
+          plain,
+          _Retry(words.encode, words.message),
+        );
         if (letter != null && letters.firstOrNull == old) letters[0] = letter;
       } finally {
         done.complete();
@@ -1020,11 +1086,22 @@ class XmppTransport extends ChatTransport {
 
   Future<void> _carry(_Lane lane) async {
     final _Lane(:box, :peer, :letters) = lane;
-    var tries = 0, refused = 0;
+    var tries = 0, refused = 0, wrongDoor = 0;
     Future<void> rest(Duration wait) => lane.rest(wait);
     while (letters.isNotEmpty && _lives(box, peer) && !isBlocked(peer)) {
       final c = box.people[peer]!;
-      final door = refused.isOdd ? c.hinted ?? c.door : c.door;
+      var door = refused.isOdd ? c.hinted ?? c.door : c.door;
+      // Offer retrieval may already have succeeded before rekeying. Retry
+      // the same sealed removal on the last doors that peer could know.
+      if (wrongDoor > 0 &&
+          c.farewell &&
+          ratchets.of(box, peer).out?.opening == true) {
+        final previous = _priorDoors(box, c, c.secret);
+        final attempt = wrongDoor % (previous.length + 1);
+        if (attempt != 0) {
+          door = groupDoor(previous.elementAt(attempt - 1), peer);
+        }
+      }
       // Their answer comes to a key that the server has to know first.
       if (!await (_lines[box.id]?.settle(_wait) ?? Future.value(false)) ||
           door == null) {
@@ -1032,25 +1109,40 @@ class XmppTransport extends ChatTransport {
         continue;
       }
       if (!_lives(box, peer)) break;
-      if (letters.first.isStale) {
-        await _freshen(lane);
-        if (_closed) return;
-        if (letters.isEmpty || !_lives(box, peer)) break;
+      final retry = letters.first.anew;
+      final message = retry?.message;
+      message?.beginPost();
+      late final _Letter letter;
+      late final bool tor;
+      var code = 0;
+      try {
+        if (message == null
+            ? letters.first.isStale
+            : retry!.place != message.place) {
+          await _freshen(lane);
+          if (_closed) return;
+          if (letters.isEmpty || !_lives(box, peer)) break;
+          if (message != null && letters.first.anew?.place != message.place) {
+            break;
+          }
+        }
+        letter = letters.first;
+        // Switching cuts what is open, so an answer came the same way.
+        tor = Road.hidden;
+        code = await _letterbox.post(
+          peer,
+          door,
+          letter.wire,
+          letter.sealed,
+          patience: _wait * (1 + letter.sealed.length / 12000),
+        );
+      } finally {
+        message?.endPost(accepted: code == 204);
       }
-      final letter = letters.first;
-      // Switching cuts what is open, so an answer came the same way.
-      final tor = Road.hidden;
-      final code = await _letterbox.post(
-        peer,
-        door,
-        letter.wire,
-        letter.sealed,
-        patience: _wait * (1 + letter.sealed.length / 12000),
-      );
       if (_closed) return;
       if (code == 204) {
         _sent++;
-        tries = refused = 0;
+        tries = refused = wrongDoor = 0;
         letters.removeAt(0);
         if (!letter.id.startsWith('setup.')) {
           onWay?.call(letter.id, tor: tor);
@@ -1062,6 +1154,7 @@ class XmppTransport extends ChatTransport {
       } else if (code == 403 || code == 507) {
         // Their mailbox is full, or the key is an old one. The new one comes
         // with their next word. Nothing is ever sent in another way.
+        if (code == 403) wrongDoor++;
         if (code == 403 && ratchets.of(box, peer).out?.opening == true) {
           onDead(box.id, peer);
         }
@@ -1136,6 +1229,26 @@ class XmppTransport extends ChatTransport {
       _ready(await boxes.make(group: chat, link: true, once: once));
 
   @override
+  void answerRequest(String link, String peer, Map<String, dynamic> words) {
+    final data = utf8.encode(
+      jsonEncode({'v': wireVersion, 'k': 'group', ...words}),
+    );
+    _serial(() async {
+      final box = boxes[link];
+      if (box == null ||
+          !box.link ||
+          box.over ||
+          !box.people.containsKey(peer)) {
+        return;
+      }
+      final talk = ratchets.of(box, peer);
+      final r = talk.now;
+      if (r == null || !r.certain) return;
+      await _seal(box, talk, 'setup.${newId()}', r, data);
+    });
+  }
+
+  @override
   Future<void> dropLinks(String chat, {String? only}) async {
     for (final b in boxes.links(chat)) {
       if (only == null || b.id == only) await _end(b);
@@ -1182,7 +1295,9 @@ class XmppTransport extends ChatTransport {
         // They have not said a word yet, so only the newest key can open.
         if (ratchets.of(box, peer).now != null) continue;
         if (box.people[peer] case final had?) {
+          if (had.farewell && c.farewell) continue;
           had
+            ..farewell = c.farewell
             ..door = c.door
             ..print = c.print
             ..secret = c.secret;
@@ -1243,12 +1358,19 @@ class XmppTransport extends ChatTransport {
 
 typedef Mail = ({Line line, int? seq, int? hour});
 
+class _Retry {
+  final Uint8List Function() encode;
+  final Message? message;
+  final int? place;
+  _Retry(this.encode, this.message) : place = message?.place;
+}
+
 class _Letter {
   final String id, wire;
   final Uint8List sealed;
 
   /// Says the same as it is by then. Null when that does not change.
-  final Uint8List Function()? anew;
+  final _Retry? anew;
   final List<int> plain;
   final at = DateTime.now();
   _Letter(this.id, this.wire, this.sealed, this.anew, this.plain);

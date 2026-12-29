@@ -639,7 +639,9 @@ class _ChatRow extends StatelessWidget {
       MsgKind.invited => '$you${Alerts.describe(m!)}',
       MsgKind.event => m!.body,
       MsgKind.named => '$you${namedOf(m!.body)?.$2 ?? ''}',
-      MsgKind.voice || MsgKind.added => '$you${Alerts.describe(m!)}',
+      MsgKind.document ||
+      MsgKind.voice ||
+      MsgKind.added => '$you${Alerts.describe(m!)}',
     };
     return InkWell(
       onTap: onTap,

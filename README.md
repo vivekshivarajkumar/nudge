@@ -18,6 +18,10 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
+## Turning Keys 1.5 development branch
+
+Build the app and run the matching relay from this branch together. The public download below is a separate release. This is a hard cutover. Existing users must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
+
 ## What is Nudge?
 
 Nudge is for quick, warm messages. Tap a sticker to answer, double-tap to send a heart, or type a few words and send them as lettering. Your messages are locked on your phone before they leave it, and only your friend's phone can open them.
@@ -66,11 +70,11 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 **Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend and for 24 hours, so make a new one for each. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
 
-**Make a group:** tap the people icon at the top of Chats. Admins can add and remove people, make other admins and share a group link. Up to 32 people.
+**Make a group:** tap the people icon at the top of Chats. The creator owns the group. Only the owner can invite, approve requests from a shared link, remove members, change group settings or transfer ownership. Groups hold up to 32 people. Transfer before leaving to keep administration available.
 
 **Good to know**
 
-- Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, admins choose.
+- Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
 - Tap the Nudge wordmark for app themes, or the palette in a chat for a theme you both see.
 - Pin, hide, rename, reorder or merge sticker packs in the **Stickers** tab.
@@ -90,7 +94,8 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - **Hidden chats:** locked with your pattern (Argon2id) and a secret from the phone's secure storage. Which IDs are hidden stays readable, and photos and stickers are only out of sight. A longer pattern holds longer.
 - **On the phone:** chats and media are stored encrypted. Nothing protects what is on screen or in the memory of a hacked phone.
 - **Dates:** a friend can shift a message's time by up to about an hour, and further if they also control the server.
-- **Privacy settings:** read receipts, online and typing start off.
+- **Privacy defaults** in Profile control online status, last seen, typing, read and delivery receipts. All five start off. Open **Chat privacy** from a friend or group to inherit or override each one. Internal acknowledgements and automatic key renewal stay on.
+- **Files** up to 600,000 bytes can be sent in chats and groups. A copy you save outside Nudge stays there when the original disappears.
 
 Nudge's own parts, including the ratchet and groups, have not been reviewed by anybody outside, so avoid high-risk use.
 

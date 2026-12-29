@@ -149,6 +149,7 @@ class Alerts {
     MsgKind.nick => 'gave you a nickname',
     MsgKind.theme => 'changed the theme to ${m.body}',
     MsgKind.added => 'Sticker',
+    MsgKind.document => 'File',
     MsgKind.named => 'Sticker: ${namedOf(m.body)?.$2 ?? ''}',
     MsgKind.voice => switch (Voice.parse(m.body)) {
       final v? => 'Voice message ${minutes(v.length)}',

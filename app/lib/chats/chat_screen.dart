@@ -1,5 +1,6 @@
 import '../stickers/added.dart';
 import '../core/phone.dart';
+import '../core/files.dart';
 
 import 'dart:math';
 
@@ -154,6 +155,28 @@ class _ChatScreenState extends State<ChatScreen>
     });
     for (final m in run) {
       if (m.late != Late.no) _store.noticed(m);
+    }
+  }
+
+  Future<void> _attach() async {
+    _focus.unfocus();
+    final file = await Phone.pickDocument();
+    if (!mounted || file == null) return;
+    if (file case [final String raw, final Uint8List bytes]) {
+      final name = DocumentRef.clean(raw);
+      if (!await confirm(
+        context,
+        'Send $name?',
+        'Share this file with ${chat.title}? Copies saved outside Nudge will remain after messages expire.',
+        'Send',
+      )) {
+        return;
+      }
+      if (!mounted) return;
+      final sent = await _store.sendDocument(chat, name, bytes);
+      if (!sent && mounted) toast(context, 'Could not send the file');
+    } else {
+      toast(context, 'Choose a non-empty file up to 600 KB');
     }
   }
 
@@ -441,6 +464,15 @@ class _ChatScreenState extends State<ChatScreen>
                             onTap: chat.request ? null : _openFriend,
                           ),
                         ),
+                        if (Phone.android && chat.open && !chat.isDemo)
+                          IconButton(
+                            tooltip: 'Send a file',
+                            icon: Icon(
+                              Icons.attach_file,
+                              color: skin.onBackdrop,
+                            ),
+                            onPressed: _attach,
+                          ),
                         if (!chat.request) ...[
                           RoundButton.onColor(
                             Cute.search,
@@ -545,7 +577,6 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   if (chat.broken && chat.direct && !chat.request)
                     _Broken(chat, tight: _tray),
-                  if (chat.group?.question != null) _Gone(chat, tight: _tray),
                   if (chat.request)
                     _Request(chat)
                   else if (!chat.open)
@@ -804,6 +835,7 @@ class _Friend extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final here = store.isHere(chat);
+    final requests = chat.group?.requests.length ?? 0;
     return Semantics(
       button: onTap != null,
       child: GestureDetector(
@@ -840,6 +872,14 @@ class _Friend extends StatelessWidget {
                   Text(
                     chat.isDemo
                         ? 'Sample chat'
+                        : requests > 0
+                        ? requests == 1
+                              ? '1 join request'
+                              : '$requests join requests'
+                        : chat.group != null &&
+                              store.online &&
+                              store.isTyping(chat)
+                        ? 'Someone is typing…'
                         : chat.group != null && store.online
                         ? chat.open
                               ? peopleText(chat.group!.people.length)
@@ -904,36 +944,6 @@ class _Broken extends StatelessWidget {
       'New link': () => showAddFriend(context),
     },
   );
-}
-
-/// Members know that somebody is out, and the one who keeps the list does not.
-class _Gone extends StatelessWidget {
-  final Chat chat;
-  final bool tight;
-  const _Gone(this.chat, {required this.tight});
-
-  @override
-  Widget build(BuildContext context) {
-    final (who, by) = chat.group!.question!;
-    final store = StoreScope.read(context);
-    final names = [for (final m in by.take(2)) m.name];
-    final more = by.length - names.length;
-    return _Notice(
-      title: 'Is ${who.name} still in this group?',
-      text:
-          '${names.join(more > 0 ? ', ' : ' and ')}'
-          '${more > 0 ? ' and $more more' : ''} '
-          '${by.length == 1 ? 'says' : 'say'} that ${who.name} is out. Your '
-          'phone did not hear of it. Until you remove them, they get what you '
-          'write.',
-      color: context.skin.accent,
-      tight: tight,
-      actions: {
-        'Keep': () => store.keepMember(chat, who),
-        'Remove': () => store.removeMember(chat, who),
-      },
-    );
-  }
 }
 
 /// Something to decide, above the field to write in.
@@ -1363,7 +1373,9 @@ class _Bubble extends StatelessWidget {
     final big = text && isBigEmoji(m.body);
     final voice = m.kind == MsgKind.voice ? Voice.parse(m.body) : null;
     final bubble =
-        voice != null || text && video == null && gif == null && !big;
+        m.kind == MsgKind.document ||
+        voice != null ||
+        text && video == null && gif == null && !big;
     final quote = m.reply == null
         ? null
         : Quote(chat.message(m.reply!), chat, onColor: bubble && m.mine);
@@ -1399,12 +1411,15 @@ class _Bubble extends StatelessWidget {
             const SizedBox(width: 4),
             if (identical(m, chat.lastRead)) ...[
               Text(
-                'Seen',
+                chat.group == null ? 'Seen' : 'Seen by someone',
                 style: style.copyWith(color: seen, fontWeight: FontWeight.w700),
               ),
               const SizedBox(width: 3),
             ] else if (!m.read && identical(m, chat.lastDelivered)) ...[
-              Text('Delivered', style: style),
+              Text(
+                chat.group == null ? 'Delivered' : 'Delivered to someone',
+                style: style,
+              ),
               const SizedBox(width: 3),
             ],
             CuteIcon(
@@ -1506,7 +1521,32 @@ class _Bubble extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.end,
       spacing: 10,
       children: [
-        if (voice != null)
+        if (m.kind == MsgKind.document)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: m.mine ? skin.onStrong : skin.ink,
+            ),
+            icon: const Icon(Icons.save_alt),
+            label: Text(
+              DocumentRef.parse(m.body)!.name,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onPressed: () async {
+              final ref = DocumentRef.parse(m.body)!;
+              final bytes = await StoreScope.read(context).files
+                  ?.read(m.id, ref.parts);
+              if (!context.mounted) return;
+              if (bytes == null || !ref.matches(bytes)) {
+                return toast(context, 'File incomplete or unavailable');
+              }
+              final saved = await Phone.saveDocument(ref.name, bytes);
+              if (context.mounted && saved != null) {
+                toast(context, saved ? 'File saved' : 'Could not save file');
+              }
+            },
+          )
+        else if (voice != null)
           VoiceTile(m.id, voice, mine: m.mine)
         else
           LinkText(m.body, style: skin.kit.message(skin, mine: m.mine)),
@@ -1543,7 +1583,7 @@ class _Bubble extends StatelessWidget {
             EmojiView(e, size: 84, play: true),
         ],
       ),
-      MsgKind.text || MsgKind.voice => ConstrainedBox(
+      MsgKind.document || MsgKind.text || MsgKind.voice => ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width * .76,
         ),

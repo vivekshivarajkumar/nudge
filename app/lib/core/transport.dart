@@ -1,3 +1,4 @@
+import 'protocol.dart';
 import '../stickers/added.dart';
 
 import 'dart:async';
@@ -109,7 +110,7 @@ class Envelope {
   }) {
     m.leave();
     final what = {
-      'v': 1,
+      'v': wireVersion,
       'id': m.id,
       'k': m.kind.name,
       'b': m.body,
@@ -133,7 +134,7 @@ class Envelope {
   static bool _isId(Object? v) =>
       v is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(v);
 
-  static const mostHeard = 6;
+  static const mostHeard = maxHeard;
 
   /// How far a phone's clock may be off before its date is not believed.
   static const _slack = Message.slack;
@@ -182,7 +183,7 @@ class Envelope {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       final id = j['id'] as String, body = j['b'] as String;
       final kind = MsgKind.values.asNameMap()[j['k']];
-      if (j['v'] != 1 || kind == null || kind.localOnly) return null;
+      if (j['v'] != wireVersion || kind == null || kind.localOnly) return null;
       final reply = j['q'] as String?;
       if (id.length > 64 || body.length > longest) return null;
       if (reply != null && reply.length > 64) return null;
@@ -190,6 +191,10 @@ class Envelope {
       if (life == 0 || life != null && !lifetimes.contains(life)) return null;
       if (kind == MsgKind.sticker && !isSticker(body)) return null;
       if (kind == MsgKind.words && wordsOf(body) == null) return null;
+      if (kind == MsgKind.document &&
+          (!Files.isId(id) || DocumentRef.parse(body) == null)) {
+        return null;
+      }
       if (kind == MsgKind.voice) {
         if (!Files.isId(id) || Voice.parse(body) == null) return null;
       }
@@ -253,8 +258,10 @@ class Note {
   Uint8List encode() => kind == NoteKind.proof
       // So that it fits into the second length.
       ? Uint8List.fromList([..._proof, ...base64Decode(body)])
-      : utf8.encode(jsonEncode({'v': 1, 'id': id, 'k': kind.name, 'b': body}));
-  static final _proof = utf8.encode('proof\n');
+      : utf8.encode(
+          jsonEncode({'v': wireVersion, 'id': id, 'k': kind.name, 'b': body}),
+        );
+  static final _proof = utf8.encode('proof15\n');
 
   static Note? decode(String from, Uint8List plain) {
     if (plain.length > _proof.length &&
@@ -266,7 +273,9 @@ class Note {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       final id = j['id'] as String, body = j['b'] as String;
       final kind = NoteKind.values.asNameMap()[j['k']];
-      if (j['v'] != 1 || kind == null || kind == NoteKind.proof) return null;
+      if (j['v'] != wireVersion || kind == null || kind == NoteKind.proof) {
+        return null;
+      }
       return id.length > 64 || body.length > 64
           ? null
           : Note(kind, id, body, from);
@@ -347,6 +356,7 @@ abstract class ChatTransport {
 
   /// The identity that [peer] knows this phone by. Everybody has another one.
   Account? mine(String peer) => null;
+  Account? groupIdentity(String chat) => null;
 
   /// What the ID of a friend stands for, once that is known here.
   IdCard? card(String peer) => null;
@@ -397,6 +407,9 @@ abstract class ChatTransport {
   late Future<void> Function(String to, String from, Map<String, dynamic> words)
   onGroup;
 
+  late void Function(String me, Note note) onLive;
+  void sendLive(String me, String peer, Note note) {}
+
   /// The messages from [from] that have this [Message.doubt] were from them.
   late Future<void> Function(String to, String from, String doubt) onCertain;
 
@@ -425,6 +438,7 @@ abstract class ChatTransport {
 
   /// Null without a connection.
   Future<Invite?> groupLink(String chat, {required bool once}) async => null;
+  void answerRequest(String link, String peer, Map<String, dynamic> words) {}
   Future<void> dropLinks(String chat, {String? only}) async {}
 
   /// Who this phone hears from in the group.
@@ -441,7 +455,7 @@ abstract class ChatTransport {
     String peer,
     String tag,
     Uint8List Function() plain, {
-    bool again = false,
+    Message? message,
   }) {}
 
   final online = ValueNotifier(false);

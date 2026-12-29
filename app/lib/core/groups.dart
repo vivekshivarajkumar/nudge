@@ -1,3 +1,5 @@
+import 'protocol.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,15 +9,13 @@ import 'ageing.dart';
 import 'crypto.dart' show IdCard;
 import 'identity.dart';
 import 'mailbox.dart' show Contact, groupDoor;
-import 'models.dart' show newId;
-import 'transport.dart' show Envelope;
 
 /// What a group is called until its first list is here.
 const newGroup = 'New group';
 
 /// In order of what they may do. Somebody who is [gone] stays on the list, so
 /// that an old list cannot bring them back, and their words keep a name.
-enum Role { gone, member, admin }
+enum Role { gone, member, owner }
 
 /// Somebody in a group, by the ID they have in this group only.
 class Member {
@@ -30,7 +30,7 @@ class Member {
   /// Goes up with every change of [role]. The higher one counts.
   int rev;
 
-  /// Since when. The one who is an admin the longest settles differences.
+  /// Join time, for display order only.
   final int at;
 
   /// The fingerprint of the public key in their mailbox, which others start
@@ -42,6 +42,11 @@ class Member {
 
   /// A drawn picture. Photos stay between friends.
   String? face;
+  // Local only. Never serialised into a membership list.
+  String? told, proof;
+  bool verified = false, verifiedMe = false;
+  DateTime? verifiedAt;
+  DateTime? lastSeen;
 
   Member(
     this.id, {
@@ -57,20 +62,20 @@ class Member {
 
   bool get isIn => role != Role.gone;
 
-  /// Being out is final. Whoever is asked again comes in under another ID.
-  /// Two admins at once: taking away beats giving.
-  bool beats(Member o) => isIn != o.isIn
-      ? o.isIn
-      : rev != o.rev
-      ? rev > o.rev
-      : role.index < o.role.index;
-
   /// [all] is for this phone. Of somebody who is out, others only need to know
   /// that. Those who met them have the name, and nobody new has to hear it.
   Map<String, dynamic> toJson({bool all = false}) => {
     // The ID follows from the card.
     if (card case final c? when isIn || all) 'c': '$c' else 'id': id,
     if (isIn || all) 'n': name,
+    if (all) ...{
+      'proof': ?proof,
+      if (verified) 'verified': true,
+      if (verifiedMe) 'vm': true,
+      'va': ?verifiedAt?.millisecondsSinceEpoch,
+    },
+    if (all) 'told': ?told,
+    if (all) 'ls': ?lastSeen?.millisecondsSinceEpoch,
     'r': role.index,
     'v': rev,
     'at': at,
@@ -80,6 +85,18 @@ class Member {
       'f': ?face,
     },
   };
+
+  factory Member.local(Map<String, dynamic> j) => Member.fromJson(j)
+    ..told = j['told']
+    ..lastSeen = j['ls'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(j['ls'])
+    ..verified = j['verified'] == true
+    ..verifiedMe = j['vm'] == true
+    ..verifiedAt = j['va'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(j['va'])
+    ..proof = j['proof'];
 
   /// Throws when it is not one.
   factory Member.fromJson(Map<String, dynamic> j) {
@@ -98,6 +115,7 @@ class Member {
         pv < 1 ||
         pv > 1 << 40 ||
         at < 0 ||
+        (j['f'] != null && (j['f'] as String).length > 64) ||
         (print != null && print.length != 32)) {
       throw const FormatException('Not a member');
     }
@@ -144,10 +162,17 @@ class Outgoing {
 /// phone keeps this one, and writes to each member through the ratchet it has
 /// with them.
 ///
-/// Admins send the whole list whenever they change something. Phones take it
-/// from admins only, person by person, so that two changes at the same moment
-/// both count.
+/// Only the owner advances the snapshot revision. A departure is final
+/// for that group identity, even before the owner has seen it.
 class Group {
+  int revision;
+  final Map<String, String> departures = {};
+  final List<Map<String, dynamic>> transfers = [];
+
+  // The original, authenticated handoff may expire in the relay before the
+  // successor reconnects. Keep one copy until the next owner snapshot.
+  Map<String, dynamic>? handoff;
+
   static const most = 32;
 
   /// The ID of this phone in this group. Empty while waiting to be let in.
@@ -171,15 +196,25 @@ class Group {
   /// The link this phone came in with, so that opening it again finds the chat.
   final String? cameBy;
 
-  /// The link that lets anybody in, for as long as this phone is an admin.
+  /// The link that lets anybody in, for as long as this phone is the owner.
   String? link;
+  bool review = false;
+  final Map<String, Member> requests = {};
+  final Set<String> declined = {};
+
+  void clearLink() {
+    link = null;
+    review = false;
+    requests.clear();
+    declined.clear();
+  }
 
   final List<Outgoing> outbox;
 
   /// The newest message of yours that the server has for each of them.
   final Map<String, String> sentLast = {};
 
-  /// What others wrote here, by message: [Envelope.print]. Members compare it,
+  /// What others wrote here, by message: the message digest. Members compare it,
   /// so that nobody can write different things to different people.
   final Map<String, String> prints = {};
   static const _mostPrints = 64;
@@ -192,7 +227,7 @@ class Group {
     if (prints.length > _mostPrints) prints.remove(prints.keys.first);
     if (!byAll) return;
     shared.add(id);
-    if (shared.length > Envelope.mostHeard) shared.removeAt(0);
+    if (shared.length > maxHeard) shared.removeAt(0);
   }
 
   /// The [everybody] that was the same on somebody else's phone.
@@ -201,11 +236,12 @@ class Group {
   /// Who is in, without their keys: those change every week, and everybody says
   /// so themself.
   String get everybody =>
-      '${sha256.convert(utf8.encode([for (final m in _byId) m.id].join()))}'
+      '${sha256.convert(utf8.encode([for (final m in _byId) '${m.id}${m.role.index}'].join()))}'
           .substring(0, 16);
 
   Group({
     this.me = '',
+    this.revision = 1,
     this.name = '',
     this.nameRev = 1,
     this.key,
@@ -234,9 +270,10 @@ class Group {
 
   Member? get myself => members[me];
   bool get isIn => joining == null && (myself?.isIn ?? false);
-  bool get isAdmin => myself?.role == Role.admin;
+  bool get isOwner => isIn && owner?.id == me;
+  Member? get owner =>
+      members.values.where((m) => m.role == Role.owner).singleOrNull;
 
-  /// Everybody who is in, admins first, then by how long they have been here.
   List<Member> get people => members.values.where((m) => m.isIn).toList()
     ..sort(
       (a, b) => a.role != b.role
@@ -249,54 +286,17 @@ class Group {
   Iterable<Member> get others => people.where((m) => m.id != me);
   bool get full => people.length >= most;
 
-  /// The admin whose list counts when two phones cannot agree.
-  Member? get keeper => people.where((m) => m.role == Role.admin).firstOrNull;
-
-  /// Whether this phone may take a role away. Between admins only from those
-  /// who came later. So two of them can never do it to each other at the same
-  /// moment, after which nobody could say who is still one.
-  bool mayChange(Member m) {
-    final mine = myself;
-    if (mine == null || !isAdmin || !m.isIn || m.id == me) return false;
-    return m.role != Role.admin ||
-        (mine.at != m.at ? mine.at < m.at : mine.id.compareTo(m.id) < 0);
-  }
-
-  /// Members who say that somebody is out who is in here, by who that is. Their
-  /// word is not enough, so the [keeper] is asked.
-  final Map<String, Set<String>> claims = {};
-
-  /// Who the keeper wants to keep all the same.
-  final Set<String> kept = {};
-
-  /// What to ask: who may be out, and who says so.
-  (Member, List<Member>)? get question {
-    if (!isIn || keeper?.id != me) return null;
-    for (final MapEntry(key: id, value: by) in claims.entries) {
-      final m = members[id];
-      if (m == null || !m.isIn || id == me || kept.contains(id)) continue;
-      final who = [
-        for (final o in others)
-          if (by.contains(o.id) && o.id != id) o,
-      ];
-      if (who.isNotEmpty) return (m, who);
-    }
-    return null;
-  }
-
-  /// The newest who are out, for an admin who may not know.
-  List<String> get goners {
-    final out = [
-      for (final m in members.values)
-        if (!m.isIn) m.id,
-    ];
-    return out.sublist(out.length > 20 ? out.length - 20 : 0);
-  }
+  bool mayChange(Member m) =>
+      isOwner &&
+      identical(members[m.id], m) &&
+      m.role == Role.member &&
+      m.id != me;
 
   /// The same on two phones that agree on everything.
   String get stamp {
     final all = people..sort((a, b) => a.id.compareTo(b.id));
     final text = jsonEncode([
+      revision,
       name,
       nameRev,
       if (key case final k?) base64Encode(k),
@@ -309,23 +309,25 @@ class Group {
 
   static List<int> _known(Member m) => sha256
       .convert(
-        utf8.encode('${m.id}\n${base64Encode(m.print ?? const [])}\n${m.at}\n'),
+        utf8.encode(
+          '${m.id}\n${base64Encode(m.print ?? const [])}\n${m.at}\n${m.role.index}\n',
+        ),
       )
       .bytes;
 
   List<Member> get _byId => people..sort((a, b) => a.id.compareTo(b.id));
 
-  /// About the IDs and the lasting keys of everybody who is in. An admin with
+  /// About the IDs and the lasting keys of everybody who is in. The owner with
   /// a changed app can give two members different lists, and sit between them.
   /// Then this is not the same on their phones.
   Uint8List get _proof => Uint8List.fromList(
     sha256.convert([
-      ...utf8.encode('nudge-group-code-v1\n'),
+      ...utf8.encode('nudge-group-code-v15\n'),
       for (final m in _byId) ..._known(m),
     ]).bytes,
   );
 
-  /// To read out: twelve times five digits. Long enough that an admin cannot
+  /// To read out: twelve times five digits. Long enough that the owner cannot
   /// try keys until two different lists have the same one.
   String get code {
     final p = sha512.convert(_proof).bytes;
@@ -336,7 +338,7 @@ class Group {
     ].join(' ');
   }
 
-  static const _codeTag = 'nudge-group-v1:';
+  static const _codeTag = 'nudge-group-v15:';
 
   /// To scan. After the proof comes a bit of everybody, which only helps to
   /// say who is not the same.
@@ -371,7 +373,7 @@ class Group {
   }
 
   /// How many who are out a list still names, so that it fits in one message.
-  static const _mostGone = 150;
+  static const _mostGone = 80;
 
   /// How [m] is reached. Whoever has something to say first starts.
   Contact contact(Member m) => Contact(
@@ -385,6 +387,7 @@ class Group {
   /// as they have no way left to do so.
   Contact farewell(Member m, Uint8List key) => Contact(
     door: groupDoor(key, m.id),
+    farewell: true,
     card: m.card,
     print: m.print,
     secret: key,
@@ -396,9 +399,9 @@ class Group {
     keyRev += 1;
   }
 
-  /// What admins send. [settle] is for the [keeper], when no other way is left
-  /// to agree.
-  Map<String, dynamic> list({bool settle = false}) => {
+  /// A complete snapshot. A late recipient may skip intermediate revisions.
+  Map<String, dynamic> list() => {
+    'rev': revision,
     'o': 'list',
     'n': name,
     'nr': nameRev,
@@ -416,7 +419,6 @@ class Group {
               .take(_mostGone))
         m.toJson(),
     ],
-    if (settle) 'x': 1,
   };
 
   void change(Member m, Role role) {
@@ -425,107 +427,110 @@ class Group {
       ..rev += 1;
   }
 
-  /// Takes a list from [from]. False when it changes nothing, or they are not
-  /// allowed to. Throws when it is damaged.
-  bool take(String from, Map<String, dynamic> list) {
-    // Whoever let this phone in is not on a list here yet. They are the owner
-    // of the link that was opened.
-    if (myself != null || from != joining) {
-      if (members[from]?.role != Role.admin) return false;
-    }
-    final before = stamp;
-    var renewed = false;
-    final secret = base64Decode(list['s'] as String), sr = list['sr'] as int;
-    if (secret.length != 16 || sr < 1 || sr > 1 << 40) return false;
-    final hours = list['lh'] as int, lr = list['lv'] as int;
-    if (!lifetimes.contains(hours) || lr < 1 || lr > 1 << 40) return false;
-    final title = cleanTitle(list['n'] as String), rev = list['nr'] as int;
-    final all = [for (final j in list['m'] as List) Member.fromJson(j)];
-    // Nobody could write to them.
-    if (all.any((m) => m.isIn && m.card == null)) return false;
-    // The keeper may have missed something. So their list settles what is open,
-    // but never lets anybody back in, or gives back a power or an old secret.
+  /// Only the link may bootstrap a group. After that the authenticated
+  /// pairwise sender must be the current owner. Validate before mutation.
+  bool take(String from, Map<String, dynamic> list, {String? successor}) {
     final first = myself == null;
-    final settle = !first && list['x'] != null && from == keeper?.id;
-    if (all.length > most * 20 || title.isEmpty || rev < 1) return false;
-    if (first) {
-      // Nobody new has to hear who they were.
-      for (final m in all.where((m) => !m.isIn)) {
-        m.name = newFriend;
-      }
+    if (first ? from != joining : !isIn || owner?.id != from) return false;
+    final next = list['rev'];
+    if (next is! int ||
+        next < 1 ||
+        next > 1 << 40 ||
+        !first && next <= revision) {
+      return false;
     }
-    if (settle || first) {
-      final ids = {for (final m in all) m.id};
-      if (!ids.contains(me)) return false;
-      members.removeWhere((id, m) => m.isIn && !ids.contains(id));
+    final secret = base64Decode(list['s'] as String), sr = list['sr'] as int;
+    final hours = list['lh'] as int, lr = list['lv'] as int;
+    final title = cleanTitle(list['n'] as String), nr = list['nr'] as int;
+    if (secret.length != 16 ||
+        title.isEmpty ||
+        !lifetimes.contains(hours) ||
+        [sr, lr, nr].any((n) => n < 1 || n > 1 << 40)) {
+      return false;
+    }
+    if (!first &&
+        (sr < keyRev ||
+            nr < nameRev ||
+            lr < lifeRev ||
+            sr == keyRev && list['s'] != base64Encode(key!) ||
+            nr == nameRev && title != name ||
+            lr == lifeRev && hours != life)) {
+      return false;
+    }
+    final raw = list['m'] as List;
+    if (raw.length > most + _mostGone) return false;
+    final all = [for (final j in raw) Member.fromJson(j)];
+    final current = all.where((m) => m.isIn).toList();
+    final authority = current.where((m) => m.role == Role.owner).singleOrNull;
+    final ids = {for (final m in current) m.id};
+    if (authority == null ||
+        !ids.contains(me) ||
+        current.length > most ||
+        {for (final m in all) m.id}.length != all.length ||
+        current.any((m) => m.card == null || m.print == null) ||
+        (first ? authority.id == me : authority.id != (successor ?? from)) ||
+        (successor != null && !ids.contains(from))) {
+      return false;
+    }
+    if (!first && people.any((m) => !ids.contains(m.id)) && sr <= keyRev) {
+      return false;
+    }
+    for (final mine in people) {
+      if (!ids.contains(mine.id)) change(mine, Role.gone);
     }
     for (final m in all) {
       final mine = members[m.id];
       if (mine == null) {
+        if (!m.isIn) {
+          m.name = newFriend;
+          m.face = null;
+          m.card = null;
+          m.print = null;
+        }
         members[m.id] = m;
       } else {
-        final less = m.role.index <= mine.role.index;
-        if (m.beats(mine) || settle && less) {
+        // A signed departure can arrive before the owner's next snapshot.
+        if (mine.isIn || !m.isIn) {
           mine
             ..role = m.role
             ..rev = m.rev;
         }
-        // Nobody else knows better which key waits in the mailbox here.
-        if (mine.isIn && m.id != me) {
-          if (m.print case final print?
-              when mine.print == null || m.printRev > mine.printRev) {
-            mine
-              ..print = print
-              ..printRev = m.printRev;
-            renewed = true;
-          }
+        if (mine.isIn &&
+            m.id != me &&
+            (mine.print == null || m.printRev > mine.printRev)) {
+          mine
+            ..print = m.print
+            ..printRev = m.printRev;
         }
-        // Names are not taken over later: nobody turns into somebody else.
         if (mine.name == newFriend) mine.name = m.name;
         mine.card ??= m.card;
         mine.face ??= m.face;
       }
     }
-    if (first ||
-        settle ||
-        rev > nameRev ||
-        rev == nameRev && title.compareTo(name) < 0) {
-      name = title;
-      nameRev = rev;
-    }
-    // Of two changes at the same moment, the one that keeps less.
-    if (first ||
-        settle ||
-        lr > lifeRev ||
-        lr == lifeRev && lifetimes.indexOf(hours) < lifetimes.indexOf(life)) {
-      life = hours;
-      lifeRev = lr;
-    }
-    if (key == null ||
-        sr > keyRev ||
-        sr == keyRev && (settle || _text(secret).compareTo(_text(key!)) < 0)) {
-      key = secret;
-      keyRev = sr;
-    }
-    return stamp != before || renewed;
+    name = title;
+    nameRev = nr;
+    life = hours;
+    lifeRev = lr;
+    key = secret;
+    keyRev = sr;
+    handoff = null;
+    revision = next;
+    return true;
   }
 
-  static String _text(Uint8List key) => base64Encode(key);
-
-  /// Everybody can say for themself that they leave. Every phone works out the
-  /// same next admin when that was the last one.
   bool leave(String id) {
     final m = members[id];
     if (m == null || !m.isIn) return false;
     change(m, Role.gone);
-    if (people case [final next, ...] when keeper == null) {
-      change(next, Role.admin);
-    }
     return true;
   }
 
   Map<String, dynamic> toJson() => {
     'me': me,
+    'rev': revision,
+    'handoff': ?handoff,
+    if (transfers.isNotEmpty) 'transfers': transfers,
+    if (departures.isNotEmpty) 'departures': departures,
     'n': name,
     'nr': nameRev,
     if (key case final k?) 's': base64Encode(k),
@@ -536,18 +541,16 @@ class Group {
     'j': ?joining,
     'cb': ?cameBy,
     'l': ?link,
+    if (review) 'review': true,
+    if (requests.isNotEmpty)
+      'requests': [for (final m in requests.values) m.toJson()],
+    if (declined.isNotEmpty) 'declined': declined.toList(),
     'cc': ?compared,
     if (sentLast.keys.any((id) => members[id]?.isIn ?? false))
       'sl': {
         for (final MapEntry(:key, :value) in sentLast.entries)
           if (members[key]?.isIn ?? false) key: value,
       },
-    if (claims.isNotEmpty)
-      'cl': {
-        for (final MapEntry(:key, :value) in claims.entries)
-          key: value.toList(),
-      },
-    if (kept.isNotEmpty) 'kp': kept.toList(),
     if (prints.isNotEmpty) 'pr': prints,
     if (shared.isNotEmpty) 'sh': shared,
     if (outbox.isNotEmpty)
@@ -565,10 +568,11 @@ class Group {
   factory Group.fromJson(Map<String, dynamic> j) =>
       Group(
           me: j['me'],
+          revision: j['rev'] ?? 1,
           name: j['n'],
           nameRev: j['nr'],
           members: {
-            for (final m in (j['m'] as List).map((m) => Member.fromJson(m)))
+            for (final m in (j['m'] as List).map((m) => Member.local(m)))
               m.id: m,
           },
           joining: j['j'],
@@ -590,12 +594,22 @@ class Group {
               ),
           ],
         )
+        ..handoff = j['handoff']
+        ..review = j['review'] == true
+        ..requests.addEntries(
+          (j['requests'] as List? ?? const []).map((raw) {
+            final m = Member.fromJson(raw);
+            return MapEntry(m.id, m);
+          }),
+        )
+        ..declined.addAll(List<String>.from(j['declined'] ?? const []))
         ..sentLast.addAll(Map.from(j['sl'] ?? const {}))
-        ..claims.addAll({
-          for (final MapEntry(:key, :value) in (j['cl'] as Map? ?? {}).entries)
-            key as String: Set<String>.from(value),
-        })
-        ..kept.addAll(List.from(j['kp'] ?? const []))
+        ..transfers.addAll(
+          List<Map<String, dynamic>>.from(j['transfers'] ?? const []),
+        )
+        ..departures.addAll(
+          Map<String, String>.from(j['departures'] ?? const {}),
+        )
         ..prints.addAll(Map.from(j['pr'] ?? const {}))
         ..shared.addAll(List.from(j['sh'] ?? const []));
 }
@@ -615,7 +629,9 @@ bool wroteIt(String from, String id) =>
 Map<String, dynamic>? groupWords(List<int> plain) {
   try {
     final j = jsonDecode(utf8.decode(plain));
-    return j is Map<String, dynamic> && j['k'] == 'group' && j['v'] == 1
+    return j is Map<String, dynamic> &&
+            j['k'] == 'group' &&
+            j['v'] == wireVersion
         ? j
         : null;
   } on FormatException {

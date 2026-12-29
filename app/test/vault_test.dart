@@ -136,6 +136,7 @@ void main() {
 
   test('without the pattern nothing of a hidden chat can be read', () async {
     final s = await start();
+    s.saveProfile((p) => p.setDefault(Activity.delivery, true));
     final id = person(), c = s.addFriend(inviteOf(id))!;
     await hear(id, 'the secret garden');
     s.send(c, MsgKind.text, 'my secret answer');
@@ -189,7 +190,7 @@ void main() {
     line.onStored(mine);
     await hear(id, 'two', id: 'b' * 32);
     await hear(id, 'two', id: 'b' * 32);
-    s.saveProfile((p) => p.shareSeen = true);
+    s.saveProfile((p) => p.activity.addAll(Activity.values));
     Future<void> note(NoteKind k, String body) =>
         line.onNote(Note(k, newId(), body, id));
     await note(NoteKind.seen, mine);

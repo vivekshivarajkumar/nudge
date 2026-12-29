@@ -6,6 +6,10 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted messa
     npm start     # listens on 127.0.0.1:5280
     npm test
 
+## Turning Keys 1.5
+
+Run with a fresh relay database or a new Worker namespace and the matching client. No legacy compatibility or automatic conversion is provided. Both unsigned endpoints require `x-nudge-version: 15`. Authentication, the encrypted stanza namespace and link format have changed. See the [protocol](../docs/turning-keys-1.5.md).
+
 ## How it works
 - **Sign-in:** an ID is a public key. The server sends a random challenge and the phone signs it. There are no passwords or phone numbers to steal.
 - **Messages:** sealed on the phone. The server cannot read them. It stores each one until the receiving phone confirms it has saved it, then deletes it.
@@ -54,8 +58,8 @@ It has its own sign-in mechanism and no rosters, presence, groups or federation,
 - The Node version runs as one process. Growing past one machine means replacing `Router` and `Queue` with shared versions.
 - The server sees who receives mail, when, roughly how much, and from which network address. It is never told the sender. Each phone keeps one connection per friend and group open, so somebody who watches the addresses can guess which mailboxes belong together.
 - Behind your own proxy, pass on `/send` as well as `/ws`. Do not log request headers: `x-nudge-door` is a key.
-- Update the server before the app. This version and apps up to 1.5.0 cannot talk to each other.
+- Switch the relay and clients together. Clients must support Turning Keys 1.5.
 - Phones on one address may open 500 connections. Set `MAX_PER_IP` for more.
 - Mailbox IDs are stored hashed. Someone who knows an ID can still look for it. Beside each message is a short tag of the key it came with, so the server can tell one writer's messages in a mailbox from another's. Cloudflare uses the mailbox ID for routing. No IP addresses are stored.
-- Messages that wait for apps up to 1.5.0 cannot be collected any more after the update. They are deleted once they are too old. Mailboxes that no phone opens for six months are forgotten.
+- Old clients cannot collect pending mail after cutover. They are deleted once they are too old. Mailboxes that no phone opens for six months are forgotten.
 - Acknowledgement deletes the row. Pending messages default to three days. Set `QUEUE_DAYS` to override. Timestamps round down to the hour, the phone is told that hour, and expiration runs on a schedule. The Worker sweeps daily, so delivery and deletion times can vary.

@@ -2,6 +2,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:nudge/core/crypto.dart' show Seen;
+import 'package:nudge/core/files.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/groups.dart';
@@ -54,16 +58,6 @@ void main() {
     await up.future.timeout(const Duration(seconds: 10));
   });
   tearDown(() async {
-    expect(slips, isEmpty, reason: 'sent under another ID');
-    expect(
-      // A list with the first answer, which has a check, takes the second.
-      {4096, 8192}.containsAll(Wire.sizes),
-      isTrue,
-      reason: 'lengths ${Wire.sizes.toSet()}',
-    );
-    Wire.sizes.clear();
-    slips.clear();
-    inGroups.clear();
     for (final p in people) {
       p.store.transport?.dispose();
       await p.wire.stop();
@@ -72,6 +66,16 @@ void main() {
     server.kill();
     await server.exitCode;
     dir.deleteSync(recursive: true);
+    expect(slips, isEmpty, reason: 'sent under another ID');
+    expect(
+      // A list with the first answer, which has a check, takes the second.
+      {4096, 8192, 16384}.containsAll(Wire.sizes),
+      isTrue,
+      reason: 'lengths ${Wire.sizes.toSet()}',
+    );
+    Wire.sizes.clear();
+    slips.clear();
+    inGroups.clear();
   });
 
   /// Members must never hear from an ID that others know a phone by.
@@ -89,6 +93,7 @@ void main() {
   Future<Person> person(String name) async {
     final p = Person();
     await p.start(name);
+    p.store.saveProfile((profile) => profile.activity.clear());
     people.add(p); // not before, as [watch] asks everybody
     watch(p);
     return p;
@@ -103,7 +108,7 @@ void main() {
 
   /// Through the link, as somebody would who got it from a friend.
   Future<void> enter(Person admin, Person p) async {
-    final link = await admin.store.groupLink(admin.g);
+    final link = await admin.store.groupLink(admin.g, review: false);
     await p.store.joinGroup(Invite.parse(link!)!);
   }
 
@@ -156,6 +161,157 @@ void main() {
       }
     }
   }
+
+  test(
+    'reviewed links disclose no membership before the owner approves',
+    () async {
+      final a = await person('Asha'),
+          b = await person('Ravi'),
+          c = await person('Meena');
+      await a.store.createGroup('Team', []);
+      final link = Invite.parse((await a.store.groupLink(a.g, review: true))!)!;
+      await b.store.joinGroup(link);
+      final g = a.g.group!;
+      await until(() => g.requests.length == 1, 'pending request');
+      expect(b.g.group!.key, isNull);
+      expect(g.people, hasLength(1));
+      expect(jsonEncode(g.list()), isNot(contains('Ravi')));
+      await a.store.reviewRequest(a.g, g.requests.values.single, allow: true);
+      await all([a, b], 2);
+      await c.store.joinGroup(link);
+      await until(() => g.requests.length == 1, 'second request');
+      await a.store.reviewRequest(a.g, g.requests.values.single, allow: false);
+      await until(() => c.g.group!.joining == null, 'declined');
+      expect(c.g.group!.key, isNull);
+      expect(g.people, hasLength(2));
+    },
+  );
+
+  test(
+    'private activity and individual verification stay inside the group',
+    () async {
+      final a = await person('Asha'), b = await person('Ravi');
+      await befriend(a, b);
+      a.store.saveProfile((p) => p.defaultHours = 168);
+      await a.store.createGroup('Team', []);
+      await enter(a, b);
+      await all([a, b], 2);
+      expect(b.g.life, 168);
+      expect(a.chat(b)!.life, 24);
+      await say(a, [b], 'hello');
+      await say(b, [a], 'hi');
+      a.store.open(a.g);
+      b.store.open(b.g);
+      await quiet();
+      expect(a.store.isHere(a.g), isFalse);
+      expect(a.g.lastRead, isNull);
+      expect(a.g.lastDelivered, isNull);
+      for (final p in [a, b]) {
+        p.store.setPreference(p.g, Activity.typing, Preference.enabled);
+      }
+      b.store.typing(b.g);
+      await until(() => a.store.isTyping(a.g), 'group typing');
+      expect(a.store.isHere(a.g), isFalse);
+      expect(a.store.isTyping(a.chat(b)!), isFalse);
+      b.store.setPreference(b.g, Activity.delivery, Preference.enabled);
+      await say(a, [b], 'delivery only');
+      await until(
+        () => a.g.lastDelivered?.body == 'delivery only',
+        'delivered',
+      );
+      expect(a.g.lastRead, isNull);
+      b.store.setPreference(b.g, Activity.delivery, Preference.disabled);
+      b.store.setPreference(b.g, Activity.read, Preference.enabled);
+      await say(a, [b], 'read');
+      await until(() => a.g.lastRead?.body == 'read', 'read');
+      expect(b.chat(a)!.shares(Activity.read, b.store.profile), isFalse);
+      b.store.showMemberCode(b.g, b.of(a));
+      await until(() => a.of(b).proof != null, 'member verification proof');
+      final code = b.store
+          .memberIdentity(b.g, b.of(a))!
+          .contactCode(a.g.group!.me);
+      expect(await a.store.verifyMember(a.g, a.of(b), code), Seen.right);
+      await until(() => b.of(a).verifiedMe, 'verified by member');
+      expect(a.of(b).verified, isTrue);
+      expect(a.chat(b)!.verified, isFalse);
+      expect(jsonEncode(a.g.group!.list()), isNot(contains('verified')));
+      a.store.closeChat();
+      b.store.closeChat();
+    },
+  );
+
+  test('only the initiator seeds the shared lifetime, then direct overrides persist', () async {
+    final a = await person('Asha'), b = await person('Ravi');
+    b.store.saveProfile((p) => p.defaultHours = 168);
+    await befriend(a, b);
+    final ab = a.chat(b)!, ba = b.chat(a)!;
+    await until(() => ab.life == 168 && !ba.lifetime.pending, 'initial policy');
+    b.store.saveProfile((p) => p.defaultHours = 0);
+    expect(ba.life, 168);
+    a.store.setLife(ab, 24);
+    await until(() => ba.life == 24 && !ab.lifetime.pending, 'agreed change');
+    b.store.setPreference(ba, Activity.delivery, Preference.enabled);
+    a.store.send(ab, MsgKind.text, 'delivered quietly');
+    await until(() => ab.last!.delivered, 'delivery override');
+    expect(ab.last!.read, isFalse);
+    expect(a.store.isHere(ab), isFalse);
+  });
+
+  test(
+    'owner departure freezes administration and leaves messaging available',
+    () async {
+      final a = await person('Asha'),
+          b = await person('Ravi'),
+          c = await person('Meena');
+      await a.store.createGroup('Team', []);
+      await enter(a, b);
+      await enter(a, c);
+      await all([a, b, c], 3);
+      a.store.leaveGroup(a.g);
+      await all([b, c], 2);
+      for (final p in [b, c]) {
+        expect(p.g.group!.owner, isNull);
+        expect(await p.store.groupLink(p.g, review: false), isNull);
+        p.store.renameGroup(p.g, 'denied');
+        p.store.setLife(p.g, 0);
+        expect((p.g.title, p.g.life), ('Team', 24));
+      }
+      await say(b, [c], 'still here');
+      c.store.leaveGroup(c.g);
+      await all([b], 1);
+    },
+  );
+
+  test(
+    'a document travels in encrypted parts and is checked on receipt',
+    () async {
+      final a = await person('Asha'), b = await person('Ravi');
+      await befriend(a, b);
+      a.store.files = Files(Directory('${dir.path}/a'), a.account);
+      b.store.files = Files(Directory('${dir.path}/b'), b.account);
+      final bytes = Uint8List(partSize + 5)..last = 123;
+      expect(
+        await a.store.sendDocument(a.chat(b)!, 'notes.bin', bytes),
+        isTrue,
+      );
+      await until(() => b.chat(a)!.last?.kind == MsgKind.document, 'document');
+      final m = b.chat(a)!.last!, ref = DocumentRef.parse(m.body)!;
+      final got = (await b.store.files!.read(m.id, ref.parts))!;
+      expect(ref.matches(got), isTrue);
+      expect(Wire.sizes.where((n) => n > 4096), [45056, 45056]);
+      Wire.sizes.clear();
+      got[0] ^= 1;
+      expect(ref.matches(got), isFalse);
+      expect(
+        await a.store.sendDocument(
+          a.chat(b)!,
+          'too big',
+          Uint8List(DocumentRef.limit + 1),
+        ),
+        isFalse,
+      );
+    },
+  );
 
   test('friends are asked, come in, and everybody hears everybody', () async {
     final a = await person('Asha');
@@ -250,7 +406,9 @@ void main() {
           () => !old.group!.isIn && g.group!.others.isEmpty,
           'out $n',
         );
-        final link = Invite.parse((await a.store.groupLink(g))!)!;
+        final link = Invite.parse(
+          (await a.store.groupLink(g, review: false))!,
+        )!;
         h = (await b.store.joinGroup(link))!;
         expect(h.id, isNot(old.id));
         await until(() => h.group!.isIn, 'back in $n');
@@ -271,8 +429,8 @@ void main() {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
     await a.store.createGroup('Trip', []);
-    final link = (await a.store.groupLink(a.g))!;
-    expect(await a.store.groupLink(a.g), link);
+    final link = (await a.store.groupLink(a.g, review: false))!;
+    expect(await a.store.groupLink(a.g, review: false), link);
     await b.store.joinGroup(Invite.parse(link)!);
     await b.store.joinGroup(Invite.parse(link)!); // tapped twice
     expect(b.groups, hasLength(1));
@@ -310,7 +468,7 @@ void main() {
     }
     await d.restart();
     await say(d, [a, c], 'hello from me');
-    final old = (await a.store.groupLink(a.g))!;
+    final old = (await a.store.groupLink(a.g, review: false))!;
     await a.store.resetGroupLink(a.g);
     final e = await person('Esha');
     await e.store.joinGroup(Invite.parse(old)!);
@@ -318,22 +476,22 @@ void main() {
     expect(a.g.group!.people, hasLength(3));
   });
 
-  test('admins make admins, and the last one passes it on', () async {
+  test('only the owner can transfer authority, explicitly', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
     await a.store.createGroup('Trip', []);
     await enter(a, b);
     await enter(a, c);
     await all([a, b, c], 3);
-    // Not an admin yet: nothing happens.
+    // Not the owner yet: nothing happens.
     b.store.removeMember(b.g, b.of(c));
     b.store.renameGroup(b.g, 'Mine');
-    expect(await b.store.groupLink(b.g), isNull);
+    expect(await b.store.groupLink(b.g, review: false), isNull);
     expect(b.g.group!.people, hasLength(3));
 
-    a.store.setAdmin(a.g, a.of(b), true);
-    await until(() => b.g.group!.isAdmin, 'Ravi is an admin');
-    expect(b.says.last, 'You are an admin now');
+    await a.store.transferOwnership(a.g, a.of(b));
+    await until(() => b.g.group!.isOwner, 'Ravi is the owner');
+    expect(b.says.last, 'You own this group now');
     b.store.renameGroup(b.g, 'Goa 2027');
     await until(
       () => c.g.title == 'Goa 2027' && a.g.title == 'Goa 2027',
@@ -343,13 +501,14 @@ void main() {
     await enter(b, d);
     await all([a, b, c, d], 4);
     await say(d, [a, b, c], 'hi all');
-    a.store.setAdmin(a.g, a.of(b), false);
-    await until(() => !b.g.group!.isAdmin, 'no admin any more');
+    expect(a.g.group!.isOwner, isFalse);
+    a.store.renameGroup(a.g, 'No longer allowed');
+    expect(a.g.title, 'Goa 2027');
     a.store.leaveGroup(a.g);
     await all([b, c, d], 3);
-    final admins = b.g.group!.people.where((m) => m.role == Role.admin);
-    expect(admins.single.name, 'Ravi', reason: 'the longest one here');
-    expect(b.g.group!.isAdmin, isTrue);
+    final admins = b.g.group!.people.where((m) => m.role == Role.owner);
+    expect(admins.single.name, 'Ravi', reason: 'explicit transfer');
+    expect(b.g.group!.isOwner, isTrue);
     expect(a.g.group!.isIn, isFalse);
     await say(c, [b, d], 'still here');
     expect(a.has('still here'), isFalse);
@@ -400,9 +559,9 @@ void main() {
     await c.wire.cut();
     await until(() => !c.store.online, 'away');
     a.store.send(a.g, MsgKind.text, 'one');
-    a.store.setAdmin(a.g, a.of(b), true);
-    await until(() => b.g.group!.isAdmin, 'admin');
-    // Meena is let in on this by somebody she does not know is an admin.
+    await a.store.transferOwnership(a.g, a.of(b));
+    await until(() => b.g.group!.isOwner, 'admin');
+    // Meena is let in on this by somebody she does not know is the owner.
     final d = await person('Divya');
     await enter(b, d);
     await all([a, b, d], 4);
@@ -561,9 +720,9 @@ void main() {
         'pals_1',
       ),
     );
-    await say_('2', utf8.encode('{"v":1,"k":"group","o":"bye"}'));
+    await say_('2', utf8.encode('{"v":15,"k":"group","o":"bye"}'));
     // Meena missed the list, so somebody has to say something.
-    a.store.setAdmin(a.g, a.of(c), true);
+    await a.store.transferOwnership(a.g, a.of(c));
     c.wire.down = false;
     await until(() => c.has('send me money'), 'it came');
     Message it() => c.g.messages.firstWhere((m) => m.body == 'send me money');
@@ -599,14 +758,29 @@ void main() {
       await enter(a, p);
     }
     await all([a, d, e], 4);
-    a.store.setAdmin(a.g, a.of(e), true);
-    await until(() => e.g.group!.isAdmin, 'an admin');
+    // Exercise a session already opening when the access keys change.
+    final box = e.line.boxes.inGroup(e.g.id)!;
+    await until(
+      () => e.line.ratchets.of(box, c.g.group!.me).mine != null,
+      'opening to offline member',
+    );
+    await a.store.transferOwnership(a.g, a.of(e));
+    await until(() => e.g.group!.isOwner, 'the owner');
     d.store.leaveGroup(d.g);
     await until(() => a.of(d).isIn == false, 'the others know');
+    // The successor must rotate the opening secret before removing the
+    // offline member, whose mailbox still advertises the previous door.
+    await until(() => !e.of(d).isIn, 'the successor received the departure');
     e.store.removeMember(e.g, e.of(c));
     Iterable<Outgoing> waits(Person p) =>
         p.g.group!.outbox.where((o) => o.unsure.isNotEmpty);
-    await until(() => waits(d).isNotEmpty && waits(e).isNotEmpty, 'stored');
+    await until(
+      () => [
+        d,
+        e,
+      ].every((p) => waits(p).singleOrNull?.to.singleOrNull == c.g.group!.me),
+      'stored for Meena after everyone online answered',
+    );
     // They stay reachable for it, also after a restart, and send it once.
     for (final p in [d, e]) {
       await p.restart();
@@ -731,7 +905,7 @@ void main() {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
     await a.store.createGroup('Trip', []);
-    final link = Invite.parse((await a.store.groupLink(a.g))!)!;
+    final link = Invite.parse((await a.store.groupLink(a.g, review: false))!)!;
     await b.store.joinGroup(link);
     await c.store.joinGroup(link);
     await all([a, b, c], 3);
@@ -829,7 +1003,32 @@ void main() {
     expect(int.parse('${out.stdout}'.trim()), greaterThan(0));
   }
 
-  test('an admin who missed a removal does not undo it', () async {
+  test(
+    'a successor can recover an expired handoff after the sender restarts',
+    () async {
+      final a = await person('Asha'), b = await person('Ravi');
+      await a.store.createGroup('Trip', []);
+      await enter(a, b);
+      await all([a, b], 2);
+      await say(a, [b], 'one');
+      await say(b, [a], 'two');
+      await leave(b);
+      await a.store.transferOwnership(a.g, a.of(b));
+      await threeDays();
+      await a.restart();
+      expect(a.g.group!.handoff, isNotNull);
+      b.wire.down = false;
+      await until(() => b.store.online, 'back');
+      await say(b, [a], 'back');
+      await say(a, [b], 'welcome');
+      await until(() => b.g.group!.isOwner, 'original handoff replayed');
+      b.store.renameGroup(b.g, 'New title');
+      await until(() => a.g.title == 'New title', 'new authority confirmed');
+      expect(a.g.group!.handoff, isNull);
+    },
+  );
+
+  test('the owner who missed a removal does not undo it', () async {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena'), r = await person('Rob');
     await a.store.createGroup('Trip', []);
@@ -837,8 +1036,8 @@ void main() {
       await enter(a, p);
     }
     await all([a, b, c, r], 4);
-    a.store.setAdmin(a.g, a.of(b), true);
-    await until(() => b.g.group!.isAdmin, 'an admin');
+    await a.store.transferOwnership(a.g, a.of(b));
+    await until(() => b.g.group!.isOwner, 'the owner');
     await all([a, b, c, r], 4);
     for (final p in [a, b, c, r]) {
       await say(p, [...people]..remove(p), 'from ${p.store.profile.name}');
@@ -866,7 +1065,7 @@ void main() {
     expect(r.has('hello Asha') || r.has('without Rob'), isFalse);
   });
 
-  test('somebody who left stays out, also when the only admin missed it, '
+  test('somebody who left stays out, also when the owner missed it, '
       'and phones do not go on about it', () async {
     final a = await person('Asha'), b = await person('Ravi');
     final c = await person('Meena');
@@ -900,12 +1099,7 @@ void main() {
     expect(lists, lessThan(5));
     expect(b.g.group!.members[gone]!.isIn, isFalse);
     expect(b.says.where((s) => s == 'Meena joined').length, lessThan(2));
-    // Asha is asked, and one tap is all it takes.
-    final (who, by) = a.g.group!.question!;
-    expect((who.id, by.single.id), (gone, b.g.group!.me));
-    expect(b.g.group!.question, isNull);
-    a.store.removeMember(a.g, who);
-    expect(a.g.group!.question, isNull);
+    // The original signed departure can be relayed after mailbox expiry.
     await all([a, b], 2);
   });
 
@@ -918,7 +1112,10 @@ void main() {
     await all([a, b, c], 3);
     // The news never came: mail is only kept for three days.
     final g = c.g.group!;
-    g.change(c.of(b), Role.admin);
+    g
+      ..name = 'Missed a change'
+      ..revision -= 1;
+    g.nameRev = 0;
     expect(g.stamp, isNot(a.g.group!.stamp));
     for (var i = 0; i < 3; i++) {
       await say(c, [a, b], 'word $i');

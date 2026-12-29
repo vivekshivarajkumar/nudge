@@ -225,6 +225,26 @@ class Account {
     _with(_ml, (seed) => Dsa.sign(seed, random, message)),
   );
 
+  // Only group governance is transferable. Chat content remains unsigned.
+  static Uint8List _decision(String id, int revision, String next) =>
+      utf8.encode('turning-keys-1.5/group\n$id\n$revision\n$next');
+
+  String groupDecision(int revision, String next) {
+    final (ed, ml) = _signed(_decision(id, revision, next), fresh(32));
+    return base64Encode([...ed, ..._mlPublic, ...ml]);
+  }
+
+  bool validDecision(IdCard signer, int revision, String next, String proof) {
+    const end = 64 + Dsa.publicBytes;
+    final bytes = base64Decode(proof);
+    if (bytes.length != end + Dsa.signatureBytes) return false;
+    final message = _decision(signer.id, revision, next);
+    final pk = bytes.sublist(64, end);
+    return sameHash(hashOf(pk), signer.ml) &&
+        _signedBy(signer.ed, bytes.sublist(0, 64), message) &&
+        Dsa.good(pk, message, bytes.sublist(end));
+  }
+
   // Direction matters. Scanning one's own code cannot verify the peer.
   static Uint8List _qrBody(String sender, String recipient) =>
       utf8.encode('nudge-contact-v2\n$sender\n$recipient');
@@ -281,7 +301,7 @@ class Account {
   Uint8List signIn(String domain, List<int> nonce) {
     final (ed, ml) = _signed(
       Uint8List.fromList([
-        ...utf8.encode('nudge-auth-v2\n$domain\n$id\n'),
+        ...utf8.encode('nudge-auth-v15\n$domain\n$id\n'),
         ...nonce,
       ]),
       _na.randombytes.buf(32),

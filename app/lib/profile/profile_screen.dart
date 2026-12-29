@@ -1,3 +1,5 @@
+import '../chats/activity_settings.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -187,19 +189,9 @@ class ProfileScreen extends StatelessWidget {
                         children: [
                           _Row(
                             Cute.seen,
-                            'Seen, typing and online',
-                            note: 'Share these with each other',
-                            value: p.shareSeen,
-                            onChanged: (v) =>
-                                store.saveProfile((p) => p.shareSeen = v),
-                          ),
-                          _Row(
-                            Cute.check,
-                            'Say when messages arrive',
-                            note: 'Friends see “Delivered”',
-                            value: p.shareDelivered,
-                            onChanged: (v) =>
-                                store.saveProfile((p) => p.shareDelivered = v),
+                            'Privacy defaults',
+                            note: 'Activity sharing and disappearing messages',
+                            onTap: () => ActivitySettings.show(context),
                           ),
                           _Row(
                             Cute.lock,

@@ -147,7 +147,7 @@ class Wire {
         r.method,
         Uri.parse('http://127.0.0.1:${Person.port}${r.uri.path}'),
       );
-      for (final name in ['to', 'door', 'mid', 'live']) {
+      for (final name in ['version', 'to', 'door', 'mid', 'live']) {
         final v = r.headers.value('x-nudge-$name');
         if (v != null) on.headers.set('x-nudge-$name', v);
       }
@@ -230,7 +230,7 @@ class Person {
     store.saveProfile(
       (p) => p
         ..name = name
-        ..shareSeen = true
+        ..activity.addAll(Activity.values)
         ..sounds = false,
     );
     await until(() => store.online, '$name online');

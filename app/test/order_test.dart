@@ -71,7 +71,7 @@ void main() {
     final who = [for (final n in names) await person(n)];
     await who.first.store.createGroup('Trip', const []);
     for (final p in who.skip(1)) {
-      final link = await who.first.store.groupLink(who.first.g);
+      final link = await who.first.store.groupLink(who.first.g, review: false);
       await p.store.joinGroup(Invite.parse(link!)!);
       await until(() => who.first.g.group!.people.length > 1, 'in');
     }
@@ -260,35 +260,53 @@ void main() {
     expect(saidIn(again(ravi.g)), asha.said);
   });
 
-  test('phones agree after many cuts', () async {
-    final who = await group(['Asha', 'Ravi', 'Mina', 'Dev']);
-    Message.fresh = const Duration(milliseconds: 150);
-    final seed = DateTime.now().millisecondsSinceEpoch;
-    final r = Random(seed);
+  test('all in-flight copies share a place until every attempt fails', () {
+    Message.fresh = Duration.zero;
     var n = 0;
-    for (var round = 0; round < 40; round++) {
-      final p = who[r.nextInt(who.length)];
-      switch (r.nextInt(5)) {
-        case 0:
-          p.wire.answer = 503;
-        case 1:
-          p.wire.answer = null;
-        case 2 when round.isEven:
-          await p.wire.cut();
-        default:
-          p.store.send(p.g, MsgKind.text, 'm${n++}');
-      }
-      if (r.nextBool()) p.wire.down = false;
-      await Future.delayed(Duration(milliseconds: r.nextInt(120)));
-    }
-    for (final p in who) {
-      p.wire
-        ..answer = null
-        ..down = false;
-    }
-    await settled(who, n);
-    for (final p in who.skip(1)) {
-      expect(p.said, who.first.said, reason: 'seed $seed');
-    }
+    final m = Message(MsgKind.text, 'hi', mine: true)..toPlace = () => ++n;
+    m.beginPost();
+    m.beginPost();
+    m.endPost(accepted: false);
+    m.leave();
+    expect(m.place, 1);
+    m.endPost(accepted: false);
+    m.beginPost();
+    expect(m.place, 2);
+    m.endPost(accepted: true);
+    m.leave();
+    expect(m.place, 2);
   });
+
+  for (final seed in [1798566717555, DateTime.now().millisecondsSinceEpoch]) {
+    test('phones agree after many cuts (seed $seed)', () async {
+      final who = await group(['Asha', 'Ravi', 'Mina', 'Dev']);
+      Message.fresh = const Duration(milliseconds: 150);
+      final r = Random(seed);
+      var n = 0;
+      for (var round = 0; round < 40; round++) {
+        final p = who[r.nextInt(who.length)];
+        switch (r.nextInt(5)) {
+          case 0:
+            p.wire.answer = 503;
+          case 1:
+            p.wire.answer = null;
+          case 2 when round.isEven:
+            await p.wire.cut();
+          default:
+            p.store.send(p.g, MsgKind.text, 'm${n++}');
+        }
+        if (r.nextBool()) p.wire.down = false;
+        await Future.delayed(Duration(milliseconds: r.nextInt(120)));
+      }
+      for (final p in who) {
+        p.wire
+          ..answer = null
+          ..down = false;
+      }
+      await settled(who, n);
+      for (final p in who.skip(1)) {
+        expect(p.said, who.first.said, reason: 'seed $seed');
+      }
+    });
+  }
 }

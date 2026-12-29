@@ -1,4 +1,7 @@
+import 'protocol.dart' show newId;
+export 'protocol.dart' show newId;
 import 'ageing.dart';
+import 'files.dart';
 
 import 'dart:math';
 
@@ -20,6 +23,7 @@ enum MsgKind {
   words,
   nick,
   voice,
+  document,
   added,
   named,
 
@@ -32,12 +36,6 @@ enum MsgKind {
 
   bool get localOnly => this == nick || this == theme || this == event;
 }
-
-final _random = Random.secure();
-String newId() => List.generate(
-  16,
-  (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-).join();
 
 /// Whether a message came too late to be noticed, see [Message.late].
 enum Late { no, shown, news }
@@ -94,6 +92,21 @@ class Message {
     this.place = place ?? this.place;
   }
 
+  // All recipients must get one ordering value. Once any POST is in flight,
+  // another lane may not move the message, even if its own copy is stale.
+  int _posting = 0;
+  bool _accepted = false;
+
+  void beginPost() {
+    leave();
+    _posting++;
+  }
+
+  void endPost({required bool accepted}) {
+    _posting--;
+    if (accepted) _accepted = true;
+  }
+
   /// Finds [place] when this leaves the phone.
   int Function()? toPlace;
 
@@ -101,7 +114,7 @@ class Message {
   /// the copies for others in a group that leave together.
   void leave() {
     final now = DateTime.now();
-    if (out || isLine || toPlace == null) return;
+    if (out || _posting > 0 || _accepted || isLine || toPlace == null) return;
     if (_packed case final t? when now.difference(t).abs() < fresh) return;
     place = toPlace!();
     _packed = now;
@@ -207,6 +220,7 @@ class Message {
 
   /// The file it needs and how many pieces that has.
   (String, int)? get file => switch (kind) {
+    MsgKind.document => (id, DocumentRef.parse(body)?.parts ?? 0),
     MsgKind.voice => (id, Voice.parse(body)?.parts ?? 0),
     MsgKind.added => switch (AddedRef.parse(body)) {
       final r? => (r.file, r.parts),
@@ -295,7 +309,52 @@ String nickLine(Message m, Chat c) => switch ((m.mine, m.body.isEmpty)) {
   (false, true) => '${c.name} removed your nickname',
 };
 
+/// The only activity that people can choose to disclose. Security and
+/// transport acknowledgements have no representation in this enum.
+enum Activity {
+  online('Online status'),
+  lastSeen('Last seen'),
+  typing('Typing indicators'),
+  read('Read receipts'),
+  delivery('Delivery receipts');
+
+  final String label;
+  const Activity(this.label);
+}
+
+enum Preference { inherit, enabled, disabled }
+
 class Chat {
+  final Map<Activity, bool> _choices = {};
+
+  Preference choice(Activity feature) => switch (_choices[feature]) {
+    true => Preference.enabled,
+    false => Preference.disabled,
+    null => Preference.inherit,
+  };
+
+  void choose(Activity feature, Preference value) {
+    if (value == Preference.inherit) {
+      _choices.remove(feature);
+    } else {
+      _choices[feature] = value == Preference.enabled;
+    }
+  }
+
+  bool shares(Activity feature, Profile profile) =>
+      _choices[feature] ?? profile.activity.contains(feature);
+
+  Map<String, bool> get _privacy => {
+    for (final e in _choices.entries) e.key.name: e.value,
+  };
+
+  void _readPrivacy(Object? values) {
+    if (values is! Map) return;
+    for (final f in Activity.values) {
+      if (values.containsKey(f.name)) _choices[f] = values[f.name] == true;
+    }
+  }
+
   /// The friend's public ID, or `demo-...` for the sample contacts.
   final String id;
   String name;
@@ -407,7 +466,7 @@ class Chat {
   bool mergeNudges;
 
   /// When this friend was last in the app, if they share it.
-  DateTime? lastSeen;
+  DateTime? lastSeen, lastActive;
 
   /// How long messages stay here, as the two of you agreed.
   final Lifetime lifetime;
@@ -453,6 +512,7 @@ class Chat {
     this.lastAt,
     this.mergeNudges = false,
     this.lastSeen,
+    this.lastActive,
     this.group,
     Lifetime? lifetime,
   }) : lifetime = lifetime ?? Lifetime(lifetimes.first),
@@ -584,6 +644,7 @@ class Chat {
 
   /// What stays readable of a hidden chat: no name, no words, no times.
   Map<String, dynamic> outside() => {
+    if (_choices.isNotEmpty) 'privacy': _privacy,
     'id': id,
     if (request) 'rq': true,
     if (unread > 0) 'u': unread,
@@ -612,6 +673,7 @@ class Chat {
           toldFace: j['tf'],
         )
         ..sealed = true
+        .._readPrivacy(j['privacy'])
         .._doubtsFrom(j);
 
   /// The vault opened: this one goes on where [stub] was.
@@ -630,6 +692,7 @@ class Chat {
 
   /// All but the messages.
   Map<String, dynamic> about() => {
+    if (_choices.isNotEmpty) 'privacy': _privacy,
     'id': id,
     'n': name,
     'f': face,
@@ -665,6 +728,7 @@ class Chat {
     'la': ?lastAt?.millisecondsSinceEpoch,
     if (mergeNudges) 'mn': true,
     'ls': ?lastSeen?.millisecondsSinceEpoch,
+    'active': ?lastActive?.millisecondsSinceEpoch,
     'gr': ?group?.toJson(),
     'lf': lifetime.toJson(),
     ..._doubts(),
@@ -682,64 +746,74 @@ class Chat {
     }
   }
 
-  factory Chat._read(Map<String, dynamic> j) => Chat(
-    j['id'],
-    sampleNames[j['id']] ?? j['n'],
-    _sampleFaces[j['id']] ?? j['f'],
-    hidden: j['h'],
-    verified: j['verified'] == true,
-    verifiedAt: j['va'] == null
-        ? null
-        : DateTime.fromMillisecondsSinceEpoch(j['va']),
-    verifiedMe: j['vm'] == true,
-    toldVerified: j['vt'] == true,
-    verifyNote: j['vn'],
-    proof: j['pf'],
-    proofNote: j['pn'],
-    toldProof: j['pt'] == true,
-    pinned: j['pin'] ?? false,
-    request: j['rq'] ?? false,
-    pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
-    seen: [...?(j['seen'] as List?)?.cast<String>()],
-    unread: j['u'],
-    theme: j['th'],
-    themeRevision: j['themeRevision'] ?? 0,
-    themeChange: j['themeChange'],
-    themePending: j['themePending'] ?? false,
-    told: j['to'],
-    telling: j['tg'],
-    got: j['go'],
-    gotNote: j['gn'],
-    nick: j['nk'],
-    myNick: j['mk'],
-    nickNote: j['nn'],
-    burst: j['mu'] ?? false,
-    gone: j['go2'] ?? false,
-    unhide: j['uh'] ?? false,
-    toldFace: j['tf'],
-    lastMine: j['lm'],
-    lastAt: j['la'] == null
-        ? null
-        : DateTime.fromMillisecondsSinceEpoch(j['la']),
-    mergeNudges: j['mn'] ?? false,
-    lastSeen: j['ls'] == null
-        ? null
-        : DateTime.fromMillisecondsSinceEpoch(j['ls']),
-    group: j['gr'] == null ? null : Group.fromJson(j['gr']),
-    lifetime: Lifetime.fromJson(j['lf']),
-    messages: [for (final m in j['ms']) Message.fromJson(m)],
-  ).._doubtsFrom(j);
+  factory Chat._read(Map<String, dynamic> j) =>
+      Chat(
+          j['id'],
+          sampleNames[j['id']] ?? j['n'],
+          _sampleFaces[j['id']] ?? j['f'],
+          hidden: j['h'],
+          verified: j['verified'] == true,
+          verifiedAt: j['va'] == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(j['va']),
+          verifiedMe: j['vm'] == true,
+          toldVerified: j['vt'] == true,
+          verifyNote: j['vn'],
+          proof: j['pf'],
+          proofNote: j['pn'],
+          toldProof: j['pt'] == true,
+          pinned: j['pin'] ?? false,
+          request: j['rq'] ?? false,
+          pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
+          seen: [...?(j['seen'] as List?)?.cast<String>()],
+          unread: j['u'],
+          theme: j['th'],
+          themeRevision: j['themeRevision'] ?? 0,
+          themeChange: j['themeChange'],
+          themePending: j['themePending'] ?? false,
+          told: j['to'],
+          telling: j['tg'],
+          got: j['go'],
+          gotNote: j['gn'],
+          nick: j['nk'],
+          myNick: j['mk'],
+          nickNote: j['nn'],
+          burst: j['mu'] ?? false,
+          gone: j['go2'] ?? false,
+          unhide: j['uh'] ?? false,
+          toldFace: j['tf'],
+          lastMine: j['lm'],
+          lastAt: j['la'] == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(j['la']),
+          mergeNudges: j['mn'] ?? false,
+          lastActive: j['active'] == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(j['active']),
+          lastSeen: j['ls'] == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(j['ls']),
+          group: j['gr'] == null ? null : Group.fromJson(j['gr']),
+          lifetime: Lifetime.fromJson(j['lf']),
+          messages: [for (final m in j['ms']) Message.fromJson(m)],
+        )
+        .._readPrivacy(j['privacy'])
+        .._doubtsFrom(j);
 }
 
 class Profile {
   String name, face;
   bool sounds, vibration, ringForHidden;
 
-  /// Seen ticks and "typing", both ways.
-  bool shareSeen;
+  final Set<Activity> activity = {};
+  int defaultHours = 24;
 
-  /// Whether friends hear that a message reached this phone.
-  bool shareDelivered;
+  bool get shareSeen => activity.contains(Activity.read);
+  set shareSeen(bool value) => setDefault(Activity.read, value);
+
+  void setDefault(Activity f, bool enabled) {
+    enabled ? activity.add(f) : activity.remove(f);
+  }
 
   /// Notifications say that something came, not what or from whom.
   bool hideNames;
@@ -772,8 +846,6 @@ class Profile {
     this.sounds = true,
     this.vibration = true,
     this.ringForHidden = true,
-    this.shareSeen = false,
-    this.shareDelivered = true,
     this.hideNames = false,
     bool? hideAddress,
     this.fingerprint = false,
@@ -792,8 +864,8 @@ class Profile {
     's': sounds,
     'v': vibration,
     'rh': ringForHidden, // 'r' was the old setting, off by default
-    'ss': shareSeen,
-    'sd': shareDelivered,
+    'activity': [for (final f in activity) f.name],
+    'hours': defaultHours,
     'hn': hideNames,
     'ha': hideAddress,
     'fp': fingerprint,
@@ -803,28 +875,35 @@ class Profile {
     'e': emojis,
     'sw': swiped.toList(),
   };
-  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
-    name: j['n'],
-    face: j['f'],
-    sounds: j['s'],
-    vibration: j['v'] ?? true,
-    ringForHidden: j['rh'] ?? true,
-    shareSeen: j['ss'] ?? false,
-    shareDelivered: j['sd'] ?? true,
-    hideNames: j['hn'] ?? false,
-    hideAddress: j['ha'],
-    fingerprint: j['fp'] ?? false,
-    look: j['l'],
-    style: '${j['k'] ?? 'bubble'}'.split('-').first,
-    // Saved before dark and light were a setting: stay as it looked.
-    shade: j.containsKey('sh')
-        ? j['sh']
-        : kitById(j['k'] ?? 'bubble').skin(dusk).isLight
-        ? 'light'
-        : 'dark',
-    emojis: [...?(j['e'] as List?)?.cast<String>()],
-    swiped: {...?(j['sw'] as List?)?.cast<String>()},
-  );
+  factory Profile.fromJson(Map<String, dynamic> j) =>
+      Profile(
+          name: j['n'],
+          face: j['f'],
+          sounds: j['s'],
+          vibration: j['v'] ?? true,
+          ringForHidden: j['rh'] ?? true,
+          hideNames: j['hn'] ?? false,
+          hideAddress: j['ha'],
+          fingerprint: j['fp'] ?? false,
+          look: j['l'],
+          style: '${j['k'] ?? 'bubble'}'.split('-').first,
+          // Saved before dark and light were a setting: stay as it looked.
+          shade: j.containsKey('sh')
+              ? j['sh']
+              : kitById(j['k'] ?? 'bubble').skin(dusk).isLight
+              ? 'light'
+              : 'dark',
+          emojis: [...?(j['e'] as List?)?.cast<String>()],
+          swiped: {...?(j['sw'] as List?)?.cast<String>()},
+        )
+        ..defaultHours = lifetimes.contains(j['hours']) ? j['hours'] : 24
+        ..activity.addAll(
+          Activity.values.where(
+            (f) =>
+                j['activity'] is List &&
+                (j['activity'] as List).contains(f.name),
+          ),
+        );
 }
 
 /// Nudges, one after the other from the same person, belong

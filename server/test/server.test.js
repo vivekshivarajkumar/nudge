@@ -5,7 +5,8 @@ import WebSocket from 'ws';
 import { cardOf, checkSignIn, idOf, isId } from '../src/identity.js';
 import { Bucket } from '../src/limits.js';
 import { startServer } from '../src/server.js';
-import { E2E } from '../src/stream.js';
+import { readAsk, readLetter } from '../src/unsigned.js';
+import { E2E, Stream } from '../src/stream.js';
 import { answer, DOMAIN, mail, mailbox, person, Phone, read } from './phone.js';
 
 const base = {
@@ -25,6 +26,19 @@ before(async () => {
 after(() => {
   Phone.hangUp();
   return server.stop();
+});
+
+test('TK 1.5 rejects older HTTP requests and suspended streams', () => {
+  const fields = { 'x-nudge-to': person().id, 'x-nudge-door': 'a'.repeat(22), 'x-nudge-mid': '12345678' };
+  for (const version of [undefined, '14', '16', '15']) {
+    fields['x-nudge-version'] = version;
+    for (const read of [readAsk, readLetter])
+      assert.equal(!!read((name) => fields[name]), version === '15');
+  }
+  let closed = false;
+  const stream = new Stream({ close() { closed = true; } }, { config: base }, { state: 'ready', id: fields['x-nudge-to'] });
+  assert.ok(closed);
+  assert.equal(stream.id, null);
 });
 
 test('sign-in needs both private keys, and those that belong to the ID', async () => {
@@ -198,7 +212,7 @@ test('at real limits, a phone can confirm a backlog of 150', nodeOnly, async () 
 
 test('the invite page hands on all of the link, on both kinds of server', async () => {
   const { invitePart } = await import('../src/invite-page.js');
-  const code = 'Aa0_-'.repeat(26).slice(0, 128);
+  const code = '15.' + 'Aa0_-'.repeat(26).slice(0, 128);
   for (const [site, hash, want, title = /friend/] of [
     [undefined, `#${code}`, ''],
     ['https://app.example/', `#${code}`, '?s=me.example'],
@@ -214,6 +228,11 @@ test('the invite page hands on all of the link, on both kinds of server', async 
     );
     assert.equal(parts.open.href, `nudge://add/${code}${want}`);
     assert.match(parts.title.textContent, title);
+    delete parts.open;
+    new Function('document', 'location', 'fetch', js)(
+      document, { hash: hash.replace('15.', ''), host: 'me.example' }, () => new Promise(() => {}),
+    );
+    assert.equal(parts.open?.href, undefined);
   }
 });
 

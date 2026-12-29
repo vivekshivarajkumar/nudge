@@ -94,16 +94,16 @@ class _FreshStartScreenState extends State<FreshStartScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Everybody gets new IDs with quantum-safe keys. Chats '
-                        'from before do not fit them.',
+                        'Turning Keys 1.5 requires new identities and groups. '
+                        'Older versions cannot join these conversations.',
                         style: text,
                       ),
                       const SizedBox(height: 28),
                       line(
                         Icons.delete_outline_rounded,
                         'Your old chats will be deleted',
-                        'All messages and your list of friends, hidden ones '
-                            'too. This cannot be undone.',
+                        'All messages, groups and friends, including hidden chats '
+                            'will be deleted. This cannot be undone.',
                       ),
                       line(
                         Icons.favorite_border_rounded,

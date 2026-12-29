@@ -225,7 +225,7 @@ void main() {
       expect(hashOf(x.sublist(32, 32 + 1952)), a.card.ml);
       expect(x.sublist(1984, 2016), a.card.xw);
       final said = Uint8List.fromList([
-        ...utf8.encode('nudge-auth-v2\nchat.test\n${a.id}\n'),
+        ...utf8.encode('nudge-auth-v15\nchat.test\n${a.id}\n'),
         ...nonce,
       ]);
       expect(Dsa.good(x.sublist(32, 1984), said, x.sublist(2080)), isTrue);
@@ -234,6 +234,27 @@ void main() {
         isFalse,
       );
     });
+
+    test(
+      'a group handoff binds both signatures, sender, revision and successor',
+      () {
+        final a = phone(), b = phone();
+        final proof = a.groupDecision(2, b.id);
+        expect(b.validDecision(a.card, 2, b.id, proof), isTrue);
+        expect(b.validDecision(a.card, 3, b.id, proof), isFalse);
+        expect(b.validDecision(a.card, 2, a.id, proof), isFalse);
+        expect(b.validDecision(b.card, 2, b.id, proof), isFalse);
+        expect(b.validDecision(a.card, 0, '', proof), isFalse);
+        for (final index in [0, 64, 64 + Dsa.publicBytes]) {
+          final bytes = base64Decode(proof);
+          bytes[index] ^= 1;
+          expect(
+            b.validDecision(a.card, 2, b.id, base64Encode(bytes)),
+            isFalse,
+          );
+        }
+      },
+    );
 
     test('the code in person needs both halves', () {
       final a = phone(), b = phone(), eve = phone();

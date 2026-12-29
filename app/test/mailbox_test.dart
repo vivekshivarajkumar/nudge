@@ -136,6 +136,7 @@ void main() {
             'x-nudge-door',
             'x-nudge-mid',
             'x-nudge-live',
+            'x-nudge-version',
           ], name.startsWith('x-') ? contains(name) : anything);
           expect(name, isNot('user-agent'));
         });

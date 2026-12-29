@@ -93,12 +93,8 @@ class Invite {
   /// What it takes to write to whoever made it.
   Contact get contact => Contact(door: door, print: print, secret: secret);
 
-  String get code => base64UrlEncode([
-    ...hashInId(id)!,
-    ...keyBytes(door),
-    ...print,
-    ...secret,
-  ]);
+  String get code =>
+      '15.${base64UrlEncode([...hashInId(id)!, ...keyBytes(door), ...print, ...secret])}';
   String get link {
     final end = '$code${group ? '?g=1' : ''}';
     return switch (host ?? _main) {
@@ -110,7 +106,7 @@ class Invite {
   static bool isValidId(String id) => isId(id);
 
   static final _link = RegExp(
-    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=1)?(?:[?&]s=([a-z0-9.:-]+))?',
+    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)15\.([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=1)?(?:[?&]s=([a-z0-9.:-]+))?',
   );
 
   /// Accepts a full link, or text containing one.
@@ -135,7 +131,7 @@ class Invite {
   }
 
   /// A link from before every chat had its own mailbox. It leads nowhere now.
-  static bool isOld(String text) =>
-      RegExp(r'(?:nudge://add/|/add#)[0-9a-f]{72}(?![0-9A-Za-z_-])')
-          .hasMatch(text);
+  static bool isOld(String text) => RegExp(
+    r'(?:nudge://add/|/add#)(?:[0-9a-f]{72}|[A-Za-z0-9_-]{128})(?![0-9A-Za-z_-])',
+  ).hasMatch(text);
 }

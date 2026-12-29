@@ -18,7 +18,7 @@ class Line {
   static const _framing = 'urn:ietf:params:xml:ns:xmpp-framing';
   static const _sasl = 'urn:ietf:params:xml:ns:xmpp-sasl';
   static const _bind = 'urn:ietf:params:xml:ns:xmpp-bind';
-  static const _e2e = 'urn:nudge:e2e:2';
+  static const _e2e = 'urn:nudge:e2e:15';
 
   final Mailbox box;
   final Uri server;
@@ -153,7 +153,7 @@ class Line {
         if (name != 'features') return;
         _step = _Step.auth;
         _write(
-          '<auth xmlns="$_sasl" mechanism="X-ED25519-MLDSA65-CHALLENGE">'
+          '<auth xmlns="$_sasl" mechanism="X-ED25519-MLDSA65-TK15">'
           '${base64Encode(ascii.encode(box.id))}</auth>',
         );
       case _Step.reopen:

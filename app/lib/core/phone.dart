@@ -122,6 +122,10 @@ class Phone {
   }
 
   /// One photo, empty when it could not be read, null when none was chosen.
+  static Future<Object?> pickDocument() => _ask<Object>('pickDocument');
+  static Future<bool?> saveDocument(String name, Uint8List bytes) =>
+      _ask<bool>('saveDocument', {'name': name, 'bytes': bytes});
+
   static Future<Uint8List?> pickPhoto() => _ask<Uint8List>('pickPhoto');
 
   static Future<Uint8List?> jpeg(ui.Image image) async {

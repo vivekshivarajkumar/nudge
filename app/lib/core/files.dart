@@ -1,7 +1,11 @@
+import 'protocol.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' show sha256;
 
 import 'crypto.dart';
 import 'vault.dart';
@@ -9,6 +13,59 @@ import 'vault.dart';
 /// Biggest piece of a file in one message to the server, which takes 64 KB
 /// after it has been encrypted and written as text.
 const partSize = 30000;
+
+/// The display name is never used as a path. The encrypted metadata binds
+/// all the parts, including the length and order of the final part.
+class DocumentRef {
+  final String name, digest;
+  final int size;
+  int get parts => Files.partsOf(size);
+  static const limit = Part.most * partSize;
+  const DocumentRef._(this.name, this.size, this.digest);
+
+  static String clean(String name) {
+    final safe = name
+        .replaceAll(
+          RegExp(r'[\\/\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
+          '_',
+        )
+        .trim();
+    return safe.isEmpty || safe.startsWith('.')
+        ? 'Document'
+        : String.fromCharCodes(safe.runes.take(100)).trim();
+  }
+
+  factory DocumentRef.of(String name, Uint8List bytes) => DocumentRef._(
+    clean(name),
+    bytes.length,
+    sha256.convert(bytes).toString(),
+  );
+
+  bool matches(Uint8List bytes) =>
+      bytes.length == size && sha256.convert(bytes).toString() == digest;
+  @override
+  String toString() => jsonEncode([name, size, digest]);
+
+  static DocumentRef? parse(String body) {
+    try {
+      if (jsonDecode(body) case [
+        final String name,
+        final int length,
+        final String digest,
+      ]) {
+        if (clean(name) == name &&
+            length > 0 &&
+            length <= limit &&
+            RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)) {
+          return DocumentRef._(name, length, digest);
+        }
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+}
 
 /// Voice messages and added stickers, encrypted on this phone. They come and
 /// go in pieces, each saved as it is: `id.0`, `id.1`...
@@ -162,7 +219,7 @@ class Part {
   String get id => '$message-$index';
 
   /// A sticker's file has a name of its own, because it is used again.
-  bool get isVoice => message == file;
+  bool get isMessageFile => message == file;
   static (String, int)? readId(String id) {
     final cut = id.indexOf('-');
     final i = cut < 0 ? null : int.tryParse(id.substring(cut + 1));
@@ -171,7 +228,7 @@ class Part {
 
   Uint8List encode() => utf8.encode(
     jsonEncode({
-      'v': 1,
+      'v': wireVersion,
       'id': id,
       'k': 'part',
       'f': file,
@@ -184,12 +241,15 @@ class Part {
   static Part? decode(String from, Uint8List plain, [String to = '']) {
     try {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
-      if (j['v'] != 1 || j['k'] != 'part') return null;
+      if (j['v'] != wireVersion || j['k'] != 'part') return null;
       final file = j['f'] as String, i = j['i'] as int;
       final bytes = base64Decode(j['b'] as String);
       if (!Files.isId(file) || i < 0 || i >= most) return null;
       final message = readId(j['id'] as String)?.$1 ?? '';
-      return bytes.length > partSize
+      return !Files.isId(message) ||
+              j['id'] != '$message-$i' ||
+              bytes.isEmpty ||
+              bytes.length > partSize
           ? null
           : Part(message, file, i, bytes, from, to);
     } catch (_) {

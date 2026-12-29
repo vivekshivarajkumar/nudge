@@ -179,7 +179,9 @@ void main() {
         // The one with nothing to hide, whose picture is in every list.
         c.store.saveProfile((p) => p.face = 'heart-love~1');
         await a.store.createGroup('Trip', [], as: otter);
-        final link = Invite.parse((await a.store.groupLink(in_(a)))!)!;
+        final link = Invite.parse(
+          (await a.store.groupLink(in_(a), review: false))!,
+        )!;
         expect(b.store.inBy(link), isFalse);
         await b.store.joinGroup(link, null, yeti);
         expect(b.store.inBy(link), isTrue);

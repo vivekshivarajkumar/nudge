@@ -1,3 +1,5 @@
+import '../core/groups.dart';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -16,13 +18,15 @@ enum VerifyResult { verified, wrong, waiting, failed }
 /// Each phone scans the other. The page always says who has checked whom.
 class VerifyContact extends StatefulWidget {
   final Chat chat;
-  const VerifyContact(this.chat, {super.key});
+  final Member? member;
+  const VerifyContact(this.chat, {super.key, this.member});
 
   @override
   State<VerifyContact> createState() => VerifyContactState();
 }
 
 class VerifyContactState extends State<VerifyContact> {
+  bool _sent = false;
   var _scanning = false, _busy = false;
   VerifyResult? _result;
 
@@ -36,8 +40,17 @@ class VerifyContactState extends State<VerifyContact> {
     // Not while the page is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      store.showsCode(widget.chat);
-      if (code != null && widget.chat.proof != null) check(code);
+      final member = widget.member;
+      if (member == null) {
+        store.showsCode(widget.chat);
+      } else if (!_sent) {
+        _sent = true;
+        store.showMemberCode(widget.chat, member);
+      }
+      if (code != null &&
+          (member == null ? widget.chat.proof : member.proof) != null) {
+        check(code);
+      }
     });
   }
 
@@ -52,8 +65,10 @@ class VerifyContactState extends State<VerifyContact> {
     _busy = true;
     VerifyResult result;
     try {
-      result = switch (await StoreScope.read(context)
-          .verifyContact(widget.chat, code)) {
+      final store = StoreScope.read(context), member = widget.member;
+      result = switch (member == null
+          ? await store.verifyContact(widget.chat, code)
+          : await store.verifyMember(widget.chat, member, code)) {
         Seen.right => VerifyResult.verified,
         Seen.waiting => VerifyResult.waiting,
         Seen.wrong => VerifyResult.wrong,
@@ -74,10 +89,21 @@ class VerifyContactState extends State<VerifyContact> {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final skin = context.skin;
-    final c = widget.chat, name = c.title;
-    final both = c.verified && c.verifiedMe;
+    final c = widget.chat, m = widget.member;
+    final name = m?.name ?? c.title;
+    final verified = m?.verified ?? c.verified,
+        verifiedMe = m?.verifiedMe ?? c.verifiedMe;
+    final verifiedAt = m == null ? c.verifiedAt : m.verifiedAt;
+    final me = m == null ? store.mine(c) : store.memberIdentity(c, m);
+    if (me == null) {
+      return const Scaffold(
+        body: Center(child: Text('Verification unavailable')),
+      );
+    }
+    final peer = m?.id ?? c.id;
+    final both = verified && verifiedMe;
     final wrong = _result == VerifyResult.wrong;
-    final (title, note) = switch ((c.verified, c.verifiedMe)) {
+    final (title, note) = switch ((verified, verifiedMe)) {
       (true, true) => (
         'You verified each other',
         'You are both talking to the right person.',
@@ -122,7 +148,7 @@ class VerifyContactState extends State<VerifyContact> {
               label: Text(
                 _scanning
                     ? 'Show my code'
-                    : c.verified
+                    : verified
                     ? 'Scan again'
                     : 'Scan $name’s code',
               ),
@@ -147,14 +173,17 @@ class VerifyContactState extends State<VerifyContact> {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Face(c.face, size: 92),
-                  if (c.verified)
+                  Face(
+                    m == null ? c.face : m.face ?? friendFace(m.id),
+                    size: 92,
+                  ),
+                  if (verified)
                     Positioned(
                       right: -6,
                       bottom: -4,
                       child: TweenAnimationBuilder(
                         // Jumps again after every good scan.
-                        key: ValueKey(c.verifiedAt),
+                        key: ValueKey(verifiedAt),
                         tween: Tween(begin: 0.0, end: 1.0),
                         duration: const Duration(milliseconds: 700),
                         curve: const ElasticOutCurve(.6),
@@ -193,8 +222,8 @@ class VerifyContactState extends State<VerifyContact> {
               ),
               child: Column(
                 children: [
-                  _Side('You scanned $name', c.verified),
-                  _Side('$name scanned you', c.verifiedMe),
+                  _Side('You scanned $name', verified),
+                  _Side('$name scanned you', verifiedMe),
                 ],
               ),
             ),
@@ -272,7 +301,7 @@ class VerifyContactState extends State<VerifyContact> {
                           ),
                         )
                       : QrImageView(
-                          data: store.mine(c).contactCode(c.id),
+                          data: me.contactCode(peer),
                           backgroundColor: Colors.white,
                           padding: const EdgeInsets.all(18),
                         ),
@@ -294,7 +323,7 @@ class VerifyContactState extends State<VerifyContact> {
               style: skin.rowNote,
             ),
             const SizedBox(height: 2),
-            IdBlocks(c.id),
+            IdBlocks(peer),
           ],
         ),
       ),

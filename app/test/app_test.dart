@@ -326,7 +326,7 @@ void main() {
     test('a link has no name in it', () {
       final made = inviteOf(friendId);
       expect(made.link, 'nudge://add/${made.code}');
-      expect(made.code, hasLength(128));
+      expect(made.code, hasLength(131));
       expect(Invite.parse(made.link)!.id, friendId);
     });
 
@@ -339,6 +339,7 @@ void main() {
       expect(Invite.parse('nudge://add/${code.substring(1)}'), isNull);
       expect(Invite.parse(''), isNull);
       for (final old in [
+        'nudge://add/${code.substring(3)}',
         'https://a.example.com/add#$friendId',
         'nudge://add/$friendId?s=a.example.com&k=${'A' * 22}',
       ]) {
@@ -1282,7 +1283,7 @@ void main() {
     await t.pump(const Duration(seconds: 1)); // it slides open
     final tor = find.text('Hide my IP address');
     final time = find.text('Get nudges on time');
-    final seen = find.text('Seen, typing and online');
+    final seen = find.text('Read receipts');
     Future<void> press(Finder row) async {
       await t.tap(row);
       await t.pump(const Duration(milliseconds: 400));
@@ -1365,7 +1366,7 @@ void main() {
       }
     }
 
-    final seen = find.text('Seen, typing and online');
+    final seen = find.text('Read receipts');
     expect(seen, findsOneWidget);
     expect(s.profile.shareSeen, isFalse);
     await next(() => t.drag(seen, const Offset(700, 0)));
@@ -1400,10 +1401,9 @@ void main() {
       'Sounds',
       'Vibration',
       'Hear the chime',
-      'Seen, typing and online',
+      'Privacy defaults',
       'Ring for hidden chats',
       'Hide names and messages',
-      'Say when messages arrive',
     ]) {
       expect(find.text(label), findsOneWidget);
     }
@@ -1418,7 +1418,7 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Sounds'), findsNothing);
-    expect(find.text('Seen, typing and online'), findsNothing);
+    expect(find.text('Read receipts'), findsNothing);
     expect(find.text('Log out'), findsNothing);
     final server = t.getCenter(find.text('Server'));
     final label = t.getCenter(find.text('nudge-main'));

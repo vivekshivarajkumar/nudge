@@ -1,3 +1,5 @@
+import 'protocol.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,7 +16,7 @@ import 'crypto.dart';
 /// its own key, which is gone once it is used.
 ///
 /// Setting up: one phone makes an [invitation], a public key that waits in its
-/// mailbox. The other one has its [fingerprint], from a link or from an admin,
+/// mailbox. The other one has its [fingerprint], from a link or from the owner,
 /// and starts with [Ratchet.answer]. A secret that came the same way goes into
 /// the first keys, and so do both IDs. Nothing is signed, so nobody can prove
 /// to others who wrote what.
@@ -25,14 +27,14 @@ import 'crypto.dart';
 /// starting, which their ID stands for. Once they turn, it was them, and until
 /// then the start is in [doubt].
 ///
-/// See docs/ratchet.md.
+/// See docs/turning-keys-1.5.md.
 class Ratchet {
   final Account _account;
   final String _peer;
   _State _s;
   Ratchet._(this._account, this._peer, this._s);
 
-  static const version = 3;
+  static const version = wireVersion;
   static const _first = 1, _later = 0, _checking = 2;
   static const _pk = Account.kemPublicBytes, _ct = Account.kemAnswerBytes;
 
@@ -79,7 +81,7 @@ class Ratchet {
   /// What one start is known by.
   static Uint8List startOf(Uint8List answer) => hashOf(answer);
 
-  static final _label = utf8.encode('nudge-ratchet-v3');
+  static final _label = utf8.encode('nudge-ratchet-v15');
 
   /// An [invitation] with the card of this phone. The link only has the ID,
   /// and the server cannot open this either, as it lacks the [secret].

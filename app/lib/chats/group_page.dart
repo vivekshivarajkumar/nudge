@@ -1,3 +1,7 @@
+import 'add_friend.dart' show shortId;
+import 'verify_contact.dart';
+import 'activity_settings.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -407,7 +411,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
   }
 }
 
-/// The people in a group, and what admins can do.
+/// The people in a group, and what the owner can do.
 class GroupPage extends StatelessWidget {
   final Chat chat;
   const GroupPage(this.chat, {super.key});
@@ -452,17 +456,12 @@ class GroupPage extends StatelessWidget {
 
   Future<void> _leave(BuildContext context) async {
     final store = StoreScope.read(context);
-    final others = group.others.where((m) => m.role == Role.admin);
-    final next = group.isAdmin && others.isEmpty
-        ? (group.others.toList()..sort((a, b) => a.at.compareTo(b.at)))
-              .firstOrNull
-        : null;
     if (await confirm(
       context,
       'Leave ${chat.title}?',
-      next == null
-          ? 'You no longer get messages from here. The others see that you left.'
-          : 'You are the only admin, so ${next.name} becomes one.',
+      group.isOwner && group.others.isNotEmpty
+          ? 'Transfer ownership first if you want someone to manage the group. If you leave now, members can still chat and leave, but nobody can manage the group.'
+          : 'You no longer get messages from here. The others see that you left.',
       'Leave',
     )) {
       store.leaveGroup(chat);
@@ -471,7 +470,7 @@ class GroupPage extends StatelessWidget {
   }
 
   Future<void> _link(BuildContext context) async {
-    final link = await StoreScope.read(context).groupLink(chat);
+    final link = await StoreScope.read(context).groupLink(chat, review: true);
     if (!context.mounted) return;
     if (link == null) return toast(context, _offline);
     await showModalBottomSheet<void>(
@@ -485,7 +484,7 @@ class GroupPage extends StatelessWidget {
 
   void _options(BuildContext context, Member m) {
     final store = StoreScope.read(context);
-    final admin = m.role == Role.admin;
+    if (!group.isIn || m.id == group.me) return;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -495,29 +494,37 @@ class GroupPage extends StatelessWidget {
           children: [
             Text(m.name, style: sheet.skin.rowTitle),
             const SizedBox(height: 6),
-            if (!chat.group!.mayChange(m))
-              const ListTile(
-                title: Text('They have been here longer than you'),
-                subtitle: Text(
-                  'An admin can only be changed by one who was here before '
-                  'them.',
-                ),
-              )
-            else ...[
+            ListTile(
+              leading: const Icon(Icons.qr_code_scanner),
+              title: Text(m.verified ? 'Verified by you' : 'Verify identity'),
+              onTap: () {
+                Navigator.pop(sheet);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => VerifyContact(chat, member: m),
+                  ),
+                );
+              },
+            ),
+            if (group.mayChange(m)) ...[
               ListTile(
                 leading: Icon(
-                  admin
-                      ? Icons.remove_moderator_outlined
-                      : Icons.add_moderator_outlined,
+                  Icons.manage_accounts_outlined,
                   color: sheet.skin.ink,
                 ),
-                title: Text(admin ? 'Remove as admin' : 'Make admin'),
-                subtitle: admin
-                    ? null
-                    : const Text('They can add and remove people too'),
-                onTap: () {
+                title: const Text('Transfer ownership'),
+                subtitle: const Text('You will become a member'),
+                onTap: () async {
                   Navigator.pop(sheet);
-                  store.setAdmin(chat, m, !admin);
+                  if (await confirm(
+                    context,
+                    'Make ${m.name} the owner?',
+                    'Only ${m.name} will be able to manage membership and settings. Existing links will stop working.',
+                    'Transfer',
+                  )) {
+                    await store.transferOwnership(chat, m);
+                  }
                 },
               ),
               ListTile(
@@ -547,7 +554,7 @@ class GroupPage extends StatelessWidget {
   Widget build(BuildContext context) {
     StoreScope.of(context);
     final store = StoreScope.read(context), skin = context.skin;
-    final admin = group.isIn && group.isAdmin;
+    final owner = group.isIn && group.isOwner;
     final flat = skin.kit is BubbleKit;
     final danger = skin.isLight
         ? const Color(0xffbd3441)
@@ -615,7 +622,44 @@ class GroupPage extends StatelessWidget {
                     style: note,
                   ),
                   const SizedBox(height: 14),
-                  if (admin)
+                  if (group.isIn && group.owner == null)
+                    const ListTile(
+                      title: Text('This group has no owner'),
+                      subtitle: Text(
+                        'You can keep chatting, leave or start a new group. Membership and settings are frozen.',
+                      ),
+                    ),
+                  if (owner && group.requests.isNotEmpty)
+                    card([
+                      for (final m in group.requests.values)
+                        ListTile(
+                          title: Text(m.name),
+                          subtitle: Text('Wants to join · ${shortId(m.id)}'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Decline',
+                                onPressed: () =>
+                                    store.reviewRequest(chat, m, allow: false),
+                                icon: const Icon(Icons.close),
+                              ),
+                              IconButton(
+                                tooltip: 'Approve',
+                                onPressed: group.full
+                                    ? null
+                                    : () => store.reviewRequest(
+                                        chat,
+                                        m,
+                                        allow: true,
+                                      ),
+                                icon: const Icon(Icons.check),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ]),
+                  if (owner)
                     card([
                       ListTile(
                         leading: const Icon(
@@ -634,7 +678,7 @@ class GroupPage extends StatelessWidget {
                       ListTile(
                         leading: const Icon(Icons.link_rounded, size: 23),
                         title: const Text('Group link'),
-                        subtitle: const Text('Anybody who has it can join'),
+                        subtitle: const Text('You approve each request'),
                         trailing: arrow,
                         onTap: () => _link(context),
                       ),
@@ -650,13 +694,17 @@ class GroupPage extends StatelessWidget {
                       ListTile(
                         leading: MemberPicture(m, size: 44),
                         title: Text(m.id == group.me ? 'You' : m.name),
-                        trailing: m.role == Role.admin
+                        subtitle: switch (store.memberActivity(chat, m)) {
+                          final String text => Text(text),
+                          null => null,
+                        },
+                        trailing: m.role == Role.owner
                             ? Text(
-                                'Admin',
+                                'Owner',
                                 style: note.copyWith(color: skin.accent),
                               )
                             : null,
-                        onTap: admin && m.id != group.me
+                        onTap: group.isIn && m.id != group.me
                             ? () => _options(context, m)
                             : null,
                       ),
@@ -691,6 +739,12 @@ class GroupPage extends StatelessWidget {
                       onTap: () => _theme(context),
                     ),
                     ListTile(
+                      leading: const Icon(Icons.privacy_tip_outlined, size: 23),
+                      title: const Text('Chat privacy'),
+                      trailing: arrow,
+                      onTap: () => ActivitySettings.show(context, chat),
+                    ),
+                    ListTile(
                       leading: Icon(
                         Icons.timer_outlined,
                         color: skin.ink,
@@ -698,8 +752,8 @@ class GroupPage extends StatelessWidget {
                       ),
                       title: const Text('Disappearing messages'),
                       subtitle: Text(lifetimeName(chat.life)),
-                      trailing: admin ? arrow : null,
-                      onTap: admin ? () => askLifetime(context, chat) : null,
+                      trailing: owner ? arrow : null,
+                      onTap: owner ? () => askLifetime(context, chat) : null,
                     ),
                     ToggleRow(
                       leading: icon(Cute.nudge),
@@ -823,7 +877,7 @@ class _LinkSheet extends StatelessWidget {
               BigButton(
                 'Make a new link',
                 onPressed: () async {
-                  final made = await store.groupLink(chat);
+                  final made = await store.groupLink(chat, review: true);
                   if (made == null && context.mounted) toast(context, _offline);
                 },
               ),
