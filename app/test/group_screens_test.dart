@@ -1,5 +1,6 @@
 // What people see of a group. No server: a line that says yes.
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
@@ -10,7 +11,10 @@ import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/chats/chats_screen.dart';
 import 'package:nudge/chats/group_code.dart';
 import 'package:nudge/chats/group_page.dart';
+import 'package:nudge/core/battery.dart';
 import 'package:nudge/core/crypto.dart';
+import 'package:nudge/profile/battery_page.dart';
+import 'package:nudge/text/fun_names.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/identity.dart';
@@ -61,6 +65,8 @@ class Yes extends ChatTransport {
   @override
   Account? groupIdentity(String chat) => made(60);
   final aliases = <String, SeenAs>{};
+  @override
+  final List<SeenAs> pendingIdentities = [];
   @override
   SeenAs? seenAs(String chat) => aliases[chat];
   @override
@@ -181,6 +187,111 @@ void main() {
     await t.pump(const Duration(seconds: 20));
   }
 
+  testWidgets('the owner edits the title beside the name', (t) async {
+    await start(t);
+    final group = (await store.createGroup('Film Guys'))!;
+    await show(t, GroupPage(group));
+    final pencil = find.byTooltip('Edit group name');
+    expect(find.text('Name'), findsNothing);
+    expect(
+      t.getCenter(pencil).dy,
+      closeTo(t.getCenter(find.text('Film Guys')).dy, 1),
+    );
+    await t.tap(pencil);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), 'Cinema Club');
+    await tap(t, 'Save');
+    expect(group.title, 'Cinema Club');
+    expect(find.text('Cinema Club'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('link options fit all looks with large type', (t) async {
+    await start(t);
+    final group = (await store.createGroup('Film Guys'))!;
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final kit in allLooks) {
+      store.saveProfile((p) => p.wear(kit));
+      await show(t, GroupPage(group));
+      await t.binding.setSurfaceSize(const Size(320, 640));
+      await t.pump();
+      await tap(t, 'Invite members');
+      expect(find.text('One-use link'), findsOneWidget);
+      expect(t.takeException(), isNull, reason: kit.id);
+      await close(t);
+    }
+  });
+
+  testWidgets(
+    'rolls reserve the profile, hidden and pending names, and previous rolls',
+    (t) async {
+      await start(t);
+      final hidden = store.addFriend(inviteOf(made(21).id))!;
+      store.setHidden(hidden, true);
+      store.saveProfile((p) => p.name = funName(Random(2)).toUpperCase());
+      line.aliases[hidden.id] = (
+        localId: 'secret',
+        name: funName(Random(3)),
+        face: 'heart-love~4',
+      );
+      final pending = (
+        localId: 'unused',
+        name: funName(Random(4)),
+        face: 'heart-love~4',
+      );
+      line.pendingIdentities.add(pending);
+      for (final seed in [2, 3, 4]) {
+        final a = store.randomIdentity(Random(seed));
+        final b = store.randomIdentity(Random(seed));
+        expect(a.name, isNot(funName(Random(seed))));
+        expect(b.name, isNot(a.name));
+        expect(b.localId, isNot(a.localId));
+      }
+      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+      await t.tap(find.byTooltip('New group'));
+      await t.pumpAndSettle();
+      await tap(t, 'Use a saved identity');
+      expect(find.text(line.aliases[hidden.id]!.name), findsNothing);
+      await tap(t, 'Pending invitation');
+      expect(find.text(pending.name), findsOneWidget);
+      await close(t);
+    },
+  );
+
+  testWidgets('battery report refreshes and clears only after confirmation', (
+    t,
+  ) async {
+    await start(t);
+    var loads = 0, clears = 0;
+    await show(
+      t,
+      BatteryPage(
+        load: () async {
+          loads++;
+          return BatterySummary.of([]);
+        },
+        clear: () async {
+          clears++;
+        },
+        share: () async {},
+      ),
+    );
+    await t.tap(find.byTooltip('Refresh battery report'));
+    await t.pumpAndSettle();
+    expect(loads, 2);
+    await t.tap(find.byTooltip('Clear battery report'));
+    await t.pumpAndSettle();
+    await tap(t, 'Cancel');
+    expect(clears, 0);
+    await t.tap(find.byTooltip('Clear battery report'));
+    await t.pumpAndSettle();
+    await tap(t, 'Clear');
+    expect(clears, 1);
+    expect(loads, 3);
+    await close(t);
+  });
+
   testWidgets(
     'two saved VK identities stay separate in the picker and rename screen',
     (t) async {
@@ -202,12 +313,9 @@ void main() {
       final group = store.friends.singleWhere((c) => c.group != null);
       expect(store.seenAs(group)!.localId, 'one');
       await close(t);
-      await show(t, const ProfileScreen());
-      await tap(t, 'My identities');
-      await tap(t, 'Alias · 2 chats');
-      expect(find.text('Rahul'), findsOneWidget);
-      expect(find.text('Radha'), findsNothing);
-      await tap(t, 'Rename identity');
+      await show(t, ChatScreen(a));
+      await t.tap(find.text('Rahul knows you as VK', findRichText: true));
+      await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField), 'Vivek');
       await tap(t, 'Rename');
       expect(store.seenAs(a)!.name, 'Vivek');
@@ -247,7 +355,7 @@ void main() {
     },
   );
 
-  testWidgets('My identities shows visible people and collapses on lock', (
+  testWidgets('saved identities stay out of Profile and hide locked chats', (
     t,
   ) async {
     await start(t);
@@ -265,32 +373,30 @@ void main() {
     await arrive(group, 'Ravi', 11);
     await show(t, const ProfileScreen());
     expect(find.text('Spinny Badger'), findsNothing);
-    await tap(t, 'My identities');
-    expect(find.text('Alias · 1 chat'), findsOneWidget);
-    await tap(t, 'Spinny Badger');
-    expect(find.text('Totally Lemon'), findsOneWidget);
-    expect(find.text('Hidden friend'), findsNothing);
-    await tap(t, 'Asha');
-    expect(find.text('Ravi'), findsOneWidget);
-    expect(find.text('Trip'), findsOneWidget);
-    expect(find.text('Totally Lemon'), findsNothing);
+    expect(find.text('My identities'), findsNothing);
+    expect(find.text('Notifications'), findsOneWidget);
+    await close(t);
+    await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+    await t.tap(find.byTooltip('New group'));
+    await t.pumpAndSettle();
+    await tap(t, 'Use a saved identity');
+    expect(find.text('Spinny Badger'), findsOneWidget);
+    Finder inPicker(Finder label) =>
+        find.descendant(of: find.byType(BottomSheet).last, matching: label);
+    expect(inPicker(find.text('Totally Lemon')), findsOneWidget);
+    expect(inPicker(find.textContaining('Hidden friend')), findsNothing);
     store.hiddenOpen = true;
     store.saveProfile((_) {});
     await t.pump();
-    await tap(t, 'My identities');
-    await tap(t, 'Spinny Badger');
-    expect(find.text('Hidden friend'), findsOneWidget);
+    expect(inPicker(find.textContaining('Hidden friend')), findsOneWidget);
     store.hiddenOpen = false;
     store.saveProfile((_) {});
     await t.pump();
-    expect(find.text('Spinny Badger'), findsNothing);
-    expect(find.text('Hidden friend'), findsNothing);
+    expect(inPicker(find.textContaining('Hidden friend')), findsNothing);
     await close(t);
   });
 
-  testWidgets('composer keeps the outgoing identity visible while typing', (
-    t,
-  ) async {
+  testWidgets('identity stays under the header while typing', (t) async {
     await start(t);
     final friend = store.addFriend(inviteOf(made(21).id))!
       ..name = 'Totally Lemon';
@@ -306,8 +412,15 @@ void main() {
     );
     expect(label, findsOneWidget);
     expect(find.text('Alias'), findsOneWidget);
+    final top = t.getTopLeft(label).dy;
+    final header = t.getBottomLeft(find.byTooltip('Chat theme')).dy;
+    expect(top - header, inInclusiveRange(0, 50));
     final field = find.byType(EditableText).last;
     await t.enterText(field, 'Hello!');
+    t.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(t.view.resetViewInsets);
+    await t.pump();
+    expect(t.getTopLeft(label).dy, top);
     await t.pump();
     expect(t.getBottomLeft(label).dy, lessThan(t.getTopLeft(field).dy));
     line.aliases.remove(friend.id);
@@ -361,11 +474,32 @@ void main() {
       await close(t);
       await show(t, GroupPage(group));
       expect(find.text('Add people'), findsNothing);
-      await tap(t, 'Group link');
+      await tap(t, 'Invite members');
+      expect(find.text('Members see you as'), findsOneWidget);
+      final label = find.text('Members see you as');
+      final picture = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(MemberPicture),
+      );
+      final name = find.text('VK');
+      expect(t.getCenter(picture).dy, closeTo(t.getCenter(label).dy, 1));
+      expect(t.getCenter(name).dy, closeTo(t.getCenter(label).dy, 1));
+      expect(t.getTopRight(label).dx, lessThan(t.getTopLeft(picture).dx));
+      expect(t.getTopRight(picture).dx, lessThan(t.getTopLeft(name).dx));
+      expect(
+        (t.getTopLeft(label).dx + t.getTopRight(name).dx) / 2,
+        closeTo(t.getCenter(find.byType(BottomSheet)).dx, 1),
+      );
+      expect(find.text('Reusable link'), findsOneWidget);
+      expect(find.text('One-use link'), findsOneWidget);
+      expect(find.textContaining('You approve each request'), findsOneWidget);
+      expect(find.textContaining('joins without approval'), findsOneWidget);
       await tap(t, 'Copy group link');
+      expect(find.text('Group link copied'), findsOneWidget);
       expect(copies, [g.link, g.link]);
       await tap(t, 'Copy a one-use link');
       await tap(t, 'Copy a one-use link');
+      expect(find.text('One-use link copied'), findsOneWidget);
       expect(copies.toSet(), hasLength(3));
       expect(g.link, copies.first);
       await tap(t, 'Send link to chats');
@@ -386,6 +520,13 @@ void main() {
         isEmpty,
       );
       expect(g.people, hasLength(1));
+      await tap(t, 'Invite members');
+      await tap(t, 'Turn off reusable link');
+      await tap(t, 'Turn off');
+      expect(g.link, isNull);
+      expect(line.dropped, Invite.parse(copies.first)!.id);
+      expect(find.text('Turn off reusable link'), findsNothing);
+      expect(find.text('Copy a one-use link'), findsOneWidget);
       await close(t);
     },
   );
@@ -419,7 +560,7 @@ void main() {
       final c = (await store.createGroup('Trip'))!;
       line.linkDelay = const Duration(seconds: 2);
       await show(t, GroupPage(c));
-      await tap(t, 'Group link');
+      await tap(t, 'Invite members');
       expect(c.group!.link, isNull);
       await tap(t, 'Copy group link');
       expect(find.text('Creating link…'), findsOneWidget);
@@ -681,7 +822,8 @@ void main() {
     expect(g.owner!.id, ravi);
     expect(find.text('Owner'), findsOneWidget);
     expect(find.text('Add people'), findsNothing);
-    expect(find.text('Group link'), findsNothing);
+    expect(find.text('Invite members'), findsNothing);
+    expect(find.byTooltip('Edit group name'), findsNothing);
     await close(t);
   });
 
@@ -828,7 +970,7 @@ void main() {
     final c = (await store.createGroup('Trip'))!;
     final ravi = await arrive(c, 'Ravi', 11);
     await show(t, GroupPage(c));
-    for (final text in ['Group link', 'Ravi', 'Leave group']) {
+    for (final text in ['Invite members', 'Ravi', 'Leave group']) {
       await t.scrollUntilVisible(find.text(text), 200);
       expect(find.text(text), findsOneWidget, reason: text);
     }
@@ -850,7 +992,8 @@ void main() {
     c.group!.change(c.group!.myself!, Role.member);
     await show(t, GroupPage(c));
     expect(find.text('Add people'), findsNothing);
-    expect(find.text('Group link'), findsNothing);
+    expect(find.text('Invite members'), findsNothing);
+    expect(find.byTooltip('Edit group name'), findsNothing);
     await tap(t, 'Meena');
     expect(find.text('Transfer ownership'), findsNothing);
     expect(t.takeException(), isNull);

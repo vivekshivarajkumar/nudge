@@ -61,6 +61,29 @@ void main() {
         Map.fromIterables(BatteryLog.columns, line.split(',')),
   ];
 
+  test(
+    'clear waits for a running sample and starts a fresh baseline',
+    () async {
+      final log = BatteryLog(file, account);
+      await log.tick(effort);
+      minutes += 30;
+      used += 100;
+      final sample = log.tick(effort);
+      await log.clear(effort);
+      await sample;
+      await log.tick(effort, now: true);
+      expect(await rows(log), isEmpty);
+      expect((await BatteryLog(file, account).summary()).isEmpty, isTrue);
+      minutes += 30;
+      used += 25;
+      await log.tick((open: 3, all: 4, breaks: 1, sent: 6, got: 8));
+      final [row] = await rows(log);
+      expect(row['bytes_down'], '25');
+      expect(row['sent'], '1');
+      expect(row['received'], '1');
+    },
+  );
+
   test('notes the difference every half hour', () async {
     final log = BatteryLog(file, account);
     await log.tick(effort);

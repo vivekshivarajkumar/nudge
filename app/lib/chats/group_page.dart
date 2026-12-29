@@ -269,7 +269,12 @@ class _NewGroupSheetState extends State<_NewGroupSheet> {
       final chat = await store.createGroup(_name.text, as: _as);
       if (!mounted || route?.isCurrent != true) return;
       if (chat == null) return toast(context, _whyNot(context));
-      if (copy) await _copyGroupLink(context, chat);
+      if (copy) {
+        final result = await _copyGroupLink(context, chat);
+        if (mounted && route?.isCurrent == true && result != null) {
+          toast(context, result.message);
+        }
+      }
       if (mounted && route?.isCurrent == true) Navigator.pop(context, chat);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -531,12 +536,30 @@ class GroupPage extends StatelessWidget {
                   const SizedBox(height: 10),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(
-                      chat.title,
-                      textAlign: TextAlign.center,
-                      style: skin.kit
-                          .heading(skin, 27)
-                          .copyWith(color: skin.ink),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (owner) const SizedBox(width: 48),
+                        Flexible(
+                          child: Text(
+                            chat.title,
+                            textAlign: TextAlign.center,
+                            style: skin.kit
+                                .heading(skin, 27)
+                                .copyWith(color: skin.ink),
+                          ),
+                        ),
+                        if (owner)
+                          IconButton(
+                            tooltip: 'Edit group name',
+                            onPressed: () => _rename(context),
+                            icon: CuteIcon(
+                              Cute.edit,
+                              size: 19,
+                              color: skin.accent,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   Text(
@@ -585,17 +608,14 @@ class GroupPage extends StatelessWidget {
                   if (owner)
                     card([
                       ListTile(
-                        leading: const Icon(Icons.link_rounded, size: 23),
-                        title: const Text('Group link'),
+                        leading: Icon(
+                          Icons.group_add_outlined,
+                          color: skin.accent,
+                        ),
+                        title: const Text('Invite members'),
                         subtitle: const Text('Copy or send a link'),
                         trailing: arrow,
                         onTap: () => _showGroupLink(context, chat),
-                      ),
-                      ListTile(
-                        leading: icon(Cute.edit),
-                        title: const Text('Name'),
-                        trailing: arrow,
-                        onTap: () => _rename(context),
                       ),
                     ]),
                   card([
@@ -711,6 +731,7 @@ Future<void> _showGroupLink(BuildContext context, Chat chat) =>
       showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
+      backgroundColor: context.skin.page,
       builder: (_) => _LinkSheet(chat),
     );
 
@@ -722,7 +743,9 @@ class _LinkSheet extends StatefulWidget {
   State<_LinkSheet> createState() => _LinkSheetState();
 }
 
-Future<void> _copyGroupLink(
+typedef _CopyResult = ({bool copied, String message});
+
+Future<_CopyResult?> _copyGroupLink(
   BuildContext context,
   Chat chat, {
   bool once = false,
@@ -733,115 +756,267 @@ Future<void> _copyGroupLink(
     final link = await (once
         ? store.privateGroupLink(chat)
         : store.groupLink(chat));
-    if (!context.mounted || route?.isCurrent != true) return;
+    if (!context.mounted || route?.isCurrent != true) return null;
     if (link == null) {
-      toast(
-        context,
-        store.online
-            ? 'Couldn’t create a link. Try again in Group link.'
-            : _offline,
+      return (
+        copied: false,
+        message: store.online ? 'Couldn’t create a link. Try again.' : _offline,
       );
-      return;
     }
     await Clipboard.setData(ClipboardData(text: link));
-    if (context.mounted && route?.isCurrent == true) {
-      toast(context, once ? 'One-use link copied' : 'Group link copied');
-    }
+    return (
+      copied: true,
+      message: once ? 'One-use link copied' : 'Group link copied',
+    );
   } on Exception {
-    if (context.mounted && route?.isCurrent == true) {
-      toast(context, 'Couldn’t copy the link. Try again in Group link.');
-    }
+    return (copied: false, message: 'Couldn’t copy the link. Try again.');
   }
 }
 
 class _LinkSheetState extends State<_LinkSheet> {
   Chat get chat => widget.chat;
   bool _busy = false;
+  bool? _once;
+  _CopyResult? _result;
 
-  Future<void> _copy({bool once = false}) async {
+  Future<void> _copy({required bool once}) async {
     if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await _copyGroupLink(context, chat, once: once);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    setState(() {
+      _once = once;
+      _result = null;
+      _busy = true;
+    });
+    final result = await _copyGroupLink(context, chat, once: once);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _result = result;
+    });
+  }
+
+  Future<void> _send() async {
+    final sent = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => _SendGroupLink(chat),
+    );
+    if (sent == true && mounted) {
+      toast(context, 'Group link sent');
+      Navigator.pop(context);
     }
+  }
+
+  Future<void> _turnOff() async {
+    final store = StoreScope.read(context);
+    if (await confirm(
+      context,
+      'Turn off the reusable link?',
+      'The reusable link will stop working. Current members stay in the group.',
+      'Turn off',
+    )) {
+      if (!mounted || !chat.group!.isOwner) return;
+      setState(() {
+        _busy = true;
+        _once = null;
+        _result = null;
+      });
+      try {
+        await store.resetGroupLink(chat);
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+  }
+
+  Widget _option({required bool once}) {
+    final skin = context.skin;
+    final result = _once == once ? _result : null;
+    final copying = _busy && _once == once;
+    return Material(
+      color: skin.card,
+      shape: skin.kit.edge(skin, 20, raised: false),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: skin.accent.withValues(alpha: .12),
+                    borderRadius: skin.round(14),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Icon(
+                      once
+                          ? Icons.person_add_alt_1_rounded
+                          : Icons.groups_rounded,
+                      color: skin.accent,
+                      size: 25,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        once ? 'One-use link' : 'Reusable link',
+                        style: skin.rowTitle,
+                      ),
+                      Text(
+                        once
+                            ? 'The first person to use it joins without approval.'
+                            : 'One link for everyone. You approve each request.',
+                        style: skin.rowNote,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (copying)
+              const LinkProgress()
+            else if (once)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: skin.accent,
+                  side: BorderSide(color: skin.accent.withValues(alpha: .65)),
+                  shape: skin.pill(48),
+                  minimumSize: const Size(0, 48),
+                ),
+                onPressed: _busy ? null : () => _copy(once: true),
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text(
+                  'Copy a one-use link',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: _busy ? null : () => _copy(once: false),
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text(
+                  'Copy group link',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            if (result != null)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        result.copied
+                            ? Icons.check_circle_outline
+                            : Icons.info_outline,
+                        color: skin.accent,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          result.message,
+                          style: skin.rowNote.copyWith(color: skin.ink),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (once)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Each copy creates a new link.',
+                  textAlign: TextAlign.center,
+                  style: skin.rowNote,
+                ),
+              )
+            else
+              TextButton.icon(
+                icon: const Icon(Icons.send_outlined, size: 18),
+                label: const Text(
+                  'Send link to chats',
+                  textAlign: TextAlign.center,
+                ),
+                onPressed: _busy ? null : _send,
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context), group = chat.group!;
-    final name = store.displayedIdentity(chat)?.person.name;
-    Widget note(String text) =>
-        Text(text, textAlign: TextAlign.center, style: context.skin.rowNote);
+    final store = StoreScope.of(context),
+        group = chat.group!,
+        skin = context.skin;
+    final identity = store.displayedIdentity(chat);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               chat.title,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              style: skin.kit.heading(skin, 24).copyWith(color: skin.ink),
             ),
-            const SizedBox(height: 8),
-            if (!group.isOwner || name == null)
-              note('Group links are unavailable.')
-            else if (_busy)
-              const LinkProgress()
+            const SizedBox(height: 12),
+            if (!group.isOwner || identity == null)
+              Text('Group links are unavailable.', style: skin.rowNote)
             else ...[
-              note('Everyone who joins sees you as $name.'),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    'Members see you as',
+                    style: skin.rowNote,
+                    textAlign: TextAlign.center,
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MemberPicture(group.myself!, size: 36),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          identity.person.name,
+                          style: skin.rowTitle.copyWith(color: skin.accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
               const SizedBox(height: 18),
               if (group.full)
-                note('This group is full.')
+                Text('This group is full.', style: skin.rowNote)
               else ...[
-                BigButton('Copy group link', onPressed: _copy),
-                const SizedBox(height: 8),
-                note(
-                  'Use the same link for everyone. You approve each request.',
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.send_outlined),
-                  label: const Text('Send link to chats'),
-                  onPressed: () async {
-                    final sent = await showModalBottomSheet<bool>(
-                      context: context,
-                      showDragHandle: true,
-                      useSafeArea: true,
-                      isScrollControlled: true,
-                      builder: (_) => _SendGroupLink(chat),
-                    );
-                    if (sent == true && context.mounted) {
-                      toast(context, 'Group link sent');
-                      Navigator.pop(context);
-                    }
-                  },
-                ),
-                const Divider(),
-                const SizedBox(height: 16),
-                TextButton.icon(
-                  icon: const Icon(Icons.copy_rounded),
-                  label: const Text('Copy a one-use link'),
-                  onPressed: () => _copy(once: true),
-                ),
-                note(
-                  'Each copy creates a new link. The first person to use it joins without approval.',
-                ),
+                _option(once: false),
+                const SizedBox(height: 12),
+                _option(once: true),
               ],
               if (group.link != null)
                 TextButton(
-                  onPressed: () async {
-                    if (await confirm(
-                      context,
-                      'Turn off the group link?',
-                      'The reusable link will stop working. Current members stay in the group.',
-                      'Turn off',
-                    )) {
-                      await store.resetGroupLink(chat);
-                    }
-                  },
-                  child: const Text('Turn off group link'),
+                  onPressed: _busy ? null : _turnOff,
+                  child: const Text('Turn off reusable link'),
                 ),
             ],
           ],

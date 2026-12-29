@@ -189,7 +189,9 @@ void main() {
           face: 'orb-mint~7',
         );
         for (final (p, chosen) in [(b, vk), (c, twin)]) {
-          p.store.addFriend((await a.store.newInvite(as: chosen))!);
+          final invite = (await a.store.newInvite(as: chosen))!;
+          expect(a.store.identityChats[chosen], isEmpty);
+          p.store.addFriend(invite);
           await until(() => a.chat(p) != null, 'request');
           a.store.accept(a.chat(p)!);
           await until(() => p.chat(a)?.name == 'VK', 'accepted');

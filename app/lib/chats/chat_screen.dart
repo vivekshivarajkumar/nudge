@@ -59,57 +59,94 @@ class _ChatIdentity extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    final identity = StoreScope.of(context).displayedIdentity(chat);
+    final store = StoreScope.of(context);
+    final identity = store.displayedIdentity(chat);
     if (identity == null) return const SizedBox.shrink();
     final me = identity.person;
     final label = identity.alias ? 'Alias' : 'Profile';
     final group = chat.group != null;
     final compact =
         MediaQuery.textScalerOf(context).scale(12.5) > 17 ||
-        MediaQuery.sizeOf(context).width < 350;
+        MediaQuery.sizeOf(context).width < 350 ||
+        chat.title.length + me.name.length > 40;
     final prefix = compact
         ? 'As '
         : group
         ? 'In ${chat.title} you’re '
         : '${chat.title} knows you as ';
     final text = skin.rowNote.copyWith(fontSize: 12.5, color: skin.ink);
-    return ColoredBox(
+    return Material(
       color: skin.card,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 5, 14, 4),
-        child: Row(
-          children: [
-            if (group && (me.face.isEmpty || me.face.contains('|')))
-              Icon(Icons.person_outline, size: 20, color: skin.accent)
-            else
-              skin.kit.picture(context, Person(me.face, me.name), 20),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  text: prefix,
-                  children: [
-                    TextSpan(
-                      text: me.name,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ],
+      child: InkWell(
+        onTap: () async {
+          final value = await askText(
+            context,
+            'Rename in all chats and groups using this identity?',
+            initial: me.name,
+            button: 'Rename',
+          );
+          if (!context.mounted ||
+              value == null ||
+              store.displayedIdentity(chat)?.person != me) {
+            return;
+          }
+          try {
+            if (await store.renameIdentity(me, value)) return;
+          } on Exception {
+            // Keep the current chat open if saving failed.
+          }
+          if (context.mounted) {
+            toast(context, 'Couldn’t rename this identity. Try again.');
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Row(
+            children: [
+              if (group && (me.face.isEmpty || me.face.contains('|')))
+                Icon(Icons.person_outline, size: 20, color: skin.accent)
+              else
+                skin.kit.picture(context, Person(me.face, me.name), 20),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: prefix,
+                    children: [
+                      TextSpan(
+                        text: me.name,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  style: text,
+                  maxLines: compact ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  semanticsLabel: group
+                      ? 'In ${chat.title} you’re ${me.name}, $label'
+                      : '${chat.title} knows you as ${me.name}, $label',
                 ),
-                style: text,
-                maxLines: compact ? 1 : 2,
-                overflow: TextOverflow.ellipsis,
-                semanticsLabel: group
-                    ? 'In ${chat.title} you’re ${me.name}, $label'
-                    : '${chat.title} knows you as ${me.name}, $label',
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: text.copyWith(color: skin.muted, fontSize: 11),
-              maxLines: 1,
-            ),
-          ],
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: skin.accent.withValues(alpha: .1),
+                  borderRadius: skin.round(10),
+                ),
+                child: Text(
+                  label,
+                  style: text.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.edit_outlined, size: 15, color: skin.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -639,6 +676,7 @@ class _ChatScreenState extends State<ChatScreen>
                       ],
                     ),
                   ),
+                  if (chat.open && !chat.isDemo) _ChatIdentity(chat),
                   Expanded(
                     child: Stack(
                       fit: StackFit.expand,
@@ -726,7 +764,6 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   if (chat.broken && chat.direct && !chat.request)
                     _Broken(chat, tight: _tray),
-                  if (chat.open && !chat.isDemo) _ChatIdentity(chat),
                   if (chat.request)
                     _Request(chat)
                   else if (!chat.open)

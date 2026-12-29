@@ -314,6 +314,16 @@ class XmppTransport extends ChatTransport {
   }
 
   @override
+  Iterable<SeenAs> get pendingIdentities sync* {
+    final now = Mailboxes.clock().millisecondsSinceEpoch;
+    for (final box in boxes.all) {
+      if (box.unused && box.as != null && !Mailboxes.late(box, now)) {
+        yield box.as!;
+      }
+    }
+  }
+
+  @override
   SeenAs? seenAs(String chat) {
     Mailbox? found;
     for (final b in boxes.all) {

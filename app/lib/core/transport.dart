@@ -390,6 +390,9 @@ abstract class ChatTransport {
   /// the ID of a friend, a group, or an invite nobody has opened.
   SeenAs? seenAs(String chat) => null;
 
+  /// Local choices on invitations that have not been accepted yet.
+  Iterable<SeenAs> get pendingIdentities => const [];
+
   /// Local display data only. Never send this reference to another phone.
   Future<bool> renameAlias(SeenAs current, String name) async => false;
 

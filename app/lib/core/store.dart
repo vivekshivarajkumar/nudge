@@ -40,6 +40,7 @@ import '../stickers/sticker_voice.dart';
 import '../voice/voice.dart';
 import '../voice/voice_player.dart';
 import '../faces/face.dart';
+import '../text/fun_names.dart';
 import '../faces/photo.dart';
 import 'files.dart';
 import 'groups.dart';
@@ -358,6 +359,7 @@ class Store extends ChangeNotifier {
     profile.defaultHours = 24;
     if (Tor.here) profile.hideAddress = true;
     _chats.clear();
+    _recentNames.clear();
     _blocked.clear();
     _blockedNames.clear();
     _blockedHidden.clear();
@@ -742,7 +744,31 @@ class Store extends ChangeNotifier {
       final identity = displayedIdentity(chat);
       if (identity != null) (result[identity.person] ??= []).add(chat);
     }
+    for (final pending in transport?.pendingIdentities ?? const <SeenAs>[]) {
+      result[pending] ??= [];
+    }
     return result;
+  }
+
+  final _recentNames = <String>{};
+
+  /// A roll always starts a new identity. Reserve hidden names without listing
+  /// them in the picker, and avoid repeats while trying different suggestions.
+  SeenAs randomIdentity(Random random, {SeenAs? current}) {
+    final name = funName(
+      random,
+      excluding: {
+        profile.name,
+        ?current?.name,
+        for (final c in _chats) ?seenAs(c)?.name,
+        for (final pending in transport?.pendingIdentities ?? const <SeenAs>[])
+          pending.name,
+        ..._recentNames,
+      },
+    );
+    _recentNames.add(name);
+    if (_recentNames.length > 1024) _recentNames.remove(_recentNames.first);
+    return (localId: newId(), name: name, face: randomFace(random));
   }
 
   Future<bool> renameIdentity(SeenAs current, String raw) async {

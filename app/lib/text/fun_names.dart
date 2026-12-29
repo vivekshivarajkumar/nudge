@@ -208,6 +208,19 @@ const _last = [
   'Swan',
 ];
 
-String funName(Random random) =>
-    '${_first[random.nextInt(_first.length)]} '
-    '${_last[random.nextInt(_last.length)]}';
+/// Start anywhere, then walk the list so even an almost full list terminates.
+String funName(Random random, {Iterable<String> excluding = const []}) {
+  final taken = {for (final name in excluding) name.trim().toLowerCase()};
+  final total = _first.length * _last.length;
+  final start = random.nextInt(total);
+  for (var i = 0; i < total; i++) {
+    final n = (start + i) % total;
+    final name = '${_first[n ~/ _last.length]} ${_last[n % _last.length]}';
+    if (!taken.contains(name.toLowerCase())) return name;
+  }
+  var number = 1;
+  while (taken.contains('sunny star $number')) {
+    number++;
+  }
+  return 'Sunny Star $number';
+}

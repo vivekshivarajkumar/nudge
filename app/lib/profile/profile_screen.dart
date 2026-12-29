@@ -14,9 +14,7 @@ import '../chats/add_friend.dart';
 import '../chats/pattern_lock.dart';
 import '../core/battery.dart';
 import '../core/haptics.dart';
-import '../core/models.dart' show Chat;
-import '../core/identity.dart' show SeenAs, cleanName;
-import '../faces/face.dart' show friendFace;
+import '../core/identity.dart' show cleanName;
 import '../core/sound.dart';
 import '../core/store.dart';
 import '../core/phone.dart';
@@ -33,8 +31,7 @@ import 'log_out.dart';
 
 class ProfileScreen extends StatelessWidget {
   final VoidCallback? onUpdateAvailable;
-  final bool active;
-  const ProfileScreen({super.key, this.onUpdateAvailable, this.active = true});
+  const ProfileScreen({super.key, this.onUpdateAvailable});
 
   @override
   Widget build(BuildContext context) {
@@ -147,13 +144,6 @@ class ProfileScreen extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                   child: Column(
                     children: [
-                      _Card(
-                        children: [
-                          _Identities(
-                            key: ValueKey((active, store.hiddenOpen)),
-                          ),
-                        ],
-                      ),
                       _Card(
                         title: 'Notifications',
                         children: [
@@ -367,187 +357,6 @@ class BlockedPeople extends StatelessWidget {
   }
 }
 
-/// An on-demand view of the visible chats. No directory is saved or sent.
-class _Identities extends StatefulWidget {
-  const _Identities({super.key});
-
-  @override
-  State<_Identities> createState() => _IdentitiesState();
-}
-
-class _IdentitiesState extends State<_Identities> with WidgetsBindingObserver {
-  bool _open = false;
-  String? _expanded;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  void _toggle() => setState(() {
-    _open = !_open;
-    _expanded = null;
-  });
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_open && state != AppLifecycleState.resumed) _toggle();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final store = StoreScope.of(context), skin = context.skin;
-    final circles = _open ? store.identityChats : const <SeenAs, List<Chat>>{};
-    return Column(
-      children: [
-        _Row(
-          Cute.profile,
-          'My identities',
-          onTap: _toggle,
-          action: _open ? Icons.expand_less : Icons.expand_more,
-        ),
-        if (_open) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Text(
-              circles.isEmpty
-                  ? 'Your names and pictures will appear here when you connect.'
-                  : 'Renaming an identity updates every chat and group using it, including hidden chats. Other identities keep their names.',
-              style: skin.rowNote,
-            ),
-          ),
-          for (final entry in circles.entries) ...[
-            const Divider(height: 1),
-            _identity(entry.key, entry.value),
-          ],
-        ],
-      ],
-    );
-  }
-
-  Widget _identity(SeenAs person, List<Chat> chats) {
-    final skin = context.skin;
-    final expanded = _expanded == person.localId;
-    final label = person.localId.isEmpty ? 'Profile' : 'Alias';
-    final n = chats.length;
-    return Column(
-      children: [
-        ListTile(
-          leading: skin.kit.picture(
-            context,
-            Person(person.face, person.name),
-            40,
-          ),
-          title: Text(person.name, style: skin.rowTitle),
-          subtitle: Text(
-            '$label · $n ${n == 1 ? 'chat' : 'chats'}',
-            style: skin.rowNote,
-          ),
-          trailing: Icon(
-            expanded ? Icons.expand_less : Icons.expand_more,
-            color: skin.accent,
-          ),
-          onTap: () =>
-              setState(() => _expanded = expanded ? null : person.localId),
-        ),
-        if (expanded)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('Rename identity'),
-              onPressed: () async {
-                final store = StoreScope.read(context);
-                final name = await askText(
-                  context,
-                  'Rename in all chats and groups using this identity?',
-                  initial: person.name,
-                  button: 'Rename',
-                );
-                if (!mounted ||
-                    name == null ||
-                    !_open ||
-                    _expanded != person.localId) {
-                  return;
-                }
-                try {
-                  if (await store.renameIdentity(person, name)) return;
-                } on Exception {
-                  // Offer a retry after a storage error.
-                }
-                if (mounted) {
-                  toast(
-                    context,
-                    'Couldn’t rename this identity. Check your chats and try again.',
-                  );
-                }
-              },
-            ),
-          ),
-        if (expanded)
-          for (final c in chats)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(26, 0, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (c.group == null)
-                        skin.kit.picture(context, Person(c.face, c.title), 30)
-                      else
-                        Icon(
-                          Icons.group_outlined,
-                          size: 30,
-                          color: skin.accent,
-                        ),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(c.title, style: skin.rowTitle)),
-                    ],
-                  ),
-                  if (c.group case final g? when g.others.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12, top: 6),
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 6,
-                        children: [
-                          for (final member in g.others)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                skin.kit.picture(
-                                  context,
-                                  Person(
-                                    member.face ?? friendFace(member.id),
-                                    member.name,
-                                  ),
-                                  24,
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(member.name, style: skin.rowNote),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-      ],
-    );
-  }
-}
-
 class _AdvancedSettings extends StatelessWidget {
   const _AdvancedSettings();
 
@@ -638,6 +447,7 @@ class _AdvancedSettings extends StatelessWidget {
                             }
                             return battery.summary();
                           },
+                          clear: () => battery.clear(store.transport?.effort),
                           share: () => _shareBattery(store, battery),
                         ),
                       ),

@@ -11,7 +11,6 @@ import '../core/theme.dart';
 import '../faces/face.dart';
 import '../faces/face_picker.dart';
 import '../looks/look_kit.dart';
-import '../text/fun_names.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 
@@ -37,9 +36,7 @@ class SeenAsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = context.skin, store = StoreScope.of(context);
     final profile = store.profile;
-    final aliases = store.identityChats.entries
-        .where((e) => e.key.localId.isNotEmpty)
-        .toList();
+    final identities = store.identityChats;
     final own = value == null;
     final now = value ?? (localId: '', name: profile.name, face: profile.face);
     // A photo is known to those who have it, so another name starts without.
@@ -63,11 +60,7 @@ class SeenAsCard extends StatelessWidget {
 
     void roll() {
       Haptics.play(Haptic.tick);
-      onChanged((
-        localId: newId(),
-        name: funName(_random),
-        face: randomFace(_random),
-      ));
+      onChanged(store.randomIdentity(_random, current: value));
     }
 
     return Material(
@@ -80,7 +73,12 @@ class SeenAsCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: skin.rowNote),
-            if (aliases.isNotEmpty)
+            if (!own && !identities.containsKey(now))
+              Text(
+                'New identity',
+                style: skin.rowNote.copyWith(color: skin.accent),
+              ),
+            if (identities.keys.any((i) => i.localId.isNotEmpty))
               TextButton.icon(
                 icon: const Icon(Icons.switch_account_outlined, size: 18),
                 label: const Text('Use a saved identity'),
@@ -93,21 +91,28 @@ class SeenAsCard extends StatelessWidget {
                       child: ListView(
                         shrinkWrap: true,
                         children: [
-                          for (final entry in aliases)
-                            ListTile(
-                              leading: skin.kit.picture(
-                                context,
-                                Person(entry.key.face, entry.key.name),
-                                36,
+                          for (final entry in StoreScope.of(
+                            context,
+                          ).identityChats.entries)
+                            if (entry.key.localId.isNotEmpty)
+                              ListTile(
+                                leading: skin.kit.picture(
+                                  context,
+                                  Person(entry.key.face, entry.key.name),
+                                  36,
+                                ),
+                                title: Text(entry.key.name),
+                                subtitle: Text(
+                                  entry.value.isEmpty
+                                      ? 'Pending invitation'
+                                      : entry.value
+                                            .map((c) => c.title)
+                                            .join(', '),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onTap: () => Navigator.pop(context, entry.key),
                               ),
-                              title: Text(entry.key.name),
-                              subtitle: Text(
-                                entry.value.map((c) => c.title).join(', '),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => Navigator.pop(context, entry.key),
-                            ),
                         ],
                       ),
                     ),

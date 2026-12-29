@@ -41,7 +41,15 @@ class BatteryLog {
   Map<String, int> _before = {};
   Effort? _did;
   (int, int)? _last;
-  var _loaded = false, _busy = false, _over = false;
+  bool _loaded = false, _over = false;
+  Future<void> _tail = Future.value();
+
+  // A timer sample already writing the old report must finish before clear.
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final next = _tail.then((_) => action());
+    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
 
   /// How long Nudge was on the screen.
   final _open = Stopwatch();
@@ -64,14 +72,16 @@ class BatteryLog {
       before == null || now < before ? now : now - before;
 
   /// Every minute or so. Writes a row when it is time, or when [now] asks.
-  Future<void> tick(Effort did, {bool now = false}) async {
-    if (!Phone.android || _busy || _over) return;
-    _busy = true;
+  Future<void> tick(Effort did, {bool now = false}) =>
+      _serial(() => _sample(did, now: now));
+
+  Future<void> _sample(Effort did, {required bool now}) async {
+    if (!Phone.android || _over) return;
     try {
       await _load();
       final (boot, up) = await Phone.clock;
       final same = _last?.$1 == boot;
-      if (!now && same && up - _last!.$2 < every.inMilliseconds) {
+      if (same && up - _last!.$2 < (now ? 1000 : every.inMilliseconds)) {
         return;
       }
       final p = await Phone.power;
@@ -134,25 +144,39 @@ class BatteryLog {
       await next.rename(_file.path);
     } catch (_) {
       // Never in the way of the app.
-    } finally {
-      _busy = false;
     }
   }
 
+  /// Clear only this app's report. Start counting from the current device
+  /// totals, so the next sample cannot bring back pre-clear usage.
+  Future<void> clear(Effort? did) => _serial(() async {
+    if (_over) return;
+    final next = File('${_file.path}.next');
+    if (await next.exists()) await next.delete();
+    if (await _file.exists()) await _file.delete();
+    _loaded = true;
+    _rows.clear();
+    _last = null;
+    _before.clear();
+    _did = null;
+    _open.reset();
+    if (did != null) await _sample(did, now: true);
+  });
+
   /// How long it has been noting down.
-  Future<Duration> get length async {
+  Future<Duration> get length => _serial(() async {
     await _load();
     return Duration(minutes: _rows.fold(0, (n, r) => n + (r[0]! as int)));
-  }
+  });
 
   /// What it all adds up to, to show on the phone itself.
-  Future<BatterySummary> summary() async {
+  Future<BatterySummary> summary() => _serial(() async {
     await _load();
     return BatterySummary.of(_rows);
-  }
+  });
 
   /// The same as a file, for somebody who wants to send it.
-  Future<String> report() async {
+  Future<String> report() => _serial(() async {
     await _load();
     final about = await Phone.about;
     return [
@@ -163,9 +187,9 @@ class BatteryLog {
       for (final r in _rows) r.join(','),
       '',
     ].join('\n');
-  }
+  });
 
-  Future<void> destroy() async {
+  Future<void> destroy() => _serial(() async {
     _over = true;
     _rows = [];
     try {
@@ -173,7 +197,7 @@ class BatteryLog {
     } on FileSystemException {
       // Without the account's key nobody can read it.
     }
-  }
+  });
 }
 
 /// The rows of a [BatteryLog] added up, for the page in Advanced settings.

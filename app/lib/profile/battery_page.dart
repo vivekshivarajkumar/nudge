@@ -5,20 +5,56 @@ import 'package:flutter/material.dart';
 import '../core/battery.dart';
 import '../core/theme.dart';
 import '../widgets/dusk_sky.dart';
+import '../widgets/common.dart' show confirm, toast;
 
 /// What Nudge used on this phone, from Advanced settings. Nothing leaves the
 /// phone here; [share] hands the same numbers to another app as a file.
 class BatteryPage extends StatefulWidget {
   final Future<BatterySummary> Function() load;
   final Future<void> Function()? share;
-  const BatteryPage({super.key, required this.load, this.share});
+  final Future<void> Function()? clear;
+  const BatteryPage({super.key, required this.load, this.share, this.clear});
 
   @override
   State<BatteryPage> createState() => _BatteryPageState();
 }
 
 class _BatteryPageState extends State<BatteryPage> {
-  late final _summary = widget.load();
+  late Future<BatterySummary> _summary = widget.load();
+  bool _busy = false;
+
+  Future<void> _refresh({bool clear = false}) async {
+    if (_busy) return;
+    if (clear) {
+      final yes = await confirm(
+        context,
+        'Clear battery report?',
+        'Delete the usage history saved by Nudge on this phone and start counting again.',
+        'Clear',
+      );
+      if (!mounted || !yes) return;
+    }
+    setState(() => _busy = true);
+    try {
+      if (clear) await widget.clear!();
+      if (!mounted) return;
+      final summary = widget.load();
+      setState(() {
+        _summary = summary;
+      });
+      await summary;
+      if (clear && mounted) toast(context, 'Battery report cleared');
+    } on Exception {
+      if (mounted) {
+        toast(
+          context,
+          clear ? 'Couldn’t clear the report.' : 'Couldn’t refresh the report.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   static String _time(Duration d) => d.inDays >= 2
       ? '${d.inDays} days'
@@ -41,7 +77,11 @@ class _BatteryPageState extends State<BatteryPage> {
     final skin = context.skin;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Battery report'),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('Battery report'),
+        ),
+        titleSpacing: 0,
         foregroundColor: skin.onBackdrop,
         backgroundColor: skin.strong,
         systemOverlayStyle: skin.bars,
@@ -57,10 +97,21 @@ class _BatteryPageState extends State<BatteryPage> {
                 child: const SizedBox.expand(),
               ),
         actions: [
+          if (widget.clear != null)
+            IconButton(
+              tooltip: 'Clear battery report',
+              onPressed: _busy ? null : () => _refresh(clear: true),
+              icon: const Icon(Icons.delete_outline_rounded, size: 21),
+            ),
+          IconButton(
+            tooltip: 'Refresh battery report',
+            onPressed: _busy ? null : _refresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
           if (widget.share case final share?)
             IconButton(
               tooltip: 'Share as a file',
-              onPressed: share,
+              onPressed: _busy ? null : share,
               icon: const Icon(Icons.ios_share_rounded),
             ),
         ],
