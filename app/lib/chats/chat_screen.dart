@@ -135,6 +135,7 @@ class _ChatScreenState extends State<ChatScreen>
   void _onNudge() => _shake.forward(from: 0);
 
   String? _highlight;
+  int _jump = 0;
 
   /// Above what was read already, so nobody would see that they came.
   List<Message> _late() => [
@@ -143,6 +144,7 @@ class _ChatScreenState extends State<ChatScreen>
   ];
 
   void _showLate(Message m) {
+    if (!chat.messages.contains(m)) return;
     _focus.unfocus();
     // Nudges in a row are one, and found by the first of them.
     final run = messageRuns(
@@ -151,6 +153,7 @@ class _ChatScreenState extends State<ChatScreen>
     ).firstWhere((r) => r.contains(m));
     setState(() {
       _highlight = run.first.id;
+      _jump++;
       _tray = false;
     });
     for (final m in run) {
@@ -300,6 +303,87 @@ class _ChatScreenState extends State<ChatScreen>
     _tray ? _focus.unfocus() : _focus.requestFocus();
   }
 
+  Future<void> _edit(Message m) async {
+    final text = await askText(
+      context,
+      'Edit message',
+      initial: m.body,
+      max: 4000,
+      lines: 6,
+    );
+    if (!mounted || text == null || text == m.body) return;
+    final ok = await _store.editText(chat, m, text);
+    if (mounted && !ok) toast(context, 'This message can no longer be edited.');
+  }
+
+  Future<void> _forward(Message m) async {
+    final content = m.body;
+    final destination = await showModalBottomSheet<Chat>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheet) {
+        final store = StoreScope.of(sheet);
+        final options = store.visibleChats
+            .where((c) => c != chat && c.open && !c.isDemo && !c.sealed)
+            .toList();
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Forward to', style: Theme.of(sheet).textTheme.titleLarge),
+              if (options.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('No other chats available.'),
+                ),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: options.length,
+                  itemBuilder: (_, i) {
+                    final c = options[i];
+                    return ListTile(
+                      leading: IgnorePointer(child: ChatPicture(c, size: 44)),
+                      title: Text(c.title),
+                      subtitle: Text(
+                        'As ${store.seenAs(c)?.name ?? store.profile.name}',
+                      ),
+                      onTap: () => Navigator.pop(sheet, c),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted || destination == null) return;
+    final identity = _store.seenAs(destination)?.name ?? _store.profile.name;
+    if (!await confirm(
+          context,
+          'Forward to ${destination.title}?',
+          'Send one copy as $identity. The new chat’s disappearing message setting will apply.',
+          'Forward',
+        ) ||
+        !mounted) {
+      return;
+    }
+    final ok =
+        m.body == content &&
+        identity == (_store.seenAs(destination)?.name ?? _store.profile.name) &&
+        await _store.forwardMessage(chat, m, destination);
+    if (mounted) {
+      toast(
+        context,
+        ok
+            ? 'Forwarded to ${destination.title}'
+            : 'Could not forward this message.',
+      );
+    }
+  }
+
   void _options(List<Message> run, Rect? Function() at) {
     final m = run.last;
     final talk = chat.open && !m.isLine;
@@ -313,6 +397,10 @@ class _ChatScreenState extends State<ChatScreen>
       onReact: talk ? (e) => _store.react(chat, m, e) : null,
       actions: [
         if (talk) MessageAction(Icons.reply_rounded, 'Reply', () => _answer(m)),
+        if (_store.canEdit(chat, m))
+          MessageAction(Icons.edit_outlined, 'Edit', () => _edit(m)),
+        if (_store.canForward(chat, m))
+          MessageAction(Icons.forward_outlined, 'Forward', () => _forward(m)),
         if (m.kind == MsgKind.text && !m.blurred)
           MessageAction(Icons.copy_rounded, 'Copy', () {
             chat.hidden
@@ -555,7 +643,7 @@ class _ChatScreenState extends State<ChatScreen>
                           Expanded(
                             child: Align(
                               alignment: Alignment.centerLeft,
-                              child: Quote(m, chat),
+                              child: Quote(m, chat, onTap: () => _showLate(m)),
                             ),
                           ),
                           IconButton(
@@ -660,6 +748,7 @@ class _ChatScreenState extends State<ChatScreen>
                   final before => before.from != m.from || before.isLine,
                 },
               },
+          onQuote: _showLate,
           onSticker: _canSave(m) ? () => _previewSticker(m) : null,
           onLongPress: (at) => _options(run, at),
           onLove: !chat.open || m.isLine
@@ -707,7 +796,7 @@ class _ChatScreenState extends State<ChatScreen>
     return Padding(
       padding: padding,
       child: CustomScrollView(
-        key: ValueKey(_highlight),
+        key: ValueKey((_highlight, _jump)),
         center: center,
         anchor: .25,
         slivers: [
@@ -1337,6 +1426,44 @@ class _Composer extends StatelessWidget {
   }
 }
 
+Future<void> _history(
+  BuildContext context,
+  Chat chat,
+  Message m,
+) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  useSafeArea: true,
+  builder: (sheet) {
+    StoreScope.of(sheet);
+    if (chat.sealed || !chat.messages.contains(m) || m.blurred) {
+      return const SafeArea(
+        child: ListTile(title: Text('Message no longer available')),
+      );
+    }
+    return SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        children: [
+          Text('Edit history', style: Theme.of(sheet).textTheme.titleLarge),
+          for (final e in m.edits.reversed) ...[
+            const Divider(),
+            Text(
+              '${e == m.edits.last ? "Current" : "Edit ${e.version}"} · ${clock(m.at.add(Duration(milliseconds: e.elapsed)))}',
+              style: sheet.skin.rowNote,
+            ),
+            Text(e.text),
+          ],
+          const Divider(),
+          Text('Original · ${clock(m.at)}', style: sheet.skin.rowNote),
+          Text(m.original),
+        ],
+      ),
+    );
+  },
+);
+
 class _Bubble extends StatelessWidget {
   final Message m;
   final Chat chat;
@@ -1347,6 +1474,7 @@ class _Bubble extends StatelessWidget {
   /// Where the message is on the screen.
   final ValueChanged<Rect? Function()> onLongPress;
   final VoidCallback? onLove, onSticker;
+  final ValueChanged<Message> onQuote;
 
   /// Says who wrote it: the first of several from somebody in a group.
   final bool named;
@@ -1357,6 +1485,7 @@ class _Bubble extends StatelessWidget {
     this.named = false,
     required this.onLongPress,
     required this.onLove,
+    required this.onQuote,
     required this.onSticker,
   });
 
@@ -1380,9 +1509,15 @@ class _Bubble extends StatelessWidget {
         m.kind == MsgKind.document ||
         voice != null ||
         text && video == null && gif == null && !big;
+    final parent = m.reply == null ? null : chat.message(m.reply!);
     final quote = m.reply == null
         ? null
-        : Quote(chat.message(m.reply!), chat, onColor: bubble && m.mine);
+        : Quote(
+            parent,
+            chat,
+            onTap: parent == null ? null : () => onQuote(parent),
+            onColor: bubble && m.mine,
+          );
     // A bubble may have other colours than the page around it.
     Widget time(Skin skin) {
       final faint = m.mine && bubble
@@ -1410,6 +1545,24 @@ class _Bubble extends StatelessWidget {
             ),
             const SizedBox(width: 3),
           ],
+          if (m.edits.isNotEmpty && !m.blurred)
+            Semantics(
+              button: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _history(context, chat, m),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 4, 6, 4),
+                  child: Text(
+                    'Edited',
+                    style: style.copyWith(
+                      decoration: TextDecoration.underline,
+                      decorationColor: faint,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Text(clock(m.at), style: style),
           if (m.mine && !chat.isDemo) ...[
             const SizedBox(width: 4),

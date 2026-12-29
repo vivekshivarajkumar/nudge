@@ -137,6 +137,27 @@ void main() {
       },
     );
 
+    test(
+      'direct corrections reach the other phone with the original intact',
+      () async {
+        final a = await person('Asha'), b = await person('Ravi');
+        b.store.addFriend((await a.store.newInvite())!);
+        await until(() => a.chat(b) != null, 'request');
+        a.store.accept(a.chat(b)!);
+        await until(() => b.chat(a)!.name == 'Asha', 'accepted');
+        await talk(a, b, 'Monday');
+        final m = a.chat(b)!.last!;
+        await until(() => m.sent, 'stored');
+        final text = 'Tuesday ' * 100;
+        expect(await a.store.editText(a.chat(b)!, m, text), isTrue);
+        await until(() => m.edits.single.pending.isEmpty, 'acknowledged');
+        final other = b.chat(a)!.message(m.id)!;
+        expect(other.original, 'Monday');
+        expect(other.body, text.trim());
+        expect(other.edits.length, 1);
+      },
+    );
+
     test('two friends who compare notes know two people', () async {
       final a = await person('Vivian');
       final b = await person('Ravi'), c = await person('Meena');

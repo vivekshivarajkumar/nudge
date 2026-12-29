@@ -39,9 +39,39 @@ enum MsgKind {
 /// Whether a message came too late to be noticed, see [Message.late].
 enum Late { no, shown, news }
 
+/// A full replacement for one author's text. The version determines order,
+/// even when different connections deliver the updates in reverse.
+class MessageEdit {
+  final int version, elapsed;
+  final String text;
+  final Set<String> pending;
+  MessageEdit(this.version, this.elapsed, this.text, [Set<String>? pending])
+    : pending = pending ?? {};
+
+  Map<String, dynamic> toJson() => {
+    'v': version,
+    't': elapsed,
+    'b': text,
+    if (pending.isNotEmpty) 'p': pending.toList(),
+  };
+  factory MessageEdit.fromJson(Map<String, dynamic> j) =>
+      MessageEdit(j['v'], j['t'], j['b'], Set<String>.from(j['p'] ?? []));
+}
+
 class Message {
   final MsgKind kind;
-  final String body; // text, a sticker id, or `style|text` for lettering
+  final String original;
+  String get body => edits.lastOrNull?.text ?? original;
+  static const editWindow = Duration(hours: 24);
+  static const maxEdits = 10;
+  List<MessageEdit> edits = const [];
+  // Only the group members who were sent the original may receive its edits.
+  Set<String> audience = const {};
+  void addEdit(MessageEdit edit) {
+    edits = [...edits, edit]..sort((a, b) => a.version.compareTo(b.version));
+    saved = false;
+  }
+
   final bool mine;
 
   /// When it was from, as shown: yours from when it left this phone.
@@ -195,7 +225,7 @@ class Message {
 
   Message(
     this.kind,
-    this.body, {
+    this.original, {
     required this.mine,
     DateTime? at,
     String? id,
@@ -242,7 +272,9 @@ class Message {
 
   Map<String, dynamic> toJson() => {
     'k': kind.name,
-    'b': body,
+    'b': original,
+    if (edits.isNotEmpty) 'edits': [for (final e in edits) e.toJson()],
+    if (audience.isNotEmpty) 'audience': audience.toList(),
     'm': mine,
     't': at.millisecondsSinceEpoch,
     'id': id,
@@ -265,31 +297,38 @@ class Message {
     if (late != Late.no) 'lt': late.index,
     'tr': ?tor,
   };
-  factory Message.fromJson(Map<String, dynamic> j) => Message(
-    MsgKind.values.byName(j['k']),
-    j['b'],
-    mine: j['m'],
-    at: DateTime.fromMillisecondsSinceEpoch(j['t']),
-    id: j['id'],
-    reply: j['q'],
-    from: j['fr'],
-    blurred: j['blur'] == true,
-    reactions: Map<String, String>.from(j['es'] ?? const {}),
-    myReaction: j['e'],
-    theirReaction: j['f'],
-    reactNote: j['en'],
-    sent: j['s'] ?? false,
-    delivered: j['d'] ?? j['r'] ?? false,
-    read: j['r'] ?? false,
-    life: j['lf'],
-    ends: j['x'],
-    doubt: j['du'],
-    place: j['p'],
-    wrote: j['w'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['w']),
-    out: j['o'],
-    late: Late.values[j['lt'] ?? 0],
-    tor: j['tr'],
-  );
+  factory Message.fromJson(Map<String, dynamic> j) =>
+      Message(
+          MsgKind.values.byName(j['k']),
+          j['b'],
+          mine: j['m'],
+          at: DateTime.fromMillisecondsSinceEpoch(j['t']),
+          id: j['id'],
+          reply: j['q'],
+          from: j['fr'],
+          blurred: j['blur'] == true,
+          reactions: Map<String, String>.from(j['es'] ?? const {}),
+          myReaction: j['e'],
+          theirReaction: j['f'],
+          reactNote: j['en'],
+          sent: j['s'] ?? false,
+          delivered: j['d'] ?? j['r'] ?? false,
+          read: j['r'] ?? false,
+          life: j['lf'],
+          ends: j['x'],
+          doubt: j['du'],
+          place: j['p'],
+          wrote: j['w'] == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(j['w']),
+          out: j['o'],
+          late: Late.values[j['lt'] ?? 0],
+          tor: j['tr'],
+        )
+        ..edits = [
+          for (final e in j['edits'] ?? const []) MessageEdit.fromJson(e),
+        ]
+        ..audience = Set<String>.from(j['audience'] ?? const []);
 }
 
 /// The sample contacts.

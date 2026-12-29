@@ -113,7 +113,7 @@ class Envelope {
       'v': wireVersion,
       'id': m.id,
       'k': m.kind.name,
-      'b': m.body,
+      'b': m.original,
       't': m.wrote.millisecondsSinceEpoch,
       'o': ?m.place,
       'n': myName,
@@ -276,7 +276,8 @@ class Note {
       if (j['v'] != wireVersion || kind == null || kind == NoteKind.proof) {
         return null;
       }
-      return id.length > 64 || body.length > 64
+      final limit = kind == NoteKind.edit ? Envelope.longest + 128 : 64;
+      return id.length > 64 || body.length > limit
           ? null
           : Note(kind, id, body, from);
     } catch (_) {
@@ -291,6 +292,8 @@ enum NoteKind {
   seen,
   name,
   react,
+  edit,
+  edited,
   theme,
   themeApplied,
   life,

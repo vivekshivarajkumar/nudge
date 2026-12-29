@@ -282,6 +282,7 @@ Future<String?> askText(
   String title, {
   String initial = '',
   int max = 24,
+  int lines = 1,
   String button = 'Save',
 }) async {
   var value = initial;
@@ -293,6 +294,7 @@ Future<String?> askText(
         initialValue: initial,
         autofocus: true,
         maxLength: max,
+        maxLines: lines,
         textCapitalization: TextCapitalization.sentences,
         onChanged: (v) => value = v,
         onFieldSubmitted: (v) => Navigator.pop(d, v),

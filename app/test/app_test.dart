@@ -2835,6 +2835,152 @@ void main() {
     expect(Chat.fromJson(c.toJson()).mergeNudges, isTrue);
   });
 
+  testWidgets(
+    'a quote opens the top of a long original and preserves the draft',
+    (t) async {
+      final s = await makeStore();
+      final c = s.visibleChats.last;
+      final original = Message(
+        MsgKind.text,
+        'line of text\n' * 85,
+        mine: false,
+      );
+      c.messages
+        ..clear()
+        ..add(original);
+      for (var i = 0; i < 60; i++) {
+        c.messages.add(Message(MsgKind.text, 'intervening $i', mine: true));
+      }
+      c.messages.add(
+        Message(MsgKind.text, 'answer', mine: true, reply: original.id),
+      );
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(Skin.light),
+            home: ChatScreen(c),
+          ),
+        ),
+      );
+      await t.pump(const Duration(seconds: 1));
+      await t.enterText(find.byType(TextField), 'unsent draft');
+      final target = find.byKey(ValueKey(original.id));
+      expect(target, findsNothing);
+      await t.tap(find.byType(Quote));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump();
+      expect(t.getTopLeft(target).dy, inInclusiveRange(48, 400));
+      expect(find.text('unsent draft'), findsOneWidget);
+      await t.tap(find.byTooltip('Latest messages'));
+      await t.pump();
+      expect(find.text('answer'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets(
+    'edit history is visible and forwarding copies only current content',
+    (t) async {
+      final s = await makeStore();
+      final c = s.visibleChats.last;
+      final to = s.addFriend(inviteOf(friendId))!..name = 'Tara';
+      final m = Message(MsgKind.text, 'meet at ten', mine: true, sent: true);
+      c.messages
+        ..clear()
+        ..add(m);
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(
+            theme: buildTheme(Skin.light),
+            home: ChatScreen(c),
+          ),
+        ),
+      );
+      Future<void> wait() async {
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+      }
+
+      await wait();
+      await t.longPress(find.text(m.body));
+      await wait();
+      await t.tap(find.text('Edit'));
+      await wait();
+      await t.enterText(find.byType(TextFormField), 'meet at nine');
+      await t.tap(find.text('Save'));
+      await wait();
+      expect(m.body, 'meet at nine');
+      await t.tap(find.text('Edited'));
+      await wait();
+      expect(find.text('Edit history'), findsOneWidget);
+      expect(find.text(m.original), findsOneWidget);
+      Navigator.pop(t.element(find.text('Edit history')));
+      await wait();
+      await t.longPress(find.text(m.body));
+      await wait();
+      await t.tap(find.text('Forward'));
+      await wait();
+      await t.tap(find.text('Tara'));
+      await wait();
+      await t.tap(find.text('Forward'));
+      await wait();
+      expect(to.last!.body, m.body);
+      expect(to.last!.id, isNot(m.id));
+      expect(to.last!.edits, isEmpty);
+      expect(to.last!.reply, isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    },
+  );
+
+  test(
+    'edits are author-only, bounded and ordered without extending lifetime',
+    () async {
+      final line = FakeLine(true);
+      final s = await makeStore(samples: false, line: line);
+      final c = s.addFriend(inviteOf(friendId))!;
+      final mine = Message(MsgKind.text, 'before', mine: true, sent: true)
+        ..lives(100);
+      final old = Message(
+        MsgKind.text,
+        'old',
+        mine: true,
+        sent: true,
+        at: DateTime.now().subtract(Message.editWindow),
+      );
+      final theirs = Message(MsgKind.text, 'first', mine: false);
+      c.messages.addAll([mine, old, theirs]);
+      expect(s.canEdit(c, theirs), isFalse);
+      expect(s.canEdit(c, old), isFalse);
+      for (var i = 1; i <= 10; i++) {
+        expect(await s.editText(c, mine, 'text $i'), isTrue);
+      }
+      expect(await s.editText(c, mine, 'eleventh'), isFalse);
+      final copy = Message.fromJson(mine.toJson());
+      expect(copy.edits.length, 10);
+      expect(copy.original, 'before');
+      expect(copy.body, 'text 10');
+      Future<void> edit(Message m, String change) =>
+          line.onNote(Note(NoteKind.edit, newId(), '${m.id}|$change', c.id));
+      await edit(mine, '1|50|forged');
+      await edit(theirs, '2|1000|third|new');
+      await edit(theirs, '1|50|second');
+      await edit(theirs, '2|1000|replay');
+      await edit(theirs, '3|86400000|late');
+      await edit(theirs, '11|50|extra');
+      expect(theirs.edits.map((e) => e.text), ['second', 'third|new']);
+      expect(theirs.body, 'third|new');
+      expect(mine.body, 'text 10');
+      s.deleteMessage(c, theirs);
+      await edit(theirs, '3|2000|restore');
+      expect(c.message(theirs.id), isNull);
+      s.dispose();
+    },
+  );
+
   testWidgets('search opens the matching message and keeps the draft', (
     t,
   ) async {

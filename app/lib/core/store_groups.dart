@@ -692,6 +692,14 @@ extension GroupStore on Store {
     }
     final m = g.members[from];
     if (!g.isIn || m == null || !m.isIn) return;
+    if (what == 'edit' || what == 'edited') {
+      return _receiveEdit(
+        c,
+        from,
+        what == 'edit' ? NoteKind.edit : NoteKind.edited,
+        words['b'] as String,
+      );
+    }
     if (what == 'proof') {
       final me = memberIdentity(c, m);
       if (me == null || m.proof != null || m.card == null) return;
@@ -846,6 +854,7 @@ extension GroupStore on Store {
   void _sendGroup(Chat c, Message m) {
     final g = c.group!;
     final out = Outgoing(m.id, null, {for (final o in g.others) o.id});
+    if (m.kind == MsgKind.text) m.audience = {...out.to};
     if (out.to.isEmpty) {
       m.place = c.nextPlace(_now, m);
       c.isOut(m, _now);

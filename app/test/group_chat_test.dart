@@ -313,6 +313,35 @@ void main() {
     },
   );
 
+  test('only the original group author edits, without sending history to later members', () async {
+    final a = await person('Asha'),
+        b = await person('Ravi'),
+        c = await person('Meena');
+    await a.store.createGroup('Study', []);
+    await enter(a, b);
+    await all([a, b], 2);
+    await say(a, [b], 'First version');
+    final m = a.g.messages.firstWhere((m) => m.body == 'First version');
+    final end = m.ends;
+    await enter(a, c);
+    await all([a, b, c], 3);
+    expect(await a.store.editText(a.g, m, 'Corrected | version'), isTrue);
+    await until(
+      () => b.has('Corrected | version') && m.edits.single.pending.isEmpty,
+      'edit acknowledged',
+    );
+    expect(m.ends, end);
+    expect(c.has('Corrected | version'), isFalse);
+    expect(m.audience, {b.g.group!.me});
+    final received = b.g.messages.firstWhere((it) => it.id == m.id);
+    expect(received.original, 'First version');
+    await b.line.onGroup(b.g.group!.me, c.g.group!.me, {
+      'o': 'edit',
+      'b': '${m.id}|2|1|forged',
+    });
+    expect(received.body, 'Corrected | version');
+  });
+
   test('friends are asked, come in, and everybody hears everybody', () async {
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');

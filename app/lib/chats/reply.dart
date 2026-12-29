@@ -78,10 +78,32 @@ class Quote extends StatelessWidget {
 
   /// Sits inside one of your own coloured bubbles.
   final bool onColor;
-  const Quote(this.message, this.chat, {super.key, this.onColor = false});
+  const Quote(
+    this.message,
+    this.chat, {
+    super.key,
+    this.onColor = false,
+    this.onTap,
+  });
+
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final content = _content(context);
+    if (onTap == null) return content;
+    return Semantics(
+      button: true,
+      label: 'Show original message',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: content,
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context) {
     final skin = context.skin, m = message;
     final ink = onColor ? skin.onStrong : skin.ink;
     return Container(

@@ -53,6 +53,7 @@ import 'vault.dart';
 
 part 'store_groups.dart';
 part 'store_activity.dart';
+part 'store_messages.dart';
 
 class Store extends ChangeNotifier {
   final SharedPreferences _prefs;
@@ -2139,6 +2140,9 @@ class Store extends ChangeNotifier {
       c.myNick = n.body.trim().isEmpty ? null : cleanName(n.body);
       return _commit();
     }
+    if (n.kind == NoteKind.edit || n.kind == NoteKind.edited) {
+      return _receiveEdit(c, n.from, n.kind, n.body);
+    }
     if (n.kind == NoteKind.react) {
       _reacted(c, n.body);
       return _commit();
@@ -2177,6 +2181,15 @@ class Store extends ChangeNotifier {
 
   void _sendWaiting([String? peer]) {
     _sendGroupWaiting(peer);
+    for (final c in _chats) {
+      if (!c.open || c.sealed || c.isDemo) continue;
+      for (final m in c.messages) {
+        if (!m.mine || m.edits.isEmpty) continue;
+        for (final edit in m.edits) {
+          _sendEdit(c, m, edit, only: peer);
+        }
+      }
+    }
     if (peer == null) {
       final c = chatById(openChatId ?? '');
       if (c?.group != null) _ask(c!);
