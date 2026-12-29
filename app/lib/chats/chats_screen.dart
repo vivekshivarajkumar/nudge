@@ -22,7 +22,6 @@ import 'add_friend.dart';
 import 'chat_screen.dart';
 import 'chat_themes.dart';
 import 'group_page.dart';
-import 'identity_sections.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/colours.dart';
 import '../looks/look_kit.dart';
@@ -61,7 +60,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _tell() => widget.locking?.value = _isLocking || _isColouring;
 
-  bool _grouped = false;
   double _colourDrag = 0;
 
   void _finishColourDrag(DragEndDetails details) {
@@ -163,7 +161,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final store = StoreScope.of(context);
     final skin = context.skin;
     final chats = store.visibleChats;
-    final headerGap = skin.isDusk ? 12.0 : 8.0;
     // Hidden chats have a colour of their own.
     final colours =
         skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
@@ -189,7 +186,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   8,
                   skin.isDusk ? 10 : 4,
                   14,
-                  headerGap,
+                  skin.isDusk ? 12 : 8,
                 ),
                 child: Row(
                   children: [
@@ -224,14 +221,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ],
                       ),
                     ),
-                    if (!_locking &&
-                        !colouring &&
-                        (chats.isNotEmpty || _grouped))
-                      IdentityButton(
-                        grouped: _grouped,
-                        gap: headerGap,
-                        onTap: () => setState(() => _grouped = !_grouped),
-                      ),
+                    const SizedBox(width: 10),
                     if (colours) ...[
                       ColourButton(
                         skin.kit.colours,
@@ -312,108 +302,97 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The chat list lowers while the pattern lock or colours are open.
   /// The pattern grid handles drawing, so its dismissal stays on this card.
-  Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) {
-    final rows = _grouped ? groupedChatRows(store, chats) : null;
-    return skin.kit.sheet(
-      context,
-      title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
-      child: GestureDetector(
-        onTap: _locking ? _raise : null,
-        onVerticalDragEnd: !_locking
-            ? null
-            : (d) {
-                if ((d.primaryVelocity ?? 0) < 0) _raise();
-              },
-        child: AbsorbPointer(
-          absorbing: dropped,
-          child: CustomPaint(
-            // Only Bubble draws behind its text.
-            painter: store.hiddenOpen && skin.kit is BubbleKit
-                ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
-                : null,
-            child: CustomScrollView(
-              key: _grouped
-                  ? const ValueKey('grouped')
-                  : PageStorageKey(('recent', store.hiddenOpen)),
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
-                if (store.hiddenOpen)
-                  SliverToBoxAdapter(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        // In the colours of the sheet, not of the page.
-                        child: Builder(
-                          builder: (context) {
-                            final skin = context.skin;
-                            return TextButton.icon(
-                              onPressed: store.lock,
-                              style: TextButton.styleFrom(
-                                foregroundColor: skin.ink,
-                                backgroundColor: skin.card,
-                                shape: skin.pill(40),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
+  Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) =>
+      skin.kit.sheet(
+        context,
+        title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
+        child: GestureDetector(
+          onTap: _locking ? _raise : null,
+          onVerticalDragEnd: !_locking
+              ? null
+              : (d) {
+                  if ((d.primaryVelocity ?? 0) < 0) _raise();
+                },
+          child: AbsorbPointer(
+            absorbing: dropped,
+            child: CustomPaint(
+              // Only Bubble draws behind its text.
+              painter: store.hiddenOpen && skin.kit is BubbleKit
+                  ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
+                  : null,
+              child: CustomScrollView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                slivers: [
+                  if (store.hiddenOpen)
+                    SliverToBoxAdapter(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          // In the colours of the sheet, not of the page.
+                          child: Builder(
+                            builder: (context) {
+                              final skin = context.skin;
+                              return TextButton.icon(
+                                onPressed: store.lock,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: skin.ink,
+                                  backgroundColor: skin.card,
+                                  shape: skin.pill(40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                  ),
                                 ),
-                              ),
-                              icon: CuteIcon(
-                                Cute.unlock,
-                                size: 22,
-                                color: skin.accent,
-                              ),
-                              label: const Text('Lock now'),
-                            );
-                          },
+                                icon: CuteIcon(
+                                  Cute.unlock,
+                                  size: 22,
+                                  color: skin.accent,
+                                ),
+                                label: const Text('Lock now'),
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                if (chats.isEmpty && !store.hiddenOpen)
-                  const SliverToBoxAdapter(
-                    child: Column(children: [SetUpCard(), AddressRow()]),
-                  ),
-                if (chats.isEmpty)
-                  SliverFillRemaining(hasScrollBody: false, child: _Empty())
-                else ...[
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                  SliverList.builder(
-                    itemCount: chats.length,
-                    itemBuilder: (context, i) {
-                      final entry = rows?[i];
-                      final chat = entry?.chat ?? chats[i];
-                      final tile = skin.kit.row(
+                  if (chats.isEmpty && !store.hiddenOpen)
+                    const SliverToBoxAdapter(
+                      child: Column(children: [SetUpCard(), AddressRow()]),
+                    ),
+                  if (chats.isEmpty)
+                    SliverFillRemaining(hasScrollBody: false, child: _Empty())
+                  else ...[
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                    SliverList.builder(
+                      itemCount: chats.length,
+                      itemBuilder: (context, i) => skin.kit.row(
                         context,
                         index: i,
-                        last: entry?.last ?? i == chats.length - 1,
+                        last: i == chats.length - 1,
                         child: _ChatRow(
-                          chat,
+                          chats[i],
                           onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => ChatScreen(chat)),
+                            MaterialPageRoute(
+                              builder: (_) => ChatScreen(chats[i]),
+                            ),
                           ),
-                          onLongPress: () => _options(chat),
+                          onLongPress: () => _options(chats[i]),
                         ),
-                      );
-                      if (entry?.heading case final heading?) {
-                        return Column(children: [heading, tile]);
-                      }
-                      return tile;
-                    },
-                  ),
-                  if (!store.hiddenOpen) ...const [
-                    SliverToBoxAdapter(child: SetUpCard()),
-                    SliverToBoxAdapter(child: AddressRow()),
-                    SliverToBoxAdapter(child: _InviteRow()),
+                      ),
+                    ),
+                    if (!store.hiddenOpen) ...const [
+                      SliverToBoxAdapter(child: SetUpCard()),
+                      SliverToBoxAdapter(child: AddressRow()),
+                      SliverToBoxAdapter(child: _InviteRow()),
+                    ],
                   ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// The last row of the list, lined up with the chats above it.
@@ -642,7 +621,8 @@ class _ChatRow extends StatelessWidget {
         : chat.group != null && !m.isLine
         ? '${chat.author(m)}: '
         : '';
-    final typing = StoreScope.of(context).isTyping(chat);
+    final store = StoreScope.of(context);
+    final typing = store.isTyping(chat);
     final preview = m?.blurred == true ? null : m;
     final text = switch (m?.kind) {
       _ when typing => 'typing…',
@@ -674,11 +654,14 @@ class _ChatRow extends StatelessWidget {
       MsgKind.voice ||
       MsgKind.added => '$you${Alerts.describe(m!)}',
     };
-    // The row owns taps and long presses, including both faces in a group.
+    final me = store.displayedIdentity(chat)?.person;
+    final fresh = unread && !chat.hidden;
+    // In a two-person group the second large face would repeat our badge.
+    final peer = me == null ? null : chat.group?.others.singleOrNull;
     final picture = ExcludeSemantics(
-      child: IgnorePointer(
-        child: ChatPicture(chat, size: 54, fresh: unread && !chat.hidden),
-      ),
+      child: peer == null
+          ? ChatPicture(chat, size: 54, fresh: fresh)
+          : MemberPicture(peer, size: 54, fresh: fresh),
     );
     return InkWell(
       onTap: onTap,
@@ -687,7 +670,38 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         child: Row(
           children: [
-            chat.hidden ? _HiddenPicture(picture) : picture,
+            // Every picture belongs to the same tap and long press as the row.
+            IgnorePointer(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  chat.hidden ? _HiddenPicture(picture) : picture,
+                  if (me != null)
+                    Positioned(
+                      right: -6,
+                      bottom: -5,
+                      child: Semantics(
+                        label: 'You as ${me.name}',
+                        excludeSemantics: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: skin.page,
+                            shape: BoxShape.circle,
+                          ),
+                          child: ClipOval(
+                            child: ChatIdentityPicture(
+                              me,
+                              group: chat.group != null,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -791,8 +805,8 @@ class _HiddenPicture extends StatelessWidget {
           ),
         ),
         Positioned(
-          right: -7,
-          bottom: -6,
+          left: -7,
+          top: -6,
           child: IgnorePointer(
             child: Semantics(
               label: 'Hidden chat',

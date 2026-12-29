@@ -18,11 +18,11 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.1
+## Turning Keys 1.5 in Nudge 5.0.2
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/42) is Nudge 5.0.1, build 42. It requires a matching Turning Keys 1.5 relay.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/43) is Nudge 5.0.2, build 43. It requires a matching Turning Keys 1.5 relay.
 
-**Upgrading from an initialized 5.0.0 keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
+**Upgrading from an initialized 5.0.0 or 5.0.1 keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
 
 **From 4.x or earlier, save anything important before updating.** To continue in 5.0, you must confirm a fresh start on your phone. This permanently deletes old chats, including hidden chats, friends, groups and their keys. Your profile, theme and sticker packs stay. You will need to exchange new invitations, recreate groups and verify contacts again. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
@@ -83,7 +83,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - Long-press a message and choose **Forward** to send a single copy. Check the destination and the name you will use before confirming.
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- Tap the layers icon to group chats by the identity you use, smallest section first. Pinned chats stay first in each section. Tap **×** to return to the usual list.
+- The small circle on the bottom right of a chat picture shows the identity you use in that conversation. Tap either picture to open the chat.
 - To browse themes, tap the arrow beside **Nudge**, double-tap **Nudge** or tap **Chats** again while it is selected. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
 - In Bubble, tap the multicoloured circle to choose a colour. Swipe up over the colours or the chat list to close the panel and keep your choice.
 - Tap the palette in a chat for a theme you both see.

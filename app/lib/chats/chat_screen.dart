@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import '../main.dart';
 
+import '../core/identity.dart' show SeenAs;
 import '../core/models.dart';
 import '../widgets/verified_tick.dart';
 import '../core/road.dart';
@@ -50,6 +51,29 @@ import 'lifetime.dart';
 import 'reply.dart';
 import 'tor_line.dart';
 import 'typing_hearts.dart';
+
+/// Use the same picture in the chat list and the pinned identity line.
+/// Personal photos are never the picture shared with group members.
+class ChatIdentityPicture extends StatelessWidget {
+  final SeenAs me;
+  final bool group;
+  final double size;
+  const ChatIdentityPicture(
+    this.me, {
+    super.key,
+    required this.group,
+    required this.size,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    if (group && (me.face.isEmpty || me.face.contains('|'))) {
+      return Icon(Icons.person_outline, size: size, color: skin.accent);
+    }
+    return skin.kit.picture(context, Person(me.face, me.name), size);
+  }
+}
 
 /// Keep the sender visible while the history scrolls and the keyboard opens.
 class _ChatIdentity extends StatelessWidget {
@@ -102,10 +126,7 @@ class _ChatIdentity extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           child: Row(
             children: [
-              if (group && (me.face.isEmpty || me.face.contains('|')))
-                Icon(Icons.person_outline, size: 20, color: skin.accent)
-              else
-                skin.kit.picture(context, Person(me.face, me.name), 20),
+              ChatIdentityPicture(me, group: group, size: 20),
               const SizedBox(width: 7),
               Expanded(
                 child: Text.rich(

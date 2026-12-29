@@ -237,7 +237,7 @@ void main() {
   );
 
   testWidgets(
-    'grouped chats show smaller sections first and respect renames and locking',
+    'chat badges follow the identity without changing chat order or revealing hidden chats',
     (t) async {
       await start(t);
       final a = store.addFriend(inviteOf(made(21).id))!..name = 'Minty Bubble';
@@ -257,85 +257,86 @@ void main() {
       store.setHidden(hidden, true);
       final group = (await store.createGroup('Film Guys', as: known))!;
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
-      final groupButton = find.byTooltip('Group by identity');
-      final closeButton = find.byTooltip('Show recent chats');
-      final position = t.getCenter(groupButton);
-      final initialY = t.getTopLeft(find.text('Rahul')).dy;
-      expect(position.dx, lessThan(t.getCenter(find.byTooltip('Colours')).dx));
-      await t.tap(groupButton);
-      await t.pumpAndSettle();
-      expect(t.getCenter(closeButton), position);
-      expect(find.text('Star Wolf'), findsNothing);
+      final badges = find.byType(ChatIdentityPicture);
+      List<String> shownIds() => t
+          .widgetList<ChatIdentityPicture>(badges)
+          .map((badge) => badge.me.localId)
+          .toList();
+      expect(find.byTooltip('Group by identity'), findsNothing);
       expect(find.text('Secret'), findsNothing);
-      expect(find.text('1 chat'), findsOneWidget);
-      expect(find.text('2 chats'), findsOneWidget);
-      double y(String name) => t.getCenter(find.text(name)).dy;
-      expect(y('Asha'), lessThan(y('Rahul')));
-      expect(y('Rahul'), lessThan(y('Groovy Bagel')));
-      expect(y('Groovy Bagel'), lessThan(y('Minty Bubble')));
-      expect(y('Groovy Bagel'), lessThan(y('Film Guys')));
-      expect(await store.renameIdentity(known, 'Bagel'), isTrue);
-      await t.pump();
-      expect(find.text('Bagel'), findsOneWidget);
+      expect(shownIds(), [
+        for (final c in store.visibleChats) store.seenAs(c)?.localId ?? '',
+      ]);
+      expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
       expect(store.seenAs(b), isNull);
       expect(store.seenAs(group)!.localId, known.localId);
       expect(store.seenAs(a)!.localId, known.localId);
-      await t.tap(closeButton);
-      await t.pumpAndSettle();
-      expect(find.text('Bagel'), findsNothing);
-      expect(t.getTopLeft(find.text('Rahul')).dy, initialY);
-      await t.tap(groupButton);
+      expect(await store.renameIdentity(known, 'Bagel'), isTrue);
+      await t.pump();
+      expect(
+        t
+            .widgetList<ChatIdentityPicture>(badges)
+            .where((w) => w.me.name == 'Bagel'),
+        hasLength(2),
+      );
       store.hiddenOpen = true;
       store.saveProfile((_) {});
       await t.pumpAndSettle();
-      expect(find.text('Star Wolf'), findsOneWidget);
+      expect(shownIds(), contains('hidden'));
       expect(find.text('Secret'), findsOneWidget);
       store.hiddenOpen = false;
       store.saveProfile((_) {});
       await t.pumpAndSettle();
       expect(find.text('Secret'), findsNothing);
-      expect(find.text('Star Wolf'), findsNothing);
+      expect(shownIds(), isNot(contains('hidden')));
       await close(t);
     },
   );
 
   testWidgets(
-    'grouping starts at the top and closing restores the previous position',
+    'bottom-right identity badge opens the same direct or group chat',
     (t) async {
       await start(t);
-      for (var i = 21; i < 39; i++) {
-        store.addFriend(inviteOf(made(i).id))!.name = 'Friend $i';
-      }
+      final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+      final group = (await store.createGroup('Film Guys'))!;
+      await arrive(group, 'Ravi', 11);
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
-      final list = find.byType(CustomScrollView);
-      double offset() => t
-          .state<ScrollableState>(
-            find.descendant(of: list, matching: find.byType(Scrollable)).first,
-          )
-          .position
-          .pixels;
-      await t.drag(list, const Offset(0, -320));
-      await t.pumpAndSettle();
-      final before = offset();
-      expect(before, greaterThan(0));
-      await t.tap(find.byTooltip('Group by identity'));
-      await t.pumpAndSettle();
-      expect(offset(), 0);
-      await t.tap(find.byTooltip('Show recent chats'));
-      await t.pumpAndSettle();
-      expect(offset(), before);
+      // With just one other member our own picture should appear only once.
+      expect(find.byType(MemberPicture), findsOneWidget);
+      for (final c in [friend, group]) {
+        final main = c.group == null
+            ? find.byType(ChatPicture)
+            : find.byType(MemberPicture);
+        final badge = find.byWidgetPredicate(
+          (w) => w is ChatIdentityPicture && w.group == (c.group != null),
+        );
+        final rect = t.getRect(badge);
+        expect(rect.contains(t.getBottomRight(main)), isTrue);
+        expect(rect.width, lessThan(t.getSize(main).width / 2));
+        await t.longPressAt(rect.center);
+        await t.pumpAndSettle();
+        expect(find.text('Pin to top'), findsOneWidget);
+        await t.tapAt(const Offset(10, 20));
+        await t.pumpAndSettle();
+        await t.tapAt(rect.center);
+        await t.pumpAndSettle();
+        expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chat, same(c));
+        expect(find.byType(InteractiveViewer), findsNothing);
+        await t.pageBack();
+        await t.pumpAndSettle();
+      }
       await close(t);
     },
   );
 
-  testWidgets('same-name identities stay separate when grouped in every look', (
+  testWidgets('same-name identities keep their own pictures in every look', (
     t,
   ) async {
     await start(t);
     final a = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
     final b = store.addFriend(inviteOf(made(22).id))!..name = 'Radha';
     line.aliases[a.id] = (localId: 'one', name: 'VK', face: 'orb-mint~7');
-    line.aliases[b.id] = (localId: 'two', name: 'VK', face: 'orb-mint~7');
+    line.aliases[b.id] = (localId: 'two', name: 'VK', face: 'heart-love~4');
     t.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     for (final kit in allLooks) {
@@ -343,14 +344,12 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.binding.setSurfaceSize(const Size(320, 640));
       await t.pump();
-      await t.tap(find.byTooltip('Group by identity'));
-      await t.pumpAndSettle();
-      expect(find.text('VK'), findsNWidgets(2));
-      expect(find.text('1 chat'), findsNWidgets(2));
+      final badges = t.widgetList<ChatIdentityPicture>(
+        find.byType(ChatIdentityPicture),
+      );
+      expect(badges.map((w) => w.me), store.visibleChats.map(store.seenAs));
       expect(find.text(kit.rowName('Rahul')), findsOneWidget);
       expect(find.text(kit.rowName('Radha')), findsOneWidget);
-      await t.tap(find.byTooltip('Show recent chats'));
-      await t.pumpAndSettle();
       expect(find.text('VK'), findsNothing);
       await close(t);
     }
