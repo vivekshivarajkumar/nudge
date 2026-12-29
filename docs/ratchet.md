@@ -9,11 +9,9 @@ One post-quantum double ratchet for every pair of phones, and a separate ID and 
 
 ## What is done and what is missing
 
-As of 28 December 2026. It is live: Nudge 2.2.0 is offered to everybody as an update. In it, **the IP address can be hidden through Tor, groups check who starts, and chats tell when a message is missing**.
+As of 29 December 2026. It is live: Nudge 2.3.0 is offered to everybody as an update. In it, **messages stand in the same order for everybody**, and three of the six app themes are gone.
 
-It has one form of everything and no exceptions for older versions, so a phone with 2.2.0 and one with an older version cannot write to each other until both have updated. Friends and chats stay.
-
-**Built after 2.2.0 and not published yet:** one order of messages for everybody. Three of the six themes are gone.
+2.3.0 and 2.2.0 can write to each other. A phone with 2.2.0 still shows messages in the order they arrived. Older versions than 2.2.0 have to update before they can write to these two. Friends and chats stay.
 
 **Built, and its tests pass**
 
@@ -37,14 +35,15 @@ It has one form of everything and no exceptions for older versions, so a phone w
 | Links end after 24 hours (2.1.1) | opened in time while this phone was off, opened too late, the app left open, a code on the screen | [7](../app/test/link_expiry_test.dart) |
 | What the chat notices (2.2.0) | a server that throws messages away; a copied phone that writes; different texts for different members; an admin who gives out false keys; a new waiting key every week; no false alarms after restarts and lost connections | [missing](../app/test/missing_test.dart), [group chat](../app/test/group_chat_test.dart), [rules](../app/test/groups_test.dart) |
 | [Hide my IP address](../app/lib/core/road.dart) (2.2.0) | with the switch on, every connection comes out of Tor, and each mailbox and friend has a path of its own; without Tor nothing leaves the phone; quick switching; other apps cannot use the tunnel | [6](../app/test/road_test.dart), and on the emulator |
-| One order for everybody (not published yet) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
+| One order for everybody (2.3.0) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
 The whole app suite is 575 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
-- The order of messages, not published yet: one phone wrote without a network, the other wrote two more, and then the network came back. Both showed the stuck message last.
+- 2.3.0 installed over the released 2.2.0, with the live server: the chat, a friend request that was still open and a waiting message stayed, a removed theme became Bubble, and 2.3.0 and 2.2.0 wrote to each other.
+- The order of messages (2.3.0): one phone wrote without a network, the other wrote two more, and then the network came back. Both showed the stuck message last.
 - "Hide my IP address" with the real Tor and the live server: a link, a new friend and messages both ways; the network off and on again; a restart; off again. While it was on, the phone had connections to Tor only, and none to the server.
 - Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
 - Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
