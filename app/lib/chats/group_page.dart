@@ -219,7 +219,9 @@ class NotInGroup extends StatelessWidget {
 class _Friends extends StatelessWidget {
   final Set<Chat> chosen;
   final ValueChanged<Chat> onTap;
-  const _Friends(this.chosen, this.onTap);
+  final List<Chat> friends;
+  final Set<Chat> allowed;
+  const _Friends(this.friends, this.chosen, this.allowed, this.onTap);
 
   static List<Chat> of(Store store) => [
     for (final c in store.friends)
@@ -228,7 +230,6 @@ class _Friends extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final friends = of(StoreScope.of(context));
     if (friends.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
@@ -249,8 +250,11 @@ class _Friends extends StatelessWidget {
           for (final c in friends)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              value: chosen.contains(c),
-              onChanged: (_) => onTap(c),
+              value: allowed.contains(c) && chosen.contains(c),
+              onChanged: allowed.contains(c) ? (_) => onTap(c) : null,
+              subtitle: allowed.contains(c)
+                  ? null
+                  : const Text('Use a separate link'),
               secondary: ProfilePicture(c.face, c.title, size: 44),
               title: Text(c.title, style: context.skin.rowTitle),
             ),
@@ -289,36 +293,28 @@ class _PeopleSheetState extends State<_PeopleSheet> {
   var _busy = false;
   SeenAs? _as;
 
-  /// Friends who would learn here what they were not told.
-  String? _told(Store store) {
-    final there = widget.chat == null ? _as : store.seenAs(widget.chat!);
-    final mine = there?.name ?? store.profile.name;
-    final other = _chosen
-        .where((c) => store.seenAs(c)?.name != null)
-        .where((c) => store.seenAs(c)!.name != mine)
-        .firstOrNull;
-    return other == null
-        ? null
-        : '${other.title} knows you as ${store.seenAs(other)!.name}. '
-              'In this group you are $mine.';
-  }
-
   @override
   void dispose() {
     _name.dispose();
     super.dispose();
   }
 
-  Future<void> _done() async {
+  Future<void> _done({bool showLink = false}) async {
     final store = StoreScope.read(context);
     if (!store.online) return toast(context, _offline);
+    final chosen = _chosen.toList();
+    if (chosen.any(
+      (c) => !store.canInviteDirectly(c, group: widget.chat, creatingAs: _as),
+    )) {
+      return toast(context, 'Check your identity before inviting people.');
+    }
     setState(() => _busy = true);
     var chat = widget.chat;
     var ok = true;
     if (chat == null) {
-      chat = await store.createGroup(_name.text, _chosen, as: _as);
+      chat = await store.createGroup(_name.text, chosen, as: _as);
     } else {
-      for (final friend in _chosen) {
+      for (final friend in chosen) {
         ok = await store.inviteToGroup(chat, friend) && ok;
       }
     }
@@ -327,83 +323,125 @@ class _PeopleSheetState extends State<_PeopleSheet> {
     if (chat == null) {
       return toast(context, _whyNot(context));
     }
-    if (!ok) return toast(context, _offline);
-    if (widget.chat != null) toast(context, 'Invitation sent');
+    if (!ok) {
+      return toast(
+        context,
+        'Could not send every invitation. Check your connection and identity.',
+      );
+    }
+    if (showLink) {
+      await _showGroupLink(context, chat);
+      if (!mounted) return;
+    } else if (widget.chat != null) {
+      toast(context, 'Invitation sent');
+    }
     Navigator.pop(context, chat);
   }
 
   @override
   Widget build(BuildContext context) {
     final fresh = widget.chat == null;
+    final store = StoreScope.of(context);
+    final friends = _Friends.of(store);
+    final allowed = friends
+        .where(
+          (c) =>
+              store.canInviteDirectly(c, group: widget.chat, creatingAs: _as),
+        )
+        .toSet();
+    final separate = allowed.length != friends.length;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                fresh ? 'New group' : 'Add people',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
+        child: AbsorbPointer(
+          absorbing: _busy,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  fresh ? 'New group' : 'Add people',
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              if (fresh) ...[
-                PillField(
-                  controller: _name,
-                  hint: 'Name of the group',
-                  maxLength: Group.longestName,
-                  words: true,
-                  onCard: true,
-                ),
-                const SizedBox(height: 8),
-              ],
-              _Friends(
-                _chosen,
-                (c) =>
-                    setState(() => _chosen.remove(c) ? null : _chosen.add(c)),
-              ),
-              const SizedBox(height: 12),
-              if (fresh) ...[
-                SeenAsCard(
-                  _as,
-                  (v) => setState(() => _as = v),
-                  title: 'The group will see you as',
+                const SizedBox(height: 14),
+                if (fresh) ...[
+                  PillField(
+                    controller: _name,
+                    hint: 'Name of the group',
+                    maxLength: Group.longestName,
+                    words: true,
+                    onCard: true,
+                  ),
+                  const SizedBox(height: 8),
+                  SeenAsCard(
+                    _as,
+                    (v) => setState(() {
+                      _as = v;
+                      _chosen.clear();
+                    }),
+                    title: 'The group will see you as',
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                _Friends(
+                  friends,
+                  _chosen,
+                  allowed,
+                  (c) =>
+                      setState(() => _chosen.remove(c) ? null : _chosen.add(c)),
                 ),
                 const SizedBox(height: 12),
+                if (separate) ...[
+                  Text(
+                    'Sending an invite in a chat where you use a different identity would connect the two. Share the group QR code or link separately.',
+                    textAlign: TextAlign.center,
+                    style: context.skin.rowNote,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                ListenableBuilder(
+                  listenable: _name,
+                  builder: (_, _) => BigButton(
+                    fresh ? 'Make group' : 'Invite',
+                    onPressed:
+                        _busy ||
+                            !allowed.containsAll(_chosen) ||
+                            (fresh
+                                ? Group.cleanTitle(_name.text).isEmpty
+                                : _chosen.isEmpty)
+                        ? null
+                        : _done,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (_chosen.isEmpty && (separate || friends.isEmpty))
+                  ListenableBuilder(
+                    listenable: _name,
+                    builder: (_, _) => TextButton(
+                      onPressed:
+                          _busy ||
+                              (fresh && Group.cleanTitle(_name.text).isEmpty)
+                          ? null
+                          : fresh
+                          ? () => _done(showLink: true)
+                          : () => _showGroupLink(context, widget.chat!),
+                      child: Text(
+                        fresh ? 'Make group and show link' : 'Show group link',
+                      ),
+                    ),
+                  ),
+                if (_chosen.isNotEmpty)
+                  Text(
+                    'The invitation will appear in your existing private chat.',
+                    textAlign: TextAlign.center,
+                    style: context.skin.rowNote,
+                  ),
               ],
-              if (_told(StoreScope.of(context)) case final told?) ...[
-                Text(
-                  told,
-                  textAlign: TextAlign.center,
-                  style: context.skin.rowNote,
-                ),
-                const SizedBox(height: 12),
-              ],
-              ListenableBuilder(
-                listenable: _name,
-                builder: (_, _) => BigButton(
-                  fresh ? 'Make group' : 'Invite',
-                  onPressed:
-                      _busy ||
-                          (fresh
-                              ? Group.cleanTitle(_name.text).isEmpty
-                              : _chosen.isEmpty)
-                      ? null
-                      : _done,
-                ),
-              ),
-              const SizedBox(height: 6),
-              if (_chosen.isNotEmpty)
-                Text(
-                  'They get an invitation and choose to join.',
-                  textAlign: TextAlign.center,
-                  style: context.skin.rowNote,
-                ),
-            ],
+            ),
           ),
         ),
       ),
@@ -467,16 +505,6 @@ class GroupPage extends StatelessWidget {
       store.leaveGroup(chat);
       if (context.mounted) Navigator.pop(context);
     }
-  }
-
-  Future<void> _link(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _LinkSheet(chat),
-    );
   }
 
   void _options(BuildContext context, Member m) {
@@ -677,7 +705,7 @@ class GroupPage extends StatelessWidget {
                         title: const Text('Group link'),
                         subtitle: const Text('You approve each request'),
                         trailing: arrow,
-                        onTap: () => _link(context),
+                        onTap: () => _showGroupLink(context, chat),
                       ),
                       ListTile(
                         leading: icon(Cute.edit),
@@ -793,6 +821,15 @@ class GroupPage extends StatelessWidget {
   }
 }
 
+Future<void> _showGroupLink(BuildContext context, Chat chat) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _LinkSheet(chat),
+    );
+
 class _LinkSheet extends StatefulWidget {
   final Chat chat;
   const _LinkSheet(this.chat);
@@ -866,6 +903,12 @@ class _LinkSheetState extends State<_LinkSheet> {
               ),
             const SizedBox(height: 16),
             if (!_creating && link != null) ...[
+              Text(
+                'Sharing in an existing chat reveals who sent the link.',
+                style: context.skin.rowNote,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
               Builder(
                 builder: (button) => BigButton(
                   'Share link',

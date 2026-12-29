@@ -52,7 +52,7 @@ enum Orb {
   }) {
     canvas.save();
     canvas.scale(diameter / 100);
-    _paintBody(canvas);
+    paintShell(canvas, body, light, mid, edge);
     canvas.translate(gaze * 2.5, 4);
     canvas.scale(1.2);
     _paintCheeks(canvas);
@@ -63,7 +63,15 @@ enum Orb {
     canvas.restore();
   }
 
-  void _paintBody(Canvas canvas) {
+  /// Shared lighting for Bubble and the invite creatures. The silhouette
+  /// fits a 100-unit square centred on the origin.
+  static void paintShell(
+    Canvas canvas,
+    Path shape,
+    int light,
+    int mid,
+    int edge,
+  ) {
     const box = Rect.fromLTRB(-50, -50, 50, 50);
     Paint glow(
       Alignment at,
@@ -79,7 +87,7 @@ enum Orb {
       ).createShader(box);
     final deep = Color.lerp(Color(edge), const Color(0xFF1B0B57), .28)!;
     canvas.save();
-    canvas.clipPath(body);
+    canvas.clipPath(shape);
     canvas.drawRect(
       box,
       glow(
@@ -116,7 +124,7 @@ enum Orb {
       Paint()..color = const Color(0x8CFFFFFF),
     );
     canvas.drawPath(
-      body,
+      shape,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.6

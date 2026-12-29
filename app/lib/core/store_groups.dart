@@ -68,16 +68,43 @@ extension GroupStore on Store {
     return c;
   }
 
-  /// Sends a friend a link that only works for one person. They choose.
-  Future<bool> inviteToGroup(Chat c, Chat friend) async {
-    if (!(c.group?.isOwner ?? false) ||
-        c.group!.full ||
-        !friend.direct ||
-        friend.request) {
+  /// A direct invitation always identifies the sender of the private chat.
+  /// A custom identity stays separate even if its name matches Profile.
+  bool canInviteDirectly(Chat friend, {Chat? group, SeenAs? creatingAs}) {
+    if (!friend.direct ||
+        friend.request ||
+        chatById(friend.id) != friend ||
+        transport?.reaches(friend.id) != true) {
       return false;
     }
-    final made = await transport?.groupLink(c.id, once: true);
-    if (made == null || c.group?.isOwner != true) return false;
+    if (group == null) return seenAs(friend) == creatingAs;
+    final g = group.group;
+    if (g == null ||
+        !g.isOwner ||
+        g.full ||
+        chatById(group.id) != group ||
+        transport?.groupIdentity(group.id)?.id != g.me) {
+      return false;
+    }
+    final me = _me(group);
+    return seenAs(friend) == seenAs(group) &&
+        g.myself?.name == me.name &&
+        g.myself?.face == _drawnOnly(me.face);
+  }
+
+  /// Only matching identities may use the existing private conversation.
+  Future<bool> inviteToGroup(Chat c, Chat friend) async {
+    if (!canInviteDirectly(friend, group: c)) return false;
+    final line = transport!;
+    final identity = _me(c);
+    final made = await line.groupLink(c.id, once: true);
+    if (made == null) return false;
+    if (line != transport ||
+        identity != _me(c) ||
+        !canInviteDirectly(friend, group: c)) {
+      await line.dropLinks(c.id, only: made.id);
+      return false;
+    }
     final link = made.on(server?.host).link;
     _send(friend, Message(MsgKind.invited, '$link|${c.name}', mine: true));
     return true;

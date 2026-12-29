@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/nudge_orb.dart';
+
 /// A little creature put together from a colour, a head, eyes, a mouth and
 /// something on top. For people who want another picture for one friend.
 ///
@@ -21,15 +23,26 @@ class Creature {
     (0xFFA6F2D8, 0xFF35BF9C, 0xFF0D7A6C),
     (0xFFFFE6C9, 0xFFD99A63, 0xFF93552F),
     (0xFFF6F1FF, 0xFFBDB1DA, 0xFF7466A3),
+    (0xFFFFD5BA, 0xFFFF5266, 0xFFC91750),
+    (0xFFDBDDFF, 0xFF747BFF, 0xFF4226C0),
   ];
-  static const _heads = 5, _eyes = 6, _mouths = 6, _tops = 7;
+  static const _eyes = 8, _mouths = 7, _tops = 10;
 
-  factory Creature.random(Random random) => Creature(
+  /// The picker asks for every accessory once before repeating one.
+  static Iterable<Creature> choices(Random random) sync* {
+    final tops = List.generate(_tops, (i) => i)..shuffle(random);
+    for (final top in tops) {
+      yield Creature.random(random, top: top);
+    }
+  }
+
+  factory Creature.random(Random random, {int? top}) => Creature(
     random.nextInt(_coats.length),
-    random.nextInt(_heads),
-    random.nextInt(_eyes),
-    random.nextInt(_mouths),
-    random.nextInt(_tops),
+    random.nextInt(_shapes.length),
+    // Let the glossy eyes and smiles show up more often than disguises.
+    random.nextInt(4) == 0 ? 0 : random.nextInt(_eyes),
+    random.nextInt(4) == 0 ? 0 : random.nextInt(_mouths),
+    top ?? random.nextInt(_tops),
   );
 
   /// Null for anything this app cannot draw, as it may come from a friend.
@@ -38,7 +51,7 @@ class Creature {
     if (m == null) return null;
     final [a, b, c, d, e] = [for (var i = 1; i < 6; i++) int.parse(m[i]!)];
     return a < _coats.length &&
-            b < _heads &&
+            b < _shapes.length &&
             c < _eyes &&
             d < _mouths &&
             e < _tops
@@ -58,7 +71,6 @@ class Creature {
 
   // Drawing: around the middle, 100 units wide. Shapes and gradients only.
 
-  static const _box = Rect.fromLTRB(-36, -24, 36, 44);
   static const _ink = Color(0xFF1A1033);
   static Paint get _fill => Paint()..color = _ink;
   static Paint _line([double width = 3.6]) => Paint()
@@ -72,50 +84,45 @@ class Creature {
   Color get _mid => Color(_coats[coat].$2);
   Color get _edge => Color(_coats[coat].$3);
 
-  Path get _shape => switch (head) {
-    0 => Path()..addOval(const Rect.fromLTRB(-34, -24, 34, 44)),
-    1 =>
-      Path()..addRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTRB(-32, -23, 32, 43),
-          const Radius.circular(19),
-        ),
+  // Reuse the silhouettes as the picker draws many faces at once.
+  static final _shapes = [
+    Orb.body,
+    Path()..addRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTRB(-46, -45, 46, 46),
+        const Radius.circular(32),
       ),
-    2 =>
-      Path()
-        ..moveTo(0, -26)
-        ..cubicTo(20, -26, 35, 2, 35, 20)
-        ..cubicTo(35, 38, 18, 44, 0, 44)
-        ..cubicTo(-18, 44, -35, 38, -35, 20)
-        ..cubicTo(-35, 2, -20, -26, 0, -26)
-        ..close(),
-    // Fluffy.
-    3 =>
-      [
-        for (var i = 0; i < 9; i++)
-          Path()..addOval(
-            Rect.fromCircle(
-              center: Offset(
-                25 * sin(i * 2 * pi / 9),
-                10 - 24 * cos(i * 2 * pi / 9),
-              ),
-              radius: 11.5,
-            ),
+    ),
+    Path()
+      ..moveTo(0, -46)
+      ..cubicTo(30, -46, 48, -10, 48, 14)
+      ..cubicTo(48, 37, 28, 46, 0, 46)
+      ..cubicTo(-28, 46, -48, 37, -48, 14)
+      ..cubicTo(-48, -10, -30, -46, 0, -46)
+      ..close(),
+    // A soft, scalloped cloud.
+    [
+      for (var i = 0; i < 8; i++)
+        Path()..addOval(
+          Rect.fromCircle(
+            center: Offset.fromDirection(i * pi / 4, 29),
+            radius: 20,
           ),
-      ].fold(
-        Path()..addOval(const Rect.fromLTRB(-26, -15, 26, 35)),
-        (all, puff) => Path.combine(PathOperation.union, all, puff),
-      ),
-    _ =>
-      Path()
-        ..moveTo(-24, -20)
-        ..quadraticBezierTo(0, -27, 24, -20)
-        ..quadraticBezierTo(38, 10, 36, 32)
-        ..quadraticBezierTo(18, 47, 0, 43)
-        ..quadraticBezierTo(-18, 47, -36, 32)
-        ..quadraticBezierTo(-38, 10, -24, -20)
-        ..close(),
-  };
+        ),
+    ].fold(
+      Path()..addOval(const Rect.fromLTRB(-31, -31, 31, 31)),
+      (all, puff) => Path.combine(PathOperation.union, all, puff),
+    ),
+    Path()..addOval(const Rect.fromLTRB(-49, -43, 49, 44)),
+    // A mochi with two plump cheeks.
+    Path()
+      ..moveTo(0, -43)
+      ..cubicTo(34, -43, 35, -21, 46, -3)
+      ..cubicTo(63, 28, 31, 50, 0, 43)
+      ..cubicTo(-31, 50, -63, 28, -46, -3)
+      ..cubicTo(-35, -21, -34, -43, 0, -43)
+      ..close(),
+  ];
 
   Paint _glow(Rect box) => Paint()
     ..shader = RadialGradient(
@@ -130,37 +137,39 @@ class Creature {
       ..save()
       ..scale(diameter / 100);
     _paintBehind(canvas);
-    final shape = _shape;
+    final (light, mid, edge) = _coats[coat];
     canvas
-      ..drawPath(shape, _glow(_box))
       ..save()
-      ..clipPath(shape)
-      ..drawOval(
-        const Rect.fromLTRB(-27, -19, -7, -8),
-        Paint()..color = const Color(0x73FFFFFF),
-      )
-      ..drawPath(
-        shape,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..color = _edge.withValues(alpha: .55),
-      )
-      ..restore();
-    for (final side in [-1.0, 1.0]) {
+      ..translate(0, 7)
+      ..scale(.84);
+    Orb.paintShell(canvas, _shapes[head], light, mid, edge);
+    canvas.restore();
+    for (final x in [-26.0, 26.0]) {
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(side * 24, 19), width: 10, height: 6),
-        Paint()..color = const Color(0x99FF86B0),
+        Rect.fromCenter(center: Offset(x, 17), width: 11, height: 6),
+        Paint()..color = const Color(0xDEFF86A8),
       );
     }
     _paintEyes(canvas);
+    canvas.save();
+    canvas.translate(0, -4);
     _paintMouth(canvas);
+    canvas.restore();
     _paintTop(canvas);
     canvas.restore();
   }
 
   /// Ears are part of the head.
   void _paintBehind(Canvas canvas) {
+    if (top == 9) {
+      canvas.drawArc(
+        const Rect.fromLTRB(-39, -37, 39, 46),
+        pi,
+        pi,
+        false,
+        _line(6),
+      );
+    }
     final inside = Paint()..color = const Color(0xFFFFB3C7);
     for (final side in [-1.0, 1.0]) {
       canvas
@@ -169,21 +178,25 @@ class Creature {
       void ear(Path path, Path inner) => canvas
         ..drawPath(path, _glow(path.getBounds()))
         ..drawPath(inner, inside);
-      Path pointed(double by) => Path()
-        ..moveTo(9 + by, -19)
-        ..quadraticBezierTo(20, -36 + by, 27, -44 + by * 2)
-        ..quadraticBezierTo(35, -28 + by, 33 - by, -4)
-        ..close();
-      if (top == 0) ear(pointed(0), pointed(4));
+      if (top == 0) {
+        Path pointed(double by) => Path()
+          ..moveTo(7 + by, -20)
+          ..cubicTo(17, -36 + by, 26, -48 + by * 2, 32 - by, -41 + by)
+          ..quadraticBezierTo(40 - by, -31, 36 - by, -4)
+          ..close();
+        ear(pointed(0), pointed(5));
+      }
       if (top == 5) {
+        canvas.translate(17, -29);
+        canvas.rotate(.24);
         Path long(double by) =>
-            Path()..addOval(Rect.fromLTRB(6 + by, -50 + by, 23 - by, -8));
-        ear(long(0), long(4.5));
+            Path()..addOval(Rect.fromLTRB(-11 + by, -21 + by, 11 - by, 21));
+        ear(long(0), long(5));
       }
       if (top == 6) {
         Path round(double by) => Path()
           ..addOval(
-            Rect.fromCircle(center: const Offset(25, -21), radius: 14 - by),
+            Rect.fromCircle(center: const Offset(26, -22), radius: 17 - by),
           );
         ear(round(0), round(6));
       }
@@ -192,7 +205,70 @@ class Creature {
   }
 
   void _paintTop(Canvas canvas) {
+    canvas.translate(0, -3);
     switch (top) {
+      case 7: // a daisy tucked over one ear
+        canvas.translate(21, -23);
+        for (var i = 0; i < 6; i++) {
+          canvas.rotate(pi / 3);
+          canvas.drawOval(
+            const Rect.fromLTRB(-5.3, -16, 5.3, 0),
+            Paint()..color = const Color(0xFFFFF9EC),
+          );
+        }
+        canvas.drawCircle(
+          Offset.zero,
+          6,
+          Paint()..color = const Color(0xFFFFAB19),
+        );
+        canvas.drawCircle(
+          const Offset(-1.6, -2),
+          2,
+          Paint()..color = const Color(0xFFFFED9C),
+        );
+      case 8: // a satin bow
+        canvas.translate(-14, -29);
+        canvas.rotate(-.24);
+        final ribbon = Paint()..color = const Color(0xFFCC155D);
+        for (final side in [-1.0, 1.0]) {
+          canvas.save();
+          canvas.scale(side, 1);
+          canvas.drawPath(
+            Path()
+              ..moveTo(0, -3)
+              ..cubicTo(19, -18, 21, -11, 18, 6)
+              ..quadraticBezierTo(17, 15, 0, 3)
+              ..close(),
+            ribbon,
+          );
+          canvas.drawLine(
+            const Offset(4, 0),
+            const Offset(11, -3),
+            _line(3)..color = const Color(0xFFFF659C),
+          );
+          canvas.restore();
+        }
+        canvas.drawCircle(
+          Offset.zero,
+          5.8,
+          Paint()..color = const Color(0xFFFF78A0),
+        );
+      case 9: // headphones
+        for (final side in [-1.0, 1.0]) {
+          final at = Offset(side * 40, 9);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(center: at, width: 16, height: 28),
+              const Radius.circular(7),
+            ),
+            _fill,
+          );
+          canvas.drawLine(
+            at.translate(side * 3, -7),
+            at.translate(side * 3, 6),
+            _line(4)..color = const Color(0xFF88FFF0),
+          );
+        }
       case 1: // a crown
         final crown = Path()
           ..moveTo(-18, -18)
@@ -229,19 +305,19 @@ class Creature {
             _line(3.2),
           )
           ..drawCircle(
-            const Offset(1, -41),
+            const Offset(1, -40),
             6.5,
             Paint()..color = const Color(0xFFE8304F),
           )
           ..drawCircle(
-            const Offset(-1, -43),
+            const Offset(-1, -42),
             2,
             Paint()..color = const Color(0xCCFFFFFF),
           );
       case 3: // a seedling
         canvas.drawPath(
           Path()
-            ..moveTo(0, -20)
+            ..moveTo(0, -18)
             ..lineTo(0, -32),
           _line(3.2)..color = const Color(0xFF23743B),
         );
@@ -257,10 +333,10 @@ class Creature {
         }
       case 4: // a party hat
         final hat = Path()
-          ..moveTo(-17, -17)
-          ..lineTo(0, -47)
-          ..lineTo(17, -17)
-          ..quadraticBezierTo(0, -25, -17, -17)
+          ..moveTo(-19, -18)
+          ..lineTo(0, -43)
+          ..lineTo(19, -18)
+          ..quadraticBezierTo(0, -14, -19, -18)
           ..close();
         canvas
           ..drawPath(hat, Paint()..color = const Color(0xFF5A46D8))
@@ -278,7 +354,7 @@ class Creature {
         canvas
           ..restore()
           ..drawCircle(
-            const Offset(0, -46),
+            const Offset(0, -43),
             4.5,
             Paint()..color = const Color(0xFFFFF3D6),
           );
@@ -286,35 +362,35 @@ class Creature {
   }
 
   void _paintEyes(Canvas canvas) {
-    void shiny(double x, double w, double h) {
-      final at = Offset(x, 4);
+    void shiny(double x, {double y = 4}) {
+      final at = Offset(x, y);
       canvas
-        ..drawOval(Rect.fromCenter(center: at, width: w, height: h), _fill)
-        ..drawCircle(
-          at.translate(-w * .14, -h * .2),
-          w * .23,
-          Paint()..color = Colors.white,
+        ..drawOval(Rect.fromCenter(center: at, width: 16, height: 20), _fill)
+        ..drawOval(
+          Rect.fromCenter(center: at.translate(0, 5), width: 10, height: 6),
+          Paint()..color = _edge.withValues(alpha: .72),
         )
+        ..drawCircle(at.translate(-2, -4), 3.65, Paint()..color = Colors.white)
         ..drawCircle(
-          at.translate(w * .16, h * .2),
-          w * .1,
+          at.translate(2.3, 3.7),
+          1.8,
           Paint()..color = Colors.white,
         );
     }
 
     void shut(double x, double bend) => canvas.drawPath(
       Path()
-        ..moveTo(x - 6.5, 5)
-        ..quadraticBezierTo(x, 5 + bend, x + 6.5, 5),
+        ..moveTo(x - 7.5, 5)
+        ..quadraticBezierTo(x, 5 + bend, x + 7.5, 5),
       _line(),
     );
     switch (eyes) {
       case 0:
-        shiny(-13, 12, 15);
-        shiny(13, 12, 15);
+        shiny(-15);
+        shiny(15);
       case 1:
-        shut(-13, -10);
-        shut(13, -10);
+        shut(-15, -10);
+        shut(15, -10);
       case 2: // sunglasses
         for (final x in [-13.5, 13.5]) {
           canvas
@@ -336,18 +412,47 @@ class Creature {
         }
         canvas.drawLine(const Offset(-4, 0), const Offset(4, 0), _line(3));
       case 3:
-        shiny(-13, 12, 15);
-        shut(13, -9);
+        shiny(-15);
+        shut(15, -9);
       case 4:
-        shut(-13, 7);
-        shut(13, 7);
+        shut(-15, 7);
+        shut(15, 7);
       case 5: // only one
         canvas.drawCircle(
           const Offset(0, 3),
           13.5,
           Paint()..color = Colors.white,
         );
-        shiny(0, 15, 16);
+        shiny(0, y: 3);
+      case 6: // starry eyes
+        for (final x in [-15.0, 15.0]) {
+          canvas.drawCircle(Offset(x, 4), 9.6, _fill);
+          canvas.drawPath(
+            Path()
+              ..moveTo(x, -4)
+              ..quadraticBezierTo(x + 1, 3, x + 7, 4)
+              ..quadraticBezierTo(x + 1, 5, x, 12)
+              ..quadraticBezierTo(x - 1, 5, x - 7, 4)
+              ..quadraticBezierTo(x - 1, 3, x, -4),
+            Paint()..color = const Color(0xFFFFF09D),
+          );
+        }
+      case 7:
+        for (final x in [-15.0, 15.0]) {
+          canvas.save();
+          canvas.translate(x, 4);
+          canvas.drawPath(
+            Orb.heart,
+            _line(2.5)..color = const Color(0xFF990B49),
+          );
+          canvas.drawPath(Orb.heart, Paint()..color = const Color(0xFFFF3368));
+          canvas.drawCircle(
+            const Offset(-4, -3),
+            2,
+            Paint()..color = Colors.white,
+          );
+          canvas.restore();
+        }
     }
   }
 
@@ -394,6 +499,15 @@ class Creature {
             ..quadraticBezierTo(5, 31, 10, 22),
           _line(3.2),
         );
+      case 6: // tongue out
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTRB(-6, 24, 6, 36),
+            const Radius.circular(6),
+          ),
+          Paint()..color = const Color(0xFFE62E6C),
+        );
+        canvas.drawPath(smile, _line(3.4));
       case 5: // a tooth
         canvas
           ..drawRRect(

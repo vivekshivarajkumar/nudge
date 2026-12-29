@@ -7,6 +7,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/chats/chats_screen.dart';
+import 'package:nudge/chats/chat_screen.dart';
+import 'package:nudge/chats/chat_themes.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
@@ -226,6 +228,55 @@ void main() {
             reads('the header', s.onBackdrop, b, least);
           }
         }
+      });
+
+      test('every shared wallpaper is drawn in this look', () {
+        final app = kit.skin(breeze);
+        final names = <String>{};
+        for (final (i, base) in chatThemes.indexed) {
+          final t = chatThemeFor(i, app);
+          expect(names.add(t.name), isTrue, reason: t.name);
+          expect(localThemeName(base.name, app), t.name);
+          final skin = t.skin ?? app;
+          expect(skin.kit.id, kit.id, reason: t.name);
+          if (kit.group != LookGroup.bubble) {
+            expect(skin.isLight, app.isLight);
+            if (i > 0) expect(t.painter(skin), isNotNull);
+          }
+          final r = ui.PictureRecorder();
+          final canvas = Canvas(r);
+          t.painter(skin)?.paint(canvas, const Size(320, 480));
+          r.endRecording().dispose();
+        }
+      });
+
+      testWidgets('the picker and the selected chat keep this look', (t) async {
+        phone(t, size: const Size(320, 640), ratio: 1);
+        final s = (await t.runAsync(() => lookStore(kit)))!;
+        final chat = s.chatById('demo-meera')!..theme = 4;
+        await t.pumpWidget(
+          StoreScope(
+            store: s,
+            child: MaterialApp(
+              theme: buildTheme(s.skin),
+              home: ChatScreen(chat),
+            ),
+          ),
+        );
+        await settle(t);
+        final label = chatThemeFor(1, s.skin).name;
+        expect(t.element(find.byTooltip('Chat theme')).skin.kit.id, kit.id);
+        await t.tap(find.byTooltip('Chat theme'));
+        await settle(t);
+        expect(find.text(kit.chatSections.simple), findsOneWidget);
+        await t.tap(find.text(label));
+        await settle(t);
+        expect(chat.theme, 1);
+        expect(t.element(find.byTooltip('Chat theme')).skin.kit.id, kit.id);
+        expect(find.text('You changed the theme to $label'), findsOneWidget);
+        expect(chat.last!.body, chatThemes[1].name);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
       });
 
       testWidgets('hearts and switches are its own', (t) async {

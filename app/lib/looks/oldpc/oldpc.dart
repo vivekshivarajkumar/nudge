@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../chats/chat_themes.dart';
 import '../../core/theme.dart';
 import '../../widgets/cute_icons.dart';
 import '../look_kit.dart';
 import 'cover.dart';
 import 'hearts.dart';
+import 'wallpaper.dart';
 import 'pixels.dart';
 
 const _red = Color(0xFFD0230F);
@@ -361,12 +363,15 @@ class OldPcKit extends LookKit {
   );
 
   @override
-  Widget chatWall(
-    BuildContext context, {
-    required List<Color> wall,
-    required CustomPainter? art,
-    required Widget child,
-  }) => child;
+  ChatSections get chatSections => (
+    simple: 'Desktop',
+    everyday: 'Programs',
+    outdoors: 'Screensavers',
+    festivals: 'Arcade',
+    hearts: 'Extra lives',
+  );
+  @override
+  ChatTheme wallpaper(int index, Skin app) => desktopWallpaper(index, app);
 
   @override
   Widget bubble(

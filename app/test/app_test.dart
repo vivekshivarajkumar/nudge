@@ -55,6 +55,7 @@ import 'package:nudge/faces/face_picker.dart';
 import 'package:nudge/faces/photo.dart';
 import 'package:nudge/voice/voice.dart';
 import 'package:nudge/emoji/emoji_art.dart';
+import 'package:nudge/emoji/emoji_view.dart';
 import 'package:nudge/text/cute_names.dart';
 import 'package:nudge/links/link_text.dart';
 import 'package:nudge/links/video_link.dart';
@@ -2432,6 +2433,14 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       expect(m.myReaction, NudgeEmoji.love.text, reason: 'again keeps it');
       expect(s.hearts.value!.$1, m.id);
+      final icon = t.widget<EmojiView>(
+        find.descendant(
+          of: find.byType(ReactionChip),
+          matching: find.byType(EmojiView),
+        ),
+      );
+      expect(icon.emoji, NudgeEmoji.love.text);
+      expect(icon.kylo, isFalse);
       await t.pump(const Duration(seconds: 2));
     }
     expect(c.messages.length, before);

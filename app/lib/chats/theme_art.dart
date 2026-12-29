@@ -466,7 +466,8 @@ class MessageCover extends CustomPainter {
   final ThemeArt? art;
   final Color ink, paper;
   final int seed;
-  const MessageCover(this.art, this.ink, this.paper, this.seed);
+  final CustomPainter? pattern;
+  const MessageCover(this.art, this.ink, this.paper, this.seed, {this.pattern});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -476,7 +477,8 @@ class MessageCover extends CustomPainter {
       for (final amount in [.08, .18, .36, .58, .78])
         Paint()..color = Color.lerp(paper, ink, amount)!,
     ];
-    final theme = art;
+    // The same terminal or desktop drawing as the chat, on an opaque grid.
+    final theme = pattern == null ? art : null;
     final step = theme == null
         ? 11
         : theme.isHearts
@@ -491,7 +493,8 @@ class MessageCover extends CustomPainter {
       for (var x = 0; x < cols; x++) {
         final cell = Rect.fromLTWH(x * w, y * h, w, h);
         if (theme == null) {
-          canvas.drawRect(cell, colours[random.nextInt(colours.length)]);
+          final levels = pattern == null ? colours.length : 2;
+          canvas.drawRect(cell, colours[random.nextInt(levels)]);
           continue;
         }
         final level = 1 + random.nextInt(4);
@@ -518,10 +521,17 @@ class MessageCover extends CustomPainter {
         canvas.restore();
       }
     }
+    if (pattern != null) {
+      canvas.save();
+      canvas.scale(.6);
+      pattern!.paint(canvas, size / .6);
+      canvas.restore();
+    }
   }
 
   @override
   bool shouldRepaint(MessageCover old) =>
+      pattern != old.pattern ||
       seed != old.seed ||
       art != old.art ||
       ink != old.ink ||

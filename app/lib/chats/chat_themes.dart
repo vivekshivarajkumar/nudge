@@ -3,9 +3,42 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../looks/look_kit.dart';
 import '../widgets/doodles.dart';
 import '../widgets/heart_reveal.dart';
 import 'theme_art.dart';
+
+typedef ChatSections = ({
+  String simple,
+  String everyday,
+  String outdoors,
+  String festivals,
+  String hearts,
+});
+
+ChatTheme chatThemeFor(int index, Skin app) =>
+    app.kit.wallpaper(index % chatThemes.length, app);
+
+/// Historical theme messages store the canonical name, not the current index.
+String localThemeName(String name, Skin app) {
+  final i = chatThemes.indexWhere((t) => t.name == name);
+  return i < 0 ? name : chatThemeFor(i, app).name;
+}
+
+Widget chatWall({
+  required List<Color> wall,
+  required CustomPainter? art,
+  required Widget child,
+}) => DecoratedBox(
+  decoration: BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: wall,
+    ),
+  ),
+  child: CustomPaint(painter: art, child: child),
+);
 
 /// Wallpaper for one chat, with the header and bubbles to match.
 class ChatTheme {
@@ -18,8 +51,18 @@ class ChatTheme {
   final Skin? skin;
   final ThemeArt? art;
   final List<Color> tints;
+  final CustomPainter? _pattern;
+  const ChatTheme.styled(
+    this.name,
+    this.page,
+    this.skin,
+    this.art,
+    this._pattern,
+  ) : tints = const [];
+
   const ChatTheme(this.name, this.page, {this.skin})
-    : art = null,
+    : _pattern = null,
+      art = null,
       tints = const [];
 
   ChatTheme.light(
@@ -31,7 +74,8 @@ class ChatTheme {
     List<Color> more = const [],
     required List<Color> header,
     required Color strong,
-  }) : page = [top, bottom],
+  }) : _pattern = null,
+       page = [top, bottom],
        tints = [tint, ...more],
        skin = Skin(
          bottom,
@@ -53,7 +97,8 @@ class ChatTheme {
     required List<Color> header,
     required Color strong,
     required Color accent,
-  }) : page = [top, bottom],
+  }) : _pattern = null,
+       page = [top, bottom],
        tints = [tint, ...more],
        skin = Skin(
          bottom,
@@ -66,15 +111,25 @@ class ChatTheme {
        );
 
   /// Only the individual messages masked on this phone use this pattern.
-  MessageCover cover(Skin skin, String id) =>
-      MessageCover(art, skin.accent, page?.last ?? skin.card, id.hashCode);
+  MessageCover cover(Skin skin, String id) => MessageCover(
+    art,
+    skin.accent,
+    page?.last ?? skin.card,
+    id.hashCode,
+    pattern: skin.kit.group == LookGroup.bubble ? null : _pattern,
+  );
 
-  CustomPainter? painter(Skin skin) => switch (art) {
-    null when page == null && skin.minimal => null,
-    null => DoodlePainter(skin.ink.withValues(alpha: skin.isLight ? .06 : .08)),
-    final a when a.isHearts => HeartsPainter(a, tints.first),
-    final a => MotifPainter(a, tints),
-  };
+  CustomPainter? painter(Skin skin) =>
+      _pattern ??
+      switch (art) {
+        null when skin.kit.group != LookGroup.bubble => null,
+        null when page == null && skin.minimal => null,
+        null => DoodlePainter(
+          skin.ink.withValues(alpha: skin.isLight ? .06 : .08),
+        ),
+        final a when a.isHearts => HeartsPainter(a, tints.first),
+        final a => MotifPainter(a, tints),
+      };
 }
 
 /// Phones save a theme by its place here, so new ones go last.
@@ -426,7 +481,7 @@ class _Small extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Small old) => false;
+  bool shouldRepaint(_Small old) => whole != old.whole;
 }
 
 /// Returns the saved index regardless of the order of the groups.
@@ -436,8 +491,9 @@ Future<int?> pickChatTheme(
   Skin app, {
   bool shared = true,
 }) {
+  final sections = app.kit.chatSections;
   Widget tile(BuildContext sheet, int i) {
-    final t = chatThemes[i], skin = t.skin ?? app;
+    final t = chatThemeFor(i, app), skin = t.skin ?? app;
     final page = t.page ?? [skin.page, skin.page];
     final painter = t.painter(skin);
     Widget line(double width, Color color, Alignment side) => Align(
@@ -486,7 +542,11 @@ Future<int?> pickChatTheme(
                       Container(
                         height: 20,
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(colors: skin.backdrop),
+                          gradient: LinearGradient(
+                            colors: skin.kit.group == LookGroup.retro
+                                ? [skin.strong, skin.strong]
+                                : skin.backdrop,
+                          ),
                         ),
                       ),
                       Expanded(
@@ -508,11 +568,13 @@ Future<int?> pickChatTheme(
               ),
             ),
             const SizedBox(height: 5),
-            Text(
-              t.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13.5),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                t.name,
+                maxLines: 1,
+                style: const TextStyle(fontSize: 13.5),
+              ),
             ),
           ],
         ),
@@ -567,10 +629,10 @@ Future<int?> pickChatTheme(
                   ),
                 ),
               ),
-            ...group(sheet, 'Simple', (a) => a == null),
+            ...group(sheet, sections.simple, (a) => a == null),
             ...group(
               sheet,
-              'Everyday',
+              sections.everyday,
               (a) =>
                   a != null &&
                   a.index >= ThemeArt.cricket.index &&
@@ -578,7 +640,7 @@ Future<int?> pickChatTheme(
             ),
             ...group(
               sheet,
-              'Outdoors',
+              sections.outdoors,
               (a) =>
                   a != null &&
                   a.index >= ThemeArt.beach.index &&
@@ -586,10 +648,10 @@ Future<int?> pickChatTheme(
             ),
             ...group(
               sheet,
-              'Festivals',
+              sections.festivals,
               (a) => a != null && a.index >= ThemeArt.diwali.index,
             ),
-            ...group(sheet, 'Hearts', (a) => a?.isHearts ?? false),
+            ...group(sheet, sections.hearts, (a) => a?.isHearts ?? false),
           ],
         ),
       ),

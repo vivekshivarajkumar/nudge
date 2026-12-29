@@ -6,6 +6,7 @@ import 'hearts.dart';
 import 'package:flutter/material.dart';
 
 import '../../chats/kylo_cover.dart';
+import '../../chats/chat_themes.dart';
 import '../../core/theme.dart';
 import '../../faces/face.dart';
 import '../../widgets/cute_icons.dart';
@@ -15,8 +16,7 @@ import '../../widgets/wordmark.dart';
 import '../look_kit.dart';
 import 'bubble_page.dart';
 
-/// The first look: round, cute, with the characters. Also what the chat
-/// wallpapers use.
+/// The first look: round, cute, with the characters.
 class BubbleKit extends LookKit {
   const BubbleKit({this.flipped = false});
 
@@ -324,21 +324,27 @@ class BubbleKit extends LookKit {
   }
 
   @override
-  Widget chatWall(
-    BuildContext context, {
-    required List<Color> wall,
-    required CustomPainter? art,
-    required Widget child,
-  }) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: wall,
-      ),
-    ),
-    child: CustomPaint(painter: art, child: child),
+  ChatSections get chatSections => (
+    simple: 'Simple',
+    everyday: 'Everyday',
+    outdoors: 'Outdoors',
+    festivals: 'Festivals',
+    hearts: 'Hearts',
   );
+  @override
+  ChatTheme wallpaper(int index, Skin app) {
+    final base = chatThemes[index];
+    if (!flipped || base.page == null) return base;
+    // Keep dark mode even under a pastel illustration.
+    final tint = base.skin?.accent ?? base.page!.last;
+    return ChatTheme.styled(
+      base.name,
+      [Color.lerp(app.page, tint, .1)!, Color.lerp(app.page, tint, .19)!],
+      app,
+      base.art,
+      base.painter(app),
+    );
+  }
 
   @override
   Widget bubble(

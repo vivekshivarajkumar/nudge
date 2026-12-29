@@ -1778,10 +1778,11 @@ class Store extends ChangeNotifier {
     );
   }
 
-  void send(Chat c, MsgKind kind, String body, {Message? reply}) => _send(
-    c,
-    Message(kind, body, mine: true, reply: reply?.id, id: _idFor(c)),
-  );
+  void send(Chat c, MsgKind kind, String body, {Message? reply}) {
+    // Invitation cards must pass the identity checks in inviteToGroup.
+    if (kind == MsgKind.invited) return;
+    _send(c, Message(kind, body, mine: true, reply: reply?.id, id: _idFor(c)));
+  }
 
   String _idFor(Chat c) =>
       c.group == null ? newId() : groupMessageId(c.group!.me);

@@ -305,8 +305,8 @@ const _sampleFaces = {
   'demo-divya': 'pals_1',
 };
 
-String themeLine(Message m, Chat c) =>
-    "${m.mine ? 'You' : c.title} changed the theme to ${m.body}";
+String themeLine(Message m, Chat c, {String? name}) =>
+    "${m.mine ? 'You' : c.title} changed the theme to ${name ?? m.body}";
 
 /// What a nickname line says.
 String nickLine(Message m, Chat c) => switch ((m.mine, m.body.isEmpty)) {

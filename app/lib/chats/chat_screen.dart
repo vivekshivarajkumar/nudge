@@ -428,13 +428,8 @@ class _ChatScreenState extends State<ChatScreen>
   @override
   Widget build(BuildContext context) {
     StoreScope.of(context); // rebuild when messages change
-    final wallpaper = chatThemes[chat.theme % chatThemes.length];
-    // A chat with a wallpaper keeps the shapes the wallpapers were made for.
-    final skin =
-        wallpaper.skin ??
-        (wallpaper.page == null || context.skin.kit.id == 'bubble'
-            ? context.skin
-            : Skin.of(_store.look));
+    final wallpaper = chatThemeFor(chat.theme, context.skin);
+    final skin = wallpaper.skin ?? context.skin;
     final page = wallpaper.page ?? [skin.page, skin.page];
     final kit = skin.kit;
     final runs = messageRuns(chat.messages, merge: chat.mergeNudges);
@@ -508,8 +503,7 @@ class _ChatScreenState extends State<ChatScreen>
                               ),
                               child: child,
                             ),
-                            child: kit.chatWall(
-                              context,
+                            child: chatWall(
                               wall: page,
                               art: wallpaper.painter(skin),
                               child: chat.messages.isEmpty
@@ -1517,7 +1511,13 @@ class _Bubble extends StatelessWidget {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      themeChange ? themeLine(m, chat) : nickLine(m, chat),
+                      themeChange
+                          ? themeLine(
+                              m,
+                              chat,
+                              name: localThemeName(m.body, skin),
+                            )
+                          : nickLine(m, chat),
                       style: TextStyle(
                         color: skin.ink,
                         fontSize: 15.5,
@@ -1747,10 +1747,7 @@ class _Bubble extends StatelessWidget {
         child: ClipRRect(
           borderRadius: skin.round(16),
           child: CustomPaint(
-            painter: chatThemes[chat.theme % chatThemes.length].cover(
-              skin,
-              m.id,
-            ),
+            painter: chatThemeFor(chat.theme, skin).cover(skin, m.id),
             // Preserve the exact size without painting the original underneath.
             child: Opacity(opacity: 0, child: body),
           ),

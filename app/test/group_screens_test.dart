@@ -53,6 +53,12 @@ class Yes extends ChatTransport {
   late IdCard entered;
   @override
   Account? groupIdentity(String chat) => made(60);
+  final aliases = <String, SeenAs>{};
+  @override
+  SeenAs? seenAs(String chat) => aliases[chat];
+  String? dropped;
+  @override
+  Future<void> dropLinks(String chat, {String? only}) async => dropped = only;
   Duration? linkDelay;
   @override
   Future<Invite?> groupLink(String chat, {required bool once}) async {
@@ -137,6 +143,55 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 20));
   }
+
+  testWidgets(
+    'switching the group identity clears direct recipients and offers a separate link',
+    (t) async {
+      await start(t);
+      final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Ravi';
+      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+      await t.tap(find.byTooltip('New group'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).last, 'Trip');
+      await t.tap(find.byType(CheckboxListTile));
+      await t.pump();
+      expect(
+        t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
+      await t.tap(find.byTooltip('Surprise name and picture'));
+      await t.pumpAndSettle();
+      final row = t.widget<CheckboxListTile>(find.byType(CheckboxListTile));
+      expect(row.value, isFalse);
+      expect(row.onChanged, isNull);
+      await tap(t, 'Make group and show link');
+      expect(find.text('Copy link'), findsOneWidget);
+      expect(friend.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'a different private alias or a change while creating the invitation blocks delivery',
+    (t) async {
+      await start(t);
+      final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Ravi';
+      final group = (await store.createGroup('Trip', []))!;
+      line.linkDelay = const Duration(seconds: 2);
+      final pending = store.inviteToGroup(group, friend);
+      line.aliases[friend.id] = (name: store.profile.name, face: 'orb-mint~7');
+      await t.pump(const Duration(seconds: 3));
+      expect(await pending, isFalse);
+      expect(line.dropped, isNotNull);
+      expect(await store.inviteToGroup(group, friend), isFalse);
+      expect(friend.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+      await show(t, GroupPage(group));
+      await tap(t, 'Add people');
+      expect(find.text('Use a separate link'), findsOneWidget);
+      expect(find.text('Show group link'), findsOneWidget);
+      await close(t);
+    },
+  );
 
   testWidgets('group link shows progress until the link can be shared', (
     t,

@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../emoji/emoji_art.dart';
-import '../emoji/emoji_view.dart';
+import '../chats/reactions.dart';
+import '../chats/chat_themes.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
-import 'bubble/bubble.dart';
 import 'look_kit.dart';
 
 /// What Nudge is, in one short chat: a word, an answer, a nudge that shakes the
@@ -115,8 +115,7 @@ class LookStory extends StatelessWidget {
                     child: child,
                   );
                 },
-                child: kit.chatWall(
-                  context,
+                child: chatWall(
                   wall: [skin.page, skin.page],
                   art: null,
                   child: ListView(
@@ -151,10 +150,10 @@ class LookStory extends StatelessWidget {
                                 ),
                                 child: kit.reaction(
                                   context,
-                                  EmojiView(
+                                  reactionIcon(
+                                    context,
                                     NudgeEmoji.love.text,
-                                    size: 27,
-                                    kylo: kit is BubbleKit,
+                                    27,
                                   ),
                                 ),
                               ),

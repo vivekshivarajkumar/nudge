@@ -38,7 +38,8 @@ class _PickerState extends State<_Picker> {
   late final _avatars = [
     if (widget.drawn) ...{
       if (Creature.parse(faceBase(widget.now)) != null) faceBase(widget.now),
-      for (var i = 0; i < 23; i++) Creature.random(_random).id,
+      for (var i = 0; i < 3; i++)
+        for (final creature in Creature.choices(_random)) creature.id,
     },
     ...orbFaces.keys,
     for (final e in NudgeEmoji.values) 'heart-${e.name}',
@@ -152,7 +153,10 @@ class _PickerState extends State<_Picker> {
                           width: 3,
                         ),
                       ),
-                      child: Face(_avatars[i], size: 64),
+                      child: Face(
+                        _color == null ? _avatars[i] : '${_avatars[i]}~$_color',
+                        size: 64,
+                      ),
                     ),
                   ),
                 ),

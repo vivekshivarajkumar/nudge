@@ -88,7 +88,7 @@ class FriendPage extends StatelessWidget {
     final status = online
         ? 'Online'
         : store.lastSeen(chat) ?? (chat.isDemo ? 'Sample chat' : null);
-    final theme = chatThemes[chat.theme % chatThemes.length];
+    final theme = chatThemeFor(chat.theme, skin);
     final accent = skin.accent;
     final danger = skin.isLight
         ? const Color(0xffbd3441)

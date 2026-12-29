@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../chats/chat_themes.dart';
 import '../faces/creature.dart';
 import '../faces/face.dart';
 import '../faces/photo.dart';
@@ -218,13 +219,9 @@ abstract class LookKit {
   /// Around the back button, name and actions. Keep out of the status bar.
   Widget chatHeader(BuildContext context, Widget child);
 
-  /// Around the scrolling messages. [wall] is the wallpaper Bubble draws.
-  Widget chatWall(
-    BuildContext context, {
-    required List<Color> wall,
-    required CustomPainter? art,
-    required Widget child,
-  });
+  /// Translate the shared theme into this look on this phone.
+  ChatTheme wallpaper(int index, Skin app);
+  ChatSections get chatSections;
 
   /// Around text and voice messages, padding included.
   Widget bubble(

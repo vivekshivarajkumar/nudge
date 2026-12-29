@@ -70,4 +70,4 @@ has all of them in its opposite too.
   random patterns once. Chats scroll on old phones.
 - Only artwork made for Nudge. Lettering must be free to include, with its
   licence in `assets/fonts/licences`.
-- Chats with a wallpaper always use Bubble. Hidden mode keeps the look.
+- The chat saves a shared theme index. Each look supplies its own wallpaper, picker labels and previews for that index. Hidden mode keeps the look.

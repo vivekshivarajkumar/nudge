@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../chats/chat_themes.dart';
 import '../../core/theme.dart';
 import '../../faces/face.dart';
 import '../../stickers/sticker_view.dart';
@@ -9,6 +10,7 @@ import '../../widgets/cute_icons.dart';
 import '../line_icons.dart';
 import '../look_kit.dart';
 import 'hearts.dart';
+import 'wallpaper.dart';
 import 'rain.dart';
 import 'tones.dart';
 
@@ -339,12 +341,15 @@ class MatrixKit extends LookKit {
       _ChatHeader(child, _tones);
 
   @override
-  Widget chatWall(
-    BuildContext context, {
-    required List<Color> wall,
-    required CustomPainter? art,
-    required Widget child,
-  }) => child;
+  ChatSections get chatSections => (
+    simple: 'Terminal',
+    everyday: 'Processes',
+    outdoors: 'Network',
+    festivals: 'Signals',
+    hearts: 'Heartbeat',
+  );
+  @override
+  ChatTheme wallpaper(int index, Skin app) => terminalWallpaper(index, app);
 
   @override
   Widget bubble(

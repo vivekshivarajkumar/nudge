@@ -20,6 +20,7 @@ import '../stickers/sticker_view.dart';
 import '../widgets/common.dart';
 import 'add_friend.dart';
 import 'chat_screen.dart';
+import 'chat_themes.dart';
 import 'group_page.dart';
 import '../looks/bubble/bubble.dart';
 import '../looks/colours.dart';
@@ -636,7 +637,7 @@ class _ChatRow extends StatelessWidget {
         '${chat.author(m!)} nudged everybody 💗',
       MsgKind.nudge => '${m!.mine ? 'You nudged' : 'Nudged you'} 💗',
       MsgKind.nick => nickLine(m!, chat),
-      MsgKind.theme => themeLine(m!, chat),
+      MsgKind.theme => themeLine(m!, chat, name: localThemeName(m.body, skin)),
       MsgKind.invited => '$you${Alerts.describe(m!)}',
       MsgKind.event => m!.body,
       MsgKind.named => '$you${namedOf(m!.body)?.$2 ?? ''}',

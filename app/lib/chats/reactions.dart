@@ -8,7 +8,40 @@ import '../core/theme.dart';
 import '../emoji/emoji_art.dart';
 import '../emoji/emoji_view.dart';
 import '../looks/bubble/bubble.dart';
+import '../looks/look_kit.dart';
 import '../stickers/emoji_page.dart';
+
+/// Use the same Love heart on the chooser, on the message and in the preview.
+Widget reactionIcon(
+  BuildContext context,
+  String emoji,
+  double size, {
+  bool play = false,
+}) {
+  final kit = context.skin.kit;
+  final love = NudgeEmoji.of(emoji) == NudgeEmoji.love;
+  if (love && kit is! BubbleKit) {
+    return Semantics(
+      label: NudgeEmoji.love.label,
+      child: SizedBox.square(
+        dimension: size,
+        child: Center(
+          child: kit.nudge(
+            context,
+            mine: kit.group != LookGroup.retro,
+            size: size * .8,
+          ),
+        ),
+      ),
+    );
+  }
+  return EmojiView(
+    emoji,
+    size: size,
+    play: play,
+    kylo: !love && kit is BubbleKit,
+  );
+}
 
 /// Five, and yours in place of the last when it is another one.
 List<String> _quick(String? mine) {
@@ -305,12 +338,7 @@ class _BouncyState extends State<_Bouncy> {
                       shape: BoxShape.circle,
                     )
                   : null,
-              child: EmojiView(
-                widget.emoji,
-                size: 50,
-                play: true,
-                kylo: context.skin.kit is BubbleKit,
-              ),
+              child: reactionIcon(context, widget.emoji, 50, play: true),
             ),
           ),
         ),
@@ -343,8 +371,7 @@ class ReactionChip extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final e in both)
-              EmojiView(e, size: 27, kylo: context.skin.kit is BubbleKit),
+            for (final e in both) reactionIcon(context, e, 27),
             if (all.isNotEmpty && n > 1)
               Padding(
                 padding: const EdgeInsets.only(left: 4, right: 3),

@@ -90,6 +90,53 @@ void main() {
       }
     }
 
+    test(
+      'a group alias never sends a card through an existing private identity',
+      () async {
+        final a = await person('Vivian'), b = await person('Ravi');
+        b.store.addFriend((await a.store.newInvite())!);
+        await until(() => a.chat(b) != null, 'request');
+        final friend = a.chat(b)!;
+        a.store.accept(friend);
+        await until(() => b.chat(a)!.name == 'Vivian', 'accepted');
+        final group = (await a.store.createGroup('Private trip', [
+          friend,
+        ], as: otter))!;
+        expect(await a.store.inviteToGroup(group, friend), isFalse);
+        expect(
+          friend.messages.where((m) => m.kind == MsgKind.invited),
+          isEmpty,
+        );
+        expect(a.boxes.where((box) => box.link), isEmpty);
+        final link = (await a.store.groupLink(group))!;
+        final joined = (await b.store.joinGroup(
+          Invite.parse(link)!,
+          null,
+          yeti,
+        ))!;
+        await until(() => group.group!.requests.isNotEmpty, 'separate request');
+        await a.store.reviewRequest(
+          group,
+          group.group!.requests.values.single,
+          allow: true,
+        );
+        await until(() => joined.group!.isIn, 'group admission');
+        expect(joined.group!.owner!.name, otter.name);
+        expect(joined.group!.owner!.face, otter.face);
+        expect(b.chat(a)!.name, 'Vivian');
+        expect(
+          b.chat(a)!.messages.where((m) => m.kind == MsgKind.invited),
+          isEmpty,
+        );
+        for (final w in said[a]![friend.id]!) {
+          expect(w, isNot(contains('Private trip')));
+          expect(w, isNot(contains(otter.name)));
+          expect(w, isNot(contains(link)));
+        }
+        nothingOf(a, joined.group!.me, name: 'Vivian');
+      },
+    );
+
     test('two friends who compare notes know two people', () async {
       final a = await person('Vivian');
       final b = await person('Ravi'), c = await person('Meena');
@@ -229,6 +276,6 @@ void main() {
       // The light blue one is the logo.
       expect(face, isNot(startsWith('orb~')));
     }
-    expect(names.length, greaterThan(1500));
+    expect(names.length, greaterThan(3100));
   });
 }
