@@ -111,7 +111,7 @@ void main() {
   Vault.mem = 8192; // the real thing is slow on purpose
   test('only the one it is for can open an envelope', () {
     final a = person(), b = person(), eve = person();
-    final c = a.sealFor(b.id, bytes('வணக்கம் 💕'));
+    final c = a.sealFor(b.card, bytes('வணக்கம் 💕'));
     expect(utf8.decode(b.unseal(c)!), 'வணக்கம் 💕');
     expect((eve.unseal(c), a.unseal(c)), (null, null));
     for (var i = 0; i < c.length; i++) {
@@ -290,9 +290,11 @@ void main() {
       );
 
       // A scan tells the other phone, which still has to do its own.
+      pb.showsCode(onB);
+      await until(() => onA.proof != null, 'the long half of the code');
       expect(
         await pa.verifyContact(onA, pb.mine(onB).contactCode(onB.id)),
-        isTrue,
+        Seen.right,
       );
       await until(() => onB.verifiedMe && onA.toldVerified, 'verified note');
       expect((onA.verified, onA.verifiedMe), (true, false));

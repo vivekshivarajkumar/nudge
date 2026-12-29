@@ -64,7 +64,7 @@ test('blocking one person changes nothing for the others', async () => {
 });
 
 test('whoever has the link can fetch the key behind it, until it is used', async () => {
-  const { me, door, phone } = await mailbox(), link = newDoor(), key = randomBytes(1216);
+  const { me, door, phone } = await mailbox(), link = newDoor(), key = randomBytes(1328);
   assert.equal((await offer(me, link)).status, 403);
   await phone.doors({ open: link, keys: [door], offer: key });
   phone.ws.terminate(); // also while the phone is off

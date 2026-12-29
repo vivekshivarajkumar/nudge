@@ -61,7 +61,7 @@ bool looksLike(String a, String b) {
 /// change a name in a link. People share https://SERVER/add#CODE, because chat
 /// apps only make web links tappable. That page opens nudge://add/CODE.
 ///
-/// The code is the ID of a mailbox made for this link alone, a key that opens
+/// The code is the hash in the ID of a mailbox made for this link alone, a key that opens
 /// it, the fingerprint of the public key that waits in it, and a secret that
 /// the server never sees. So whoever opens the link knows that they talk to the
 /// phone that made it, and that phone knows that they had the link.
@@ -94,7 +94,7 @@ class Invite {
   Contact get contact => Contact(door: door, print: print, secret: secret);
 
   String get code => base64UrlEncode([
-    ...keyFromId(id)!,
+    ...hashInId(id)!,
     ...keyBytes(door),
     ...print,
     ...secret,
@@ -107,7 +107,7 @@ class Invite {
     };
   }
 
-  static bool isValidId(String id) => keyFromId(id) != null;
+  static bool isValidId(String id) => isId(id);
 
   static final _link = RegExp(
     r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=1)?(?:[?&]s=([a-z0-9.:-]+))?',
@@ -125,7 +125,7 @@ class Invite {
     }
     // The page on Nudge's own server does not name itself.
     return Invite(
-      encodeId(all.sublist(0, 32)),
+      idOfHash(all.sublist(0, 32)),
       keyText(all.sublist(32, 48)),
       all.sublist(48, 80),
       all.sublist(80),

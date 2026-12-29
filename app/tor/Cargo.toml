@@ -1,4 +1,5 @@
-# The Tor part of "Hide my IP address". Built by app/tool/build-tor.sh.
+# What the app has in Rust: Tor for "Hide my IP address" (src/lib.rs), and
+# post-quantum signatures (src/sign.rs). Built by app/tool/build-tor.sh.
 [package]
 name = "nudge_tor"
 version = "0.1.0"
@@ -15,6 +16,8 @@ tor-rtcompat = { version = "0.49", default-features = false, features = ["tokio"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 base64 = "0.22"
+# Post-quantum signatures, see src/sign.rs.
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc", "zeroize"] }
 
 [profile.release]
 opt-level = "z"

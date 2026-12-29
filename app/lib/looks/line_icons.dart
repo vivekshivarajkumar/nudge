@@ -243,6 +243,23 @@ class LineIcons {
             ..lineTo(16, 11),
           pen,
         );
+      case Cute.shield:
+        shape(
+          Path()
+            ..moveTo(12, 3)
+            ..lineTo(19.5, 5.8)
+            ..lineTo(19.5, 11.5)
+            ..cubicTo(19.5, 16, 16.4, 19.2, 12, 21)
+            ..cubicTo(7.6, 19.2, 4.5, 16, 4.5, 11.5)
+            ..lineTo(4.5, 5.8)
+            ..close(),
+          solid: filled,
+        );
+        if (!filled) {
+          lines([
+            [8.4, 11.8, 11, 14.4, 15.6, 9.2],
+          ]);
+        }
       case Cute.unlock:
         lockBody();
         c.drawPath(

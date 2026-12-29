@@ -191,7 +191,7 @@ void main() {
     final copy = Ratchet.load(
       box.account,
       ab.id,
-      jsonDecode(jsonEncode(a.line.ratchets.of(box, ab.id)!.toJson())),
+      jsonDecode(jsonEncode(a.line.ratchets.of(box, ab.id).now!.toJson())),
     );
     final post = Letterbox(Uri.parse('ws://127.0.0.1:${Person.port}/ws'));
     addTearDown(post.close);
@@ -209,7 +209,10 @@ void main() {
         ab.id,
         box.people[ab.id]!.door!,
         '${newId()}${newId()}',
-        box.account.sealFor(ab.id, copy.close([...door, ...words])),
+        box.account.sealFor(
+          box.people[ab.id]!.card!,
+          copy.close([...door, ...words]),
+        ),
         patience: const Duration(seconds: 5),
       );
       expect(code, 204);

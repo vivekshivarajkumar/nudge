@@ -5,6 +5,8 @@
 //! Every name that the app gives gets paths of its own through Tor, so the
 //! server sees another address for each mailbox. There is no way around Tor in
 //! here: what cannot go through it is refused.
+mod sign;
+
 use arti_client::{
     config::TorClientConfigBuilder, isolation::StreamIsolation, BootstrapBehavior, IsolationToken,
     StreamPrefs, TorClient,

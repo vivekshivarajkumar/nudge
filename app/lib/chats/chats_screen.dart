@@ -23,6 +23,7 @@ import 'add_friend.dart';
 import 'chat_screen.dart';
 import 'group_page.dart';
 import '../looks/bubble/bubble.dart';
+import '../looks/colours.dart';
 import '../looks/look_kit.dart';
 import 'open_locks.dart';
 import 'friend_page.dart';
@@ -142,6 +143,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final store = StoreScope.of(context);
     final skin = context.skin;
     final chats = store.visibleChats;
+    // Hidden chats have a colour of their own.
+    final colours =
+        skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
     return Material(
       type: MaterialType.transparency,
       child: SafeArea(
@@ -166,7 +170,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       onTap: _tapMascot,
                     ),
                     Expanded(
+                      flex: colours ? 0 : 1,
                       child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           const Flexible(child: Wordmark(width: 92)),
                           if (!store.hiddenOpen && !_locking)
@@ -179,7 +185,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    if (colours)
+                      Expanded(child: ColourStrip(skin.kit.colours))
+                    else
+                      const SizedBox(width: 10),
                     RoundButton.onColor(
                       Cute.group,
                       tooltip: 'New group',

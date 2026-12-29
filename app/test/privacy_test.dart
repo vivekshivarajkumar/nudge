@@ -147,8 +147,8 @@ void main() {
           final box = p.line.boxes.inGroup(of(p).id)!;
           return of(p).group!.outbox.isEmpty &&
               of(p).group!.others.every((m) {
-                final r = p.line.ratchets.of(box, m.id);
-                return r != null && !r.opening && !r.owes && r.doubt == null;
+                final talk = p.line.ratchets.of(box, m.id), r = talk.now;
+                return r != null && !r.owes && talk.inDoubt.isEmpty;
               });
         }),
         'the group is quiet',

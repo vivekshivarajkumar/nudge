@@ -46,6 +46,7 @@ import 'models.dart';
 import 'road.dart';
 import 'sound.dart';
 import 'theme.dart';
+import 'tor.dart';
 import 'transport.dart';
 import 'vault.dart';
 
@@ -253,6 +254,7 @@ class Store extends ChangeNotifier {
       ..onNote = _noted
       ..onPart = _parted
       ..onStored = _stored
+      ..onWay = _went
       ..onReady = _sendWaiting
       ..retryPeer = _sendWaiting
       ..isBlocked = _blocked.contains
@@ -312,7 +314,7 @@ class Store extends ChangeNotifier {
   }
 
   /// Goes up when chats from before can no longer be used.
-  static const _system = 2;
+  static const _system = 3;
   var _old = false;
 
   /// This phone has chats of a system that nobody speaks any more. They wait
@@ -338,6 +340,8 @@ class Store extends ChangeNotifier {
     for (final key in _prefs.getKeys().difference(_staying)) {
       await _prefs.remove(key);
     }
+    // For everybody, whatever was there before. They read it on that screen.
+    if (Tor.here) profile.hideAddress = true;
     _chats.clear();
     _blocked.clear();
     _blockedNames.clear();
@@ -382,7 +386,11 @@ class Store extends ChangeNotifier {
       notifyListeners();
       if (hide) {
         unawaited(
-          Road.arrive().then((there) {
+          Road.arrive(
+            slow: () {
+              if (!_over) notifyListeners();
+            },
+          ).then((there) {
             if (there && !_over) notifyListeners();
           }),
         );
@@ -395,6 +403,8 @@ class Store extends ChangeNotifier {
     final saved = _prefs.getString('server');
     final to = saved == null ? ChatServer.main : ChatServer.parse(saved);
     if (!onboarded || mustBeginAgain || to == null) return;
+    // It comes back here once nothing can go another way.
+    if (profile.hideAddress && !Road.hidden) return unawaited(takeRoad());
     connect(to);
     syncPacks();
   }
@@ -405,6 +415,10 @@ class Store extends ChangeNotifier {
     connect(to);
     final line = transport;
     if (!to.isMain && line != null) {
+      // The first time, Tor needs a moment to find its way.
+      if (Road.hidden) {
+        await Road.arrive().timeout(_torTime, onTimeout: () => false);
+      }
       // Makes the first invite there, which only works with the right server.
       final ok = await line.freshInvite(toShow: true) != null;
       if (transport != line) return false;
@@ -420,6 +434,8 @@ class Store extends ChangeNotifier {
         : _prefs.setString('server', to.host));
     return true;
   }
+
+  static const _torTime = Duration(seconds: 90);
 
   var _over = false;
 
@@ -519,7 +535,7 @@ class Store extends ChangeNotifier {
   /// Whether an invite can be used. One from a friend who is hidden right now
   /// counts as broken too, so that it cannot tell on them.
   bool takes(Invite invite) =>
-      account.reaches(invite.id) &&
+      Invite.isValidId(invite.id) &&
       (hiddenOpen ||
           !_chats.any((c) => c.id == invite.id && c.hidden && !c.unhide));
 
@@ -674,10 +690,17 @@ class Store extends ChangeNotifier {
     c.messages.forEach(_forgetFile);
   }
 
-  Future<bool> verifyContact(Chat c, String code) async {
-    if (!_chats.contains(c) || !mine(c).matchesContact(c.id, code)) {
-      return false;
-    }
+  /// Compares with what the phone of a friend shows. [Seen.waiting] when the
+  /// long half of it has not arrived here yet.
+  Future<Seen> verifyContact(Chat c, String code) async {
+    final card = transport?.card(c.id);
+    if (!_chats.contains(c)) return Seen.wrong;
+    // Nothing was heard of them since the link was opened.
+    if (card == null) return Account.isCode(code) ? Seen.waiting : Seen.wrong;
+    final proof = c.proof;
+    final seen = mine(c)
+        .matchesContact(card, code, proof == null ? null : base64Decode(proof));
+    if (seen != Seen.right) return seen;
     final (before, at) = (c.verified, c.verifiedAt);
     c
       ..verified = true
@@ -693,8 +716,26 @@ class Store extends ChangeNotifier {
       rethrow;
     }
     _sendVerified(c);
-    return true;
+    return Seen.right;
   }
+
+  /// The code of this phone is on the screen, so [c] will scan it. The half that
+  /// does not fit into it goes there now.
+  void showsCode(Chat c) {
+    if (c.toldProof || c.proofNote != null || c.request) return;
+    c.proofNote = newId();
+    _sendProof(c);
+    _commit(notify: false);
+  }
+
+  void _sendProof(Chat c) => transport?.sendNote(
+    c.id,
+    Note(
+      NoteKind.proof,
+      c.proofNote!,
+      base64Encode(mine(c).contactProof(c.id)),
+    ),
+  );
 
   // Lets their phone say that both of you are done.
   void _sendVerified(Chat c) => transport?.sendNote(
@@ -2154,6 +2195,15 @@ class Store extends ChangeNotifier {
       _learnName(c, cleanName(n.body));
       return _commit();
     }
+    if (n.kind == NoteKind.proof) {
+      final card = transport?.card(c.id);
+      final proof = card == null || c.proof != null
+          ? null
+          : mine(c).checkProof(card, base64Decode(n.body));
+      if (proof == null) return;
+      c.proof = base64Encode(proof);
+      return _commit();
+    }
     if (c.request) {
       // Kept for when they are accepted: it is only sent once.
       if (n.kind != NoteKind.nick) return;
@@ -2220,6 +2270,7 @@ class Store extends ChangeNotifier {
       if (c.toldFace != _me(c).face) _tellFace(c);
       if (c.nickNote != null) _sendNick(c);
       if (c.verified && !c.toldVerified) _sendVerified(c);
+      if (c.proofNote != null) _sendProof(c);
       if (c.id == openChatId) _ask(c);
       if (c.telling case final id? when profile.shareSeen) {
         transport?.sendNote(c.id, Note(NoteKind.seen, id, c.told!));
@@ -2266,6 +2317,13 @@ class Store extends ChangeNotifier {
       _commit();
       return;
     }
+    for (final c in _chats.where((c) => c.proofNote == id)) {
+      c
+        ..proofNote = null
+        ..toldProof = true;
+      _commit(notify: false);
+      return;
+    }
     for (final c in _chats.where((c) => c.nickNote == id)) {
       c.nickNote = null;
       _commit();
@@ -2294,10 +2352,22 @@ class Store extends ChangeNotifier {
           'a': _ageing.now,
           'w': ?m.place,
           't': m.at.millisecondsSinceEpoch,
+          'r': ?m.tor,
         }).ignore();
       }
       _commit();
       return;
+    }
+  }
+
+  /// In a group every copy has to take Tor before it counts.
+  void _went(String id, {required bool tor}) {
+    for (final c in _chats) {
+      if (c.messages.reversed.where((m) => m.mine && m.id == id).firstOrNull
+          case final m?) {
+        m.tor = tor && m.tor != false;
+        return;
+      }
     }
   }
 
@@ -2624,7 +2694,9 @@ class Store extends ChangeNotifier {
           );
         } else if (what['s'] case final String id) {
           if (c.message(id) case final m?) {
-            m.leftAt(what['t'] as int?, what['w'] as int?);
+            m
+              ..leftAt(what['t'] as int?, what['w'] as int?)
+              ..tor = what['r'] as bool?;
             c.isOut(m, _now);
             m
               ..sent = true

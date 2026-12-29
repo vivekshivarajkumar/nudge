@@ -13,6 +13,7 @@ import '../main.dart';
 
 import '../core/models.dart';
 import '../widgets/verified_tick.dart';
+import '../core/road.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../core/haptics.dart';
@@ -45,6 +46,7 @@ import 'nudge_fight.dart';
 import 'reactions.dart';
 import 'lifetime.dart';
 import 'reply.dart';
+import 'tor_line.dart';
 import 'typing_hearts.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -591,11 +593,30 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
+  /// Where your messages began to go through Tor, and where they stopped, by
+  /// the place in [runs]. One past the end when it is for the next message.
+  Map<int, bool> _ways(List<List<Message>> runs) {
+    // The sample friends are only on this phone.
+    final on = _store.profile.hideAddress && !chat.isDemo;
+    final ways = <int, bool>{};
+    var before = false;
+    for (final (i, run) in runs.indexed) {
+      final m = run.last;
+      if (!m.mine || m.isLine) continue;
+      // One that still waits goes the way that is chosen now.
+      final tor = m.tor ?? (!m.sent && on);
+      if (tor != before) ways[i] = before = tor;
+    }
+    if (on && !before && chat.open) ways[runs.length] = true;
+    return ways;
+  }
+
   Widget _messages(List<List<Message>> runs, Skin skin) {
+    final ways = _ways(runs);
     Widget bubble(int index) {
       final run = runs[index];
       final m = run.last;
-      return SwipeToReply(
+      final item = SwipeToReply(
         // Stays when the run grows.
         key: ValueKey(run.first.id),
         onReply: !chat.open || m.isLine ? null : () => _answer(m),
@@ -624,7 +645,20 @@ class _ChatScreenState extends State<ChatScreen>
               : () => _love(m),
         ),
       );
+      return switch (ways[index]) {
+        final on? => Column(
+          key: item.key,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TorLine(on: on),
+            item,
+          ],
+        ),
+        null => item,
+      };
     }
+
+    final next = ways[runs.length] == true ? 1 : 0;
 
     final hit = _highlight == null
         ? -1
@@ -634,9 +668,12 @@ class _ChatScreenState extends State<ChatScreen>
       return ListView.builder(
         reverse: true,
         padding: padding,
-        itemCount: runs.length + (chat.life > 0 ? 1 : 0),
-        itemBuilder: (_, i) =>
-            i == runs.length ? LifetimeNote(chat) : bubble(runs.length - 1 - i),
+        itemCount: next + runs.length + (chat.life > 0 ? 1 : 0),
+        itemBuilder: (_, i) => i < next
+            ? const TorLine(on: true)
+            : i == next + runs.length
+            ? LifetimeNote(chat)
+            : bubble(next + runs.length - 1 - i),
       );
     }
     // Anchor the match without estimating heights for stickers or long text.
@@ -822,6 +859,10 @@ class _Friend extends StatelessWidget {
                         ? 'Online'
                         : store.online
                         ? store.lastSeen(chat) ?? 'End-to-end encrypted'
+                        : Road.blocked || Road.stuck
+                        ? 'Offline: Tor cannot get through'
+                        : Road.hidden && !Road.up
+                        ? 'Connecting through Tor…'
                         : 'Offline, sends when connected',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1224,6 +1265,7 @@ class _Composer extends StatelessWidget {
                         context,
                         Row(
                           children: [
+                            if (store.profile.hideAddress) const TorShield(),
                             Expanded(
                               child: Stack(
                                 children: [
@@ -1342,6 +1384,16 @@ class _Bubble extends StatelessWidget {
         children: [
           if (m.doubt != null)
             Flexible(child: Text('Not confirmed yet · ', style: style)),
+          if (m.tor ?? false) ...[
+            CuteIcon(
+              Cute.shield,
+              size: 13,
+              color: faint,
+              filled: true,
+              semanticLabel: 'Sent through Tor',
+            ),
+            const SizedBox(width: 3),
+          ],
           Text(clock(m.at), style: style),
           if (m.mine && !chat.isDemo) ...[
             const SizedBox(width: 4),

@@ -3,6 +3,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../core/road.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
@@ -115,6 +116,7 @@ class _VideoPageState extends State<VideoPage> {
       ..setBackgroundColor(Colors.black)
       ..setNavigationDelegate(
         NavigationDelegate(
+          onHttpAuthRequest: SiteData.letIn,
           onPageFinished: (_) {
             if (mounted) setState(() => _loading = false);
           },
@@ -152,8 +154,9 @@ class _VideoPageState extends State<VideoPage> {
 
   Future<void> _load() async {
     final link = widget.link;
-    await SiteData.open(_web);
+    final safe = await SiteData.open(_web);
     if (!mounted) return;
+    if (!safe) return setState(() => _failed = true);
     if (link.youtube) {
       await _web.loadHtmlString(
         '''
@@ -177,10 +180,14 @@ class _VideoPageState extends State<VideoPage> {
         if (_loading && !_failed)
           const Center(child: CircularProgressIndicator(color: Colors.white)),
         if (_failed)
-          const Center(
+          Center(
             child: Text(
-              'This video could not load. Check your connection.',
-              style: TextStyle(color: Colors.white, fontSize: 16),
+              Road.hidden
+                  ? 'This video could not load.\n'
+                        'Some websites do not let Tor in.'
+                  : 'This video could not load. Check your connection.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
           ),
       ],

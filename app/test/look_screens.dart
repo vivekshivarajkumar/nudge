@@ -19,6 +19,7 @@ import 'package:nudge/core/files.dart';
 import 'package:nudge/core/groups.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
+import 'package:nudge/core/road.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
 import 'package:nudge/core/transport.dart';
@@ -110,6 +111,31 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       await t.tap(find.byTooltip('Keyboard'));
       FocusManager.instance.primaryFocus?.unfocus();
       await settle(t);
+    },
+  ),
+  // "Hide my IP address" is on, since the last few messages.
+  'tor': (
+    [],
+    (t, s) async {
+      final chat = s.chatById('demo-meera')!;
+      final mine = chat.messages.where((m) => m.mine && !m.isLine).toList();
+      for (final m in mine.skip(mine.length ~/ 2)) {
+        m.tor = true;
+      }
+      s.saveProfile((p) => p.hideAddress = true);
+      Road.up = true;
+      addTearDown(() => Road.up = false);
+      s.transport = QuietLine()..online.value = true;
+      await _push((s) => ChatScreen(chat))(t, s);
+      await t.tap(find.byTooltip('Keyboard'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settle(t);
+      expect(find.text('You are messaging through Tor'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Tor is on')), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Sent through Tor')),
+        findsNWidgets(2),
+      );
     },
   ),
   // Something came above what was read already.

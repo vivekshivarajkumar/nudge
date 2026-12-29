@@ -123,7 +123,7 @@ void main() {
     // Older versions do not say which system it is.
     final log = await ChatLog.open(Directory('${dir.path}/chats'), me);
     final was = log.saved!;
-    expect(was['system'], 2);
+    expect(was['system'], 3);
     await log.save({...was, 'system': null}..remove('chats'), [
       for (final c in was['chats']) Chat.fromJson(c),
     ]);

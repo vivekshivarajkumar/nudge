@@ -42,12 +42,13 @@ extension GroupStore on Store {
       name,
       friendFace(id),
       group: Group(
-        me: me.id,
+        me: me.card.id,
         name: name,
         key: key,
         members: {
-          me.id: Member(
-            me.id,
+          me.card.id: Member(
+            me.card.id,
+            card: me.card,
             name: as?.name ?? profile.name,
             role: Role.admin,
             at: DateTime.now().millisecondsSinceEpoch,
@@ -106,7 +107,7 @@ extension GroupStore on Store {
   /// The group this link was opened for before, or a new one that waits to be
   /// let in. Null when the server cannot do groups.
   Future<Chat?> joinGroup(Invite invite, [String? title, SeenAs? as]) async {
-    if (!invite.group || !account.reaches(invite.id) || isMine(invite.id)) {
+    if (!invite.group || !Invite.isValidId(invite.id) || isMine(invite.id)) {
       return null;
     }
     for (final c in _groups) {
@@ -124,7 +125,7 @@ extension GroupStore on Store {
       id,
       name.isEmpty ? newGroup : name,
       friendFace(id),
-      group: Group(me: me.id, joining: invite.id, cameBy: invite.id),
+      group: Group(me: me.card.id, joining: invite.id, cameBy: invite.id),
     );
     _chats.add(c);
     await _commit();
@@ -385,12 +386,15 @@ extension GroupStore on Store {
     } catch (_) {
       return no;
     }
-    if (print.length != 32) return no;
+    // The start they came with has proved that this card is theirs.
+    final card = IdCard.read(words['c']);
+    if (print.length != 32 || card?.id != from) return no;
     final before = _rolesOf(c);
     g.members[from] = Member(
       from,
       name: cleanName(words['n'] is String ? words['n'] as String : null),
       at: DateTime.now().millisecondsSinceEpoch,
+      card: card,
       print: print,
       face: _facePart(words['f'] is String ? words['f'] as String : null),
     );
@@ -408,6 +412,7 @@ extension GroupStore on Store {
       'o': 'knock',
       'n': _me(c).name,
       'f': ?_drawn(c),
+      'c': '${me.card}',
       'p': base64Encode(me.print),
     };
     transport?.sendRaw(g.me, link, 'knock', () => _wordsOf(newId(), words));
@@ -720,18 +725,20 @@ extension GroupStore on Store {
       final out = g.outbox.where((o) => o.id == id).firstOrNull;
       if (out == null) continue;
       final peer = out.to.where((p) => p.startsWith(key)).firstOrNull;
-      if (peer != null &&
-          out.isFarewell &&
-          (transport?.unanswered(g.me, peer) ?? false)) {
-        // They cannot be certain yet, and will ask. So stay until then.
+      if (peer != null && (transport?.unanswered(g.me, peer) ?? false)) {
+        // They may go on from a start of their own, and then this has to go
+        // out again. Until that is known it is kept.
         out.unsure[peer] = DateTime.now().millisecondsSinceEpoch;
-        _commit(notify: false);
+        if (out.words == null) g.sentLast[peer] = out.id;
+        _swept(c);
+        _commit();
         return;
       }
+      out.unsure.remove(peer);
       out.to.remove(peer);
       if (peer != null && out.words == null) {
         g.sentLast[peer] = out.id;
-        if (c.message(out.id) case final m?) c.isOut(m, _now);
+        if (c.message(out.id) case final m? when !m.sent) c.isOut(m, _now);
       }
       _swept(c);
       _settleGroup(c);
@@ -740,27 +747,34 @@ extension GroupStore on Store {
     }
   }
 
-  /// They are certain now, so there is nothing left to stay for.
-  void _groupAnswered(String me, String peer) {
+  /// They are certain now, and this phone knows from which start they go on.
+  void _groupAnswered(String me, String peer, {required bool again}) {
     final c = _groupAs(me);
     if (c == null) return;
+    final g = c.group!;
     var any = false;
-    for (final o in c.group!.outbox) {
-      if (o.unsure.remove(peer) != null) any = o.to.remove(peer);
+    for (final o in g.outbox) {
+      if (o.unsure.remove(peer) == null) continue;
+      any = true;
+      if (again) continue;
+      o.to.remove(peer);
     }
     if (!any) return;
     _swept(c);
-    _settleGroup(c);
+    if (!again) _settleGroup(c);
     _commit();
+    if (again) _sendGroupWaiting(peer);
   }
 
   /// Takes out what everybody has.
   void _swept(Chat c) {
-    for (final o in c.group!.outbox.where((o) => o.to.isEmpty)) {
+    for (final o in c.group!.outbox) {
       // Its time runs once the server has it for everybody.
-      if (o.words == null) {
-        c.message(o.id)
-          ?..sent = true
+      if (o.words != null || !o.to.every(o.unsure.containsKey)) continue;
+      if (c.message(o.id) case final m? when !m.sent) {
+        c.isOut(m, _now);
+        m
+          ..sent = true
           ..lives(_ageing.now);
       }
     }
@@ -771,25 +785,44 @@ extension GroupStore on Store {
     final g = c.group!, m = e.message, who = g.members[e.from];
     if (!g.isIn || who == null || !who.isIn || !wroteIt(who.id, m.id)) return;
     if (m.kind == MsgKind.hello || m.kind == MsgKind.invited) return;
-    if (c.seen.contains(m.id)) return;
+    if (c.seen.contains(m.id)) {
+      final had = c.message(m.id);
+      if (m.doubt != null || had?.doubt == null || had!.from != who.id) return;
+      // Then it came with a start that may have been false. Now it is certain
+      // what they wrote, so this one takes its place.
+      c.messages.remove(had);
+      if (had.body != m.body) _forgetFile(had);
+      m
+        ..from = who.id
+        ..place = had.place
+        ..reactions = had.reactions
+        ..myReaction = had.myReaction;
+      c.put(m);
+      _believe(c, who, e);
+      _compareTexts(c, who, e.heard);
+      return _commit();
+    }
     c.seen.add(m.id);
     if (c.seen.length > 2000) c.seen.removeAt(0);
     _found(c, m.id);
     if (e.before case final id? when wroteIt(who.id, id)) {
       _missing(c, id, by: m.id);
     }
-    if (m.doubt == null) {
-      // Whoever sees the same group wrote it to the same people.
-      if (e.print case final print?) {
-        g.heard(m.id, print, byAll: e.stamp == g.stamp);
-      }
-      if (who.name == newFriend) who.name = e.name;
-      who.face = _facePart(e.face) ?? who.face;
-    }
+    if (m.doubt == null) _believe(c, who, e);
     m.from = who.id;
     await _deliver(c.id, m);
     if (m.doubt == null) _compareTexts(c, who, e.heard);
     _compare(c, who.id, e.stamp);
+  }
+
+  void _believe(Chat c, Member who, Envelope e) {
+    final g = c.group!;
+    // Whoever sees the same group wrote it to the same people.
+    if (e.print case final print?) {
+      g.heard(e.message.id, print, byAll: e.stamp == g.stamp);
+    }
+    if (who.name == newFriend) who.name = e.name;
+    who.face = _facePart(e.face) ?? who.face;
   }
 
   /// [who] says what they got from the others. Whoever is lying, the two phones

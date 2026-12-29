@@ -6,23 +6,82 @@ import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sodium/sodium_sumo.dart';
 
-/// An ID is an Ed25519 public key plus a 4 byte checksum, in lowercase hex.
-String encodeId(List<int> key) => [
-  ...key,
-  ...sha256.convert(key).bytes.take(4),
+import 'dsa.dart';
+
+Uint8List hashOf(List<int> bytes) =>
+    Uint8List.fromList(sha256.convert(bytes).bytes);
+
+/// Behind every ID are three public keys: Ed25519 and ML-DSA-65 for signing,
+/// and X-Wing for the check at the start of a conversation. The card has the
+/// first one, which is also what mail is sealed for, and the hashes of the
+/// other two, as they are long and hardly ever needed.
+class IdCard {
+  static const length = 96;
+  final Uint8List bytes;
+  IdCard._(this.bytes);
+
+  /// Null when it cannot be one.
+  static IdCard? of(List<int> bytes) =>
+      bytes.length == length ? IdCard._(Uint8List.fromList(bytes)) : null;
+
+  /// The card behind [id], or null when it is another one.
+  static IdCard? behind(String id, List<int> bytes) {
+    final card = of(bytes);
+    return card?.id == id ? card : null;
+  }
+
+  /// As text, in a list of members. Null when it is damaged.
+  static IdCard? read(Object? text) {
+    if (text is! String || text.length != 128) return null;
+    try {
+      return of(base64Decode(text));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Uint8List get ed => Uint8List.sublistView(bytes, 0, 32);
+  Uint8List get ml => Uint8List.sublistView(bytes, 32, 64);
+  Uint8List get xw => Uint8List.sublistView(bytes, 64, 96);
+  late final Uint8List hash = hashOf(bytes);
+  late final String id = idOfHash(hash);
+
+  @override
+  String toString() => base64Encode(bytes);
+}
+
+/// An ID is the hash of a card plus a 4 byte checksum, in lowercase hex.
+String idOfHash(List<int> hash) => [
+  ...hash,
+  ...sha256.convert(hash).bytes.take(4),
 ].map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 
 final _idShape = RegExp(r'^[0-9a-f]{72}$');
 
-/// The public key inside an ID, or null when it is damaged.
-Uint8List? keyFromId(String id) {
+/// The hash inside an ID, or null when it is damaged.
+Uint8List? hashInId(String id) {
   if (!_idShape.hasMatch(id)) return null;
-  final key = Uint8List.fromList([
+  final hash = Uint8List.fromList([
     for (var i = 0; i < 64; i += 2)
       int.parse(id.substring(i, i + 2), radix: 16),
   ]);
-  return encodeId(key) == id ? key : null;
+  return idOfHash(hash) == id ? hash : null;
 }
+
+bool isId(String id) => hashInId(id) != null;
+
+/// Whether two hashes are the same, in a time that does not tell where not.
+bool sameHash(List<int> a, List<int> b) {
+  if (a.length != 32 || b.length != 32) return false;
+  var other = 0;
+  for (var i = 0; i < 32; i++) {
+    other |= a[i] ^ b[i];
+  }
+  return other == 0;
+}
+
+/// What a code says about a friend.
+enum Seen { wrong, waiting, right }
 
 /// The platform's secure storage holds a seed and independent storage keys.
 /// Everything saved on this phone is locked with them. For every chat there is
@@ -33,15 +92,72 @@ class Account {
   final SodiumSumo _na;
   final KeyPair _sign;
   final KeyPair _box;
+  final SecureKey _ml;
+  final KeyPair _xw;
   final SecureKey _local;
   late SecureKey _hidden;
   late SecureKey _media;
   late Uint8List sessionKey;
 
-  final String id;
+  final Uint8List _mlPublic;
+  final IdCard card;
+  String get id => card.id;
 
-  Account._(this._na, this._sign, this._box, this._local)
-    : id = encodeId(_sign.publicKey);
+  Account._(
+    this._na,
+    this._sign,
+    this._box,
+    this._ml,
+    this._mlPublic,
+    this._xw,
+    this._local,
+  ) : card = IdCard.of([
+        ..._sign.publicKey,
+        ...hashOf(_mlPublic),
+        ...hashOf(_xw.publicKey),
+      ])!;
+
+  /// All keys come from one seed, each in its own way.
+  static Account _from(SodiumSumo na, Uint8List seed, SecureKey local) {
+    // HKDF, with a name for each.
+    final base = Hmac(
+      sha256,
+      utf8.encode('nudge-identity-v3'),
+    ).convert(seed).bytes;
+    SecureKey one(String name) => na.secureCopy(
+      Uint8List.fromList(
+        Hmac(sha256, base).convert([...utf8.encode(name), 1]).bytes,
+      ),
+    );
+
+    final ed = one('ed25519'), ml = one('ml-dsa-65'), xw = one('x-wing');
+    final sign = na.crypto.sign.seedKeyPair(ed);
+    ed.dispose();
+    final pair = na.crypto.kem.seedKeyPair(xw);
+    xw.dispose();
+    return Account._(
+      na,
+      sign,
+      KeyPair(
+        publicKey: na.crypto.sign.pkToCurve25519(sign.publicKey),
+        secretKey: na.crypto.sign.skToCurve25519(sign.secretKey),
+      ),
+      ml,
+      _with(ml, Dsa.public),
+      pair,
+      local,
+    );
+  }
+
+  /// Leaves no copy of [key] behind.
+  static T _with<T>(SecureKey key, T Function(Uint8List bytes) use) {
+    final bytes = key.extractBytes();
+    try {
+      return use(bytes);
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+    }
+  }
 
   factory Account.fromSeed(
     SodiumSumo na,
@@ -50,39 +166,23 @@ class Account {
     Uint8List? media,
     Uint8List? sessions,
   }) {
-    final seed = na.secureCopy(seedBytes);
-    final sign = na.crypto.sign.seedKeyPair(seed);
-    final box = KeyPair(
-      publicKey: na.crypto.sign.pkToCurve25519(sign.publicKey),
-      secretKey: na.crypto.sign.skToCurve25519(sign.secretKey),
-    );
     // A separate key, derived from the seed, for chats stored on this phone.
     final local = na.secureCopy(
       Uint8List.fromList(
         sha256.convert([...utf8.encode('nudge-local-v1'), ...seedBytes]).bytes,
       ),
     );
-    seed.dispose();
-    return Account._(na, sign, box, local)
+    return _from(na, seedBytes, local)
       .._hidden = na.secureCopy(hidden ?? na.randombytes.buf(32))
       .._media = na.secureCopy(media ?? na.randombytes.buf(32))
       ..sessionKey = sessions ?? na.randombytes.buf(32);
   }
 
   /// Another ID on this phone. What is stored here is locked as before.
-  Account another(Uint8List seedBytes) {
-    final seed = _na.secureCopy(seedBytes);
-    final sign = _na.crypto.sign.seedKeyPair(seed);
-    seed.dispose();
-    final box = KeyPair(
-      publicKey: _na.crypto.sign.pkToCurve25519(sign.publicKey),
-      secretKey: _na.crypto.sign.skToCurve25519(sign.secretKey),
-    );
-    return Account._(_na, sign, box, _local)
-      .._hidden = _hidden
-      .._media = _media
-      ..sessionKey = sessionKey;
-  }
+  Account another(Uint8List seedBytes) => _from(_na, seedBytes, _local)
+    .._hidden = _hidden
+    .._media = _media
+    ..sessionKey = sessionKey;
 
   Uint8List fresh(int bytes) => _na.randombytes.buf(bytes);
 
@@ -119,58 +219,112 @@ class Account {
     );
   }
 
-  // Direction matters. Scanning one's own code cannot verify the peer.
-  Uint8List _qrBody(String sender, String recipient) =>
-      utf8.encode('nudge-contact-v1\n$sender\n$recipient');
-
-  String contactCode(String peer) {
-    final proof = _na.crypto.sign.detached(
-      message: _qrBody(id, peer),
-      secretKey: _sign.secretKey,
-    );
-    return 'nudge-verify-v1:${base64UrlEncode(proof)}';
-  }
-
-  bool matchesContact(String peer, String code) {
-    const prefix = 'nudge-verify-v1:';
-    if (peer == id ||
-        keyFromId(peer) == null ||
-        !code.startsWith(prefix) ||
-        code.length != prefix.length + 88) {
-      return false;
-    }
-    try {
-      return verify(
-        base64Url.decode(code.substring(prefix.length)),
-        _qrBody(peer, id),
-        peer.substring(0, 64),
-      );
-    } on FormatException {
-      return false;
-    }
-  }
-
-  /// Proves to the server that this phone holds the key behind [id].
-  Uint8List signIn(String domain, List<int> nonce) => _na.crypto.sign.detached(
-    message: Uint8List.fromList([
-      ...utf8.encode('nudge-auth-v1\n$domain\n$id\n'),
-      ...nonce,
-    ]),
-    secretKey: _sign.secretKey,
+  /// Signs with both keys. Whoever wants to forge it has to break both.
+  (Uint8List ed, Uint8List ml) _signed(Uint8List message, Uint8List random) => (
+    _na.crypto.sign.detached(message: message, secretKey: _sign.secretKey),
+    _with(_ml, (seed) => Dsa.sign(seed, random, message)),
   );
 
+  // Direction matters. Scanning one's own code cannot verify the peer.
+  static Uint8List _qrBody(String sender, String recipient) =>
+      utf8.encode('nudge-contact-v2\n$sender\n$recipient');
+
+  /// Always the same for one friend, as the code is about the proof.
+  late final _contacts = <String, (Uint8List, Uint8List)>{};
+  (Uint8List, Uint8List) _contact(String peer) =>
+      _contacts[peer] ??= _signed(_qrBody(id, peer), Uint8List(32));
+
+  static const _code = 'nudge-verify-v2:';
+  static bool isCode(String text) =>
+      text.startsWith(_code) && text.length == _code.length + 128;
+
+  /// For [peer] to scan. The other half is too long for that, so the code only
+  /// has its hash, and [contactProof] goes there as a message.
+  String contactCode(String peer) {
+    final (ed, ml) = _contact(peer);
+    return '$_code${base64UrlEncode([...ed, ...hashOf(ml)])}';
+  }
+
+  Uint8List contactProof(String peer) =>
+      Uint8List.fromList([..._mlPublic, ..._contact(peer).$2]);
+
+  /// What a good [proof] by the owner of [card] is known by, or null.
+  Uint8List? checkProof(IdCard card, Uint8List proof) {
+    const at = Dsa.publicBytes;
+    if (proof.length != at + Dsa.signatureBytes || card.id == id) return null;
+    final ml = Uint8List.sublistView(proof, 0, at);
+    final signature = Uint8List.sublistView(proof, at);
+    return sameHash(hashOf(ml), card.ml) &&
+            Dsa.good(ml, _qrBody(card.id, id), signature)
+        ? hashOf(signature)
+        : null;
+  }
+
+  /// [proof] is from [checkProof]. Without it nothing is certain yet.
+  Seen matchesContact(IdCard card, String code, Uint8List? proof) {
+    if (card.id == id || !isCode(code)) return Seen.wrong;
+    final Uint8List all;
+    try {
+      all = base64Url.decode(code.substring(_code.length));
+    } on FormatException {
+      return Seen.wrong;
+    }
+    if (!_signedBy(card.ed, all.sublist(0, 64), _qrBody(card.id, id))) {
+      return Seen.wrong;
+    }
+    if (proof == null) return Seen.waiting;
+    return sameHash(proof, all.sublist(64)) ? Seen.right : Seen.wrong;
+  }
+
+  /// Proves to the server that this phone holds the keys behind [id]: the
+  /// public ones, and a signature with both.
+  Uint8List signIn(String domain, List<int> nonce) {
+    final (ed, ml) = _signed(
+      Uint8List.fromList([
+        ...utf8.encode('nudge-auth-v2\n$domain\n$id\n'),
+        ...nonce,
+      ]),
+      _na.randombytes.buf(32),
+    );
+    return Uint8List.fromList([
+      ..._sign.publicKey,
+      ..._mlPublic,
+      ...card.xw,
+      ...ed,
+      ...ml,
+    ]);
+  }
+
   /// A secret that only the owner of this ID and the owner of [peer] can work
-  /// out. It proves both of them to each other, and to nobody else.
-  Uint8List between(String peer) {
+  /// out, unless they have a quantum computer. It only keeps strangers from
+  /// being a nuisance. Who somebody is, the check in [Ratchet] settles.
+  Uint8List between(IdCard peer) {
     final secret = _na.crypto.scalarmult(
       n: _box.secretKey,
-      p: _na.crypto.sign.pkToCurve25519(keyFromId(peer)!),
+      p: _na.crypto.sign.pkToCurve25519(peer.ed),
     );
     final bytes = secret.extractBytes();
     secret.dispose();
-    return Uint8List.fromList(
-      sha256.convert([...utf8.encode('nudge-between-v2'), ...bytes]).bytes,
-    );
+    return hashOf([...utf8.encode('nudge-between-v2'), ...bytes]);
+  }
+
+  /// The public key that others check this phone with.
+  Uint8List get checkKey => _xw.publicKey;
+
+  /// Only this phone can work this out from the [answer] to [checkKey].
+  Uint8List openCheck(Uint8List answer) =>
+      _with(_xw.secretKey, (secret) => kemOpen(answer, secret));
+
+  bool _signedBy(Uint8List key, Uint8List signature, Uint8List message) {
+    try {
+      return _na.crypto.sign.verifyDetached(
+        message: message,
+        signature: signature,
+        publicKey: key,
+      );
+    } on SodiumException {
+      return false;
+    }
   }
 
   /// Whether [publicKey] (hex) signed [message].
@@ -187,26 +341,21 @@ class Account {
       int.parse(hex.substring(i, i + 2), radix: 16),
   ]);
 
-  /// Whether anything can be encrypted for [id]. Some strings have a good
-  /// checksum and are no key, and some keys can sign and not receive.
-  bool reaches(String id) {
-    final key = keyFromId(id);
-    return key != null && _receives(key);
-  }
-
-  bool _receives(Uint8List key) {
+  /// Whether anything can be encrypted for them. Some cards have an ID and no
+  /// key, and some keys can sign and not receive.
+  bool reaches(IdCard card) {
     try {
-      _na.crypto.sign.pkToCurve25519(key);
+      _na.crypto.sign.pkToCurve25519(card.ed);
       return true;
     } on SodiumException {
       return false;
     }
   }
 
-  /// An envelope that only [friendId] can open. What is in it proves itself.
-  Uint8List sealFor(String friendId, Uint8List packet) => _na.crypto.box.seal(
+  /// An envelope that only [friend] can open. What is in it proves itself.
+  Uint8List sealFor(IdCard friend, Uint8List packet) => _na.crypto.box.seal(
     message: packet,
-    publicKey: _na.crypto.sign.pkToCurve25519(keyFromId(friendId)!),
+    publicKey: _na.crypto.sign.pkToCurve25519(friend.ed),
   );
 
   /// Null when it was not meant for this phone.

@@ -36,7 +36,7 @@ void main() {
   final inGroups = <String>{}, slips = <String>[];
 
   setUp(() async {
-    Person.port = 5295;
+    Person.port = int.parse(Platform.environment['TEST_PORT'] ?? '5295');
     Store.agreeWithin = Duration.zero;
     XmppTransport.grace = const Duration(milliseconds: 600);
     dir = Directory.systemTemp.createTempSync('nudge-group');
@@ -149,7 +149,9 @@ void main() {
         expect(m.doubt, isNull, reason: '${p.store.profile.name}: ${m.body}');
       }
       for (final o in p.g.group!.others) {
-        expect(p.line.ratchets.of(box, o.id)!.doubt, isNull);
+        final talk = p.line.ratchets.of(box, o.id);
+        expect(talk.now?.certain, isTrue);
+        expect(talk.inDoubt, isEmpty);
         expect(box.people[o.id]!.held, isEmpty);
       }
     }
@@ -494,7 +496,7 @@ void main() {
     certain([a, b, c]);
   });
 
-  test('somebody with the identity key of a member gets nowhere', () async {
+  test('somebody with the Ed25519 key of a member gets nowhere', () async {
     final a = await person('Asha'), c = await person('Meena');
     await a.store.createGroup('Trip', []);
     await enter(a, c);
@@ -512,8 +514,8 @@ void main() {
     final key = a.g.group!.key!;
     final fake = Ratchet.answer(
       hers.account,
-      his.id,
-      his.offer!.public,
+      his.account.card,
+      Ratchet.offered(his.account, his.offer!.public, key),
       print: Ratchet.fingerprint(his.offer!.public),
       secret: key,
     )!;
@@ -525,7 +527,7 @@ void main() {
         groupDoor(key, his.id),
         id.padRight(64, '0'),
         hers.account.sealFor(
-          his.id,
+          his.account.card,
           fake.close([...keyBytes(hers.keyFor(his.id)), ...plain]),
         ),
         patience: const Duration(seconds: 5),
@@ -616,10 +618,20 @@ void main() {
     final gone = d.g.group!.me;
     c.wire.down = false;
     await until(() => !c.g.group!.isIn, 'Meena hears that she is out');
-    await until(
-      () => d.g.group!.outbox.isEmpty && e.g.group!.outbox.isEmpty,
-      'nothing to stay for',
-    );
+    await until(() => e.g.group!.outbox.isEmpty, 'she knows it from Kabir');
+    await quiet();
+    if (d.g.group!.outbox.singleOrNull case final bye?) {
+      // She read that first, and closed the mailbox with the goodbye in it. So
+      // nobody answers, and Divya's phone gives up after some days.
+      bye.unsure.updateAll(
+        (_, at) =>
+            at - (Outgoing.patience + const Duration(hours: 1)).inMilliseconds,
+      );
+      await d.wire.cut();
+      await until(() => !d.store.online, 'away');
+      d.wire.down = false;
+    }
+    await until(() => d.g.group!.outbox.isEmpty, 'nothing to stay for');
     await until(
       () => d.line.boxes.inGroup(d.g.id) == null,
       'the mailbox of whoever left is closed',
@@ -678,7 +690,8 @@ void main() {
     p.groups.length,
     p.store.visibleChats.length,
     for (final box in p.boxes.where((b) => b.group != null && !b.link))
-      for (final m in p.g.group!.others) p.line.ratchets.of(box, m.id),
+      for (final m in p.g.group!.others)
+        [for (final r in p.line.ratchets.of(box, m.id).all) r.toJson()],
   ]);
 
   test('old first packets between members change nothing', () async {
@@ -729,8 +742,10 @@ void main() {
     }
     final door = a.boxes.singleWhere((box) => box.link);
     await until(
-      () =>
-          [b, c].every((p) => a.line.ratchets.of(door, p.g.group!.me) == null),
+      () => [
+        b,
+        c,
+      ].every((p) => a.line.ratchets.of(door, p.g.group!.me).all.isEmpty),
       'the ratchets of the link are forgotten',
     );
     await quiet();
@@ -759,7 +774,7 @@ void main() {
               box.offer!,
               inside,
               secret: secret,
-            )?.peer ==
+            )?.card.id ==
             who.g.group!.me,
       );
     }

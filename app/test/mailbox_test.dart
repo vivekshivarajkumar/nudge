@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/mailbox.dart';
@@ -82,9 +83,17 @@ void main() {
     }
     // Both check the IDs they know each other by.
     final code = b.store.mine(b.chat(a)!).contactCode(b.chat(a)!.id);
-    expect(await a.store.verifyContact(a.chat(b)!, code), isTrue);
+    // Scanned before the long half came: nothing is certain, and nothing wrong.
+    expect(await a.store.verifyContact(a.chat(b)!, code), Seen.waiting);
+    expect(a.chat(b)!.verified, isFalse);
+    b.store.showsCode(b.chat(a)!);
+    await until(() => a.chat(b)!.proof != null, 'the long half');
+    await until(() => b.chat(a)!.toldProof, 'and it is known to be there');
+    await a.restart();
+    expect(await a.store.verifyContact(a.chat(b)!, code), Seen.right);
+    expect(a.chat(b)!.verified, isTrue);
     final wrong = c.store.mine(c.chat(a)!).contactCode(c.chat(a)!.id);
-    expect(await a.store.verifyContact(a.chat(b)!, wrong), isFalse);
+    expect(await a.store.verifyContact(a.chat(b)!, wrong), Seen.wrong);
   });
 
   test('the server is never told which mailboxes are one phone', () async {

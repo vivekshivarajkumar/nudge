@@ -19,9 +19,9 @@ class OldPcKit extends LookKit {
   @override
   final bool flipped;
   @override
-  String get name => flipped ? 'Old PC dark' : 'Old PC';
+  String get name => flipped ? 'Retro dark' : 'Retro';
   @override
-  LookGroup get group => LookGroup.hackers;
+  LookGroup get group => LookGroup.retro;
   @override
   List<Look> get colours => const [];
   Pc get _pc => flipped ? Pc.night : Pc.day;

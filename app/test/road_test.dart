@@ -5,7 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/chats/set_up.dart';
 import 'package:nudge/core/models.dart';
+import 'package:nudge/core/only_tcp.dart';
+import 'package:nudge/core/phone.dart';
 import 'package:nudge/core/road.dart';
 import 'package:nudge/core/tor.dart';
 
@@ -183,6 +186,16 @@ void main() {
     );
     a.store.send(a.chat(b)!, MsgKind.text, 'hidden');
     await until(() => texts(b, a).contains('hidden'), 'it arrives');
+    Message said(String text) =>
+        a.chat(b)!.messages.firstWhere((m) => m.body == text);
+    await until(() => said('hidden').sent, 'the server has it');
+    expect(said('hidden').tor, isTrue);
+    expect(Message.fromJson(said('hidden').toJson()).tor, isTrue);
+    // Only the phone that sent it knows.
+    expect(
+      b.chat(a)!.messages.firstWhere((m) => m.body == 'hidden').tor,
+      isNull,
+    );
     await befriend(a, c);
     c.store.send(c.chat(a)!, MsgKind.text, 'me too');
     await until(() => texts(a, c).contains('me too'), 'a new friend writes');
@@ -211,6 +224,9 @@ void main() {
     b.store.send(b.chat(a)!, MsgKind.text, 'seen again');
     await until(() => texts(a, b).contains('seen again'), 'directly again');
     expect(tunnel.asked, hasLength(before));
+    a.store.send(a.chat(b)!, MsgKind.text, 'open');
+    await until(() => said('open').sent, 'the server has it');
+    expect(said('open').tor, isFalse);
   });
 
   test('without Tor nothing leaves, and it is made up for later', () async {
@@ -248,6 +264,43 @@ void main() {
     await Future.wait([a.store.hideAddress(false), b.store.hideAddress(false)]);
   });
 
+  test('with the switch on, nothing ever starts by going directly', () async {
+    // As after a clean start, which turns it on for everybody.
+    final a = await person('Asha');
+    await a.link();
+    a.store.profile.hideAddress = true;
+    a.store.transport?.dispose();
+    a.store.transport = null;
+    await Future.delayed(const Duration(milliseconds: 300));
+    came.clear();
+    expect(Road.hidden, isFalse);
+    a.store.goOnline();
+    expect(Road.hidden, isTrue, reason: 'at once');
+    await until(() => a.store.online, 'online');
+    expect(came, isNotEmpty);
+    expect(came.toSet().difference(tunnel.out), isEmpty);
+    await a.store.hideAddress(false);
+  });
+
+  test('Tor that cannot get through is said once, and it goes on', () async {
+    final (far, enough) = (Road.far, Road.enough);
+    addTearDown(() => (Road.far = far, Road.enough = enough));
+    Road.enough = const Duration(milliseconds: 100);
+    var percent = 20, told = 0;
+    Road.far = () => percent;
+    final a = await person('Asha');
+    unawaited(a.store.hideAddress(true));
+    await until(() => Road.stuck, 'stuck');
+    expect(addressNote(a.store), contains('Turn this off'));
+    final there = Road.arrive(slow: () => told++);
+    await Future.delayed(const Duration(milliseconds: 1200));
+    expect(told, 1);
+    percent = 100;
+    expect(await there, isTrue);
+    expect(Road.stuck, isFalse);
+    await a.store.hideAddress(false);
+  });
+
   test('switching quickly ends where the switch is', () async {
     final a = await person('Asha');
     await a.link(); // without a mailbox there is nothing to connect
@@ -281,6 +334,94 @@ void main() {
     await Road.hide(false, dir.path);
   });
 
+  test('web pages take it too, by a door that only they can open', () async {
+    int? door;
+    PageRoad.lead = (port) async {
+      door = port;
+      return true;
+    };
+    PageRoad.quiet = () => true;
+    addTearDown(() {
+      PageRoad.lead = Phone.pagesThrough;
+      PageRoad.quiet = () => OnlyTcp.on;
+    });
+    expect(await PageRoad.lay(), isTrue);
+    expect(door, isNull, reason: 'directly, as it is off');
+
+    final site = await ServerSocket.bind('127.0.0.1', 0);
+    addTearDown(site.close);
+    final from = <int>[];
+    site.listen((s) {
+      from.add(s.remotePort);
+      s.listen((d) => s.add([...utf8.encode('echo '), ...d]));
+    });
+    Future<(Socket, StreamIterator<String>)> ask(String head) async {
+      final s = await Socket.connect('127.0.0.1', door!);
+      addTearDown(s.destroy);
+      s.write('$head\r\n\r\n');
+      return (s, StreamIterator(utf8.decoder.bind(s)));
+    }
+
+    await Road.hide(true, dir.path);
+    expect(await PageRoad.lay(), isTrue);
+    final to = 'CONNECT localhost:${site.port} HTTP/1.1';
+    final (_, no) = await ask(to);
+    expect(await no.moveNext(), isTrue);
+    expect(no.current, startsWith('HTTP/1.1 407'));
+    final realm = RegExp('realm="(.+?)"').firstMatch(no.current)!.group(1)!;
+    expect(from, isEmpty);
+
+    // A website that asks for a password does not get this one.
+    expect(PageRoad.answer('127.0.0.1', 'Members'), isNull);
+    expect(PageRoad.answer('example.com', realm), isNull);
+    final (user, password) = PageRoad.answer('127.0.0.1', realm)!;
+    final right =
+        'Proxy-Authorization: Basic ${base64Encode(utf8.encode('$user:$password'))}';
+
+    final (s, yes) = await ask('$to\r\n$right');
+    expect(await yes.moveNext(), isTrue);
+    expect(yes.current, startsWith('HTTP/1.1 200'));
+    s.write('hello');
+    expect(await yes.moveNext(), isTrue);
+    expect(yes.current, 'echo hello');
+    expect(from.toSet().difference(tunnel.out), isEmpty);
+    expect(tunnel.asked.last.who, startsWith('page-'));
+
+    // Pages without encryption are refused, as Tor could read them.
+    final (_, plain) = await ask('GET http://localhost/ HTTP/1.1\r\n$right');
+    expect(await plain.moveNext(), isTrue);
+    expect(plain.current, startsWith('HTTP/1.1 502'));
+
+    // The next page has another path, and none is left without Tor.
+    await PageRoad.lay();
+    final (_, next) = await ask('$to\r\n$right');
+    await next.moveNext();
+    expect({for (final x in tunnel.asked) x.who}, hasLength(2));
+    final seen = from.length;
+    await Road.hide(false, dir.path);
+    expect(await yes.moveNext(), isFalse, reason: 'cut off');
+    final (_, late) = await ask('$to\r\n$right');
+    expect(await late.moveNext(), isTrue);
+    expect(late.current, startsWith('HTTP/1.1 502'));
+    expect(from, hasLength(seen));
+    expect(await PageRoad.lay(), isTrue);
+    expect(door, isNull);
+  });
+
+  test('a phone that cannot lead pages through Tor asks first', () async {
+    addTearDown(() {
+      PageRoad.lead = Phone.pagesThrough;
+      PageRoad.quiet = () => OnlyTcp.on;
+    });
+    await Road.hide(true, dir.path);
+    for (final (led, quiet) in [(false, true), (true, false)]) {
+      PageRoad.lead = (_) async => led;
+      PageRoad.quiet = () => quiet;
+      expect(await PageRoad.lay(), isFalse);
+    }
+    expect(PageRoad.laid, isFalse);
+  });
+
   test('nothing else in the app opens a connection', () {
     final own = RegExp(
       r'HttpClient\(|WebSocket\.connect\(|Socket\.(connect|startConnect)\('
@@ -297,7 +438,7 @@ void main() {
       File('lib/core/line.dart').readAsStringSync(),
       contains('customClient: way'),
     );
-    // What Android shows by itself is only opened after a question.
+    // What Android shows by itself is led there first, see [PageRoad].
     for (final f in Directory('lib').listSync(recursive: true)) {
       if (f is! File || !f.path.endsWith('.dart')) continue;
       final s = f.readAsStringSync();

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'ageing.dart';
+import 'crypto.dart' show IdCard;
 import 'identity.dart';
 import 'mailbox.dart' show Contact, groupDoor;
 import 'models.dart' show newId;
@@ -19,6 +20,10 @@ enum Role { gone, member, admin }
 /// Somebody in a group, by the ID they have in this group only.
 class Member {
   final String id;
+
+  /// The keys behind [id]. Not there for somebody who was out before this phone
+  /// came in.
+  IdCard? card;
   String name;
   Role role;
 
@@ -40,6 +45,7 @@ class Member {
 
   Member(
     this.id, {
+    this.card,
     this.name = newFriend,
     this.role = Role.member,
     this.rev = 1,
@@ -62,7 +68,8 @@ class Member {
   /// [all] is for this phone. Of somebody who is out, others only need to know
   /// that. Those who met them have the name, and nobody new has to hear it.
   Map<String, dynamic> toJson({bool all = false}) => {
-    'id': id,
+    // The ID follows from the card.
+    if (card case final c? when isIn || all) 'c': '$c' else 'id': id,
     if (isIn || all) 'n': name,
     'r': role.index,
     'v': rev,
@@ -82,7 +89,10 @@ class Member {
       final String p => base64Decode(p),
       _ => null,
     };
-    if (!Invite.isValidId(j['id']) ||
+    final card = j['c'] == null ? null : IdCard.read(j['c']);
+    final id = card?.id ?? j['id'] as String;
+    if (j['c'] != null && card == null ||
+        !Invite.isValidId(id) ||
         rev < 1 ||
         rev > 1 << 40 ||
         pv < 1 ||
@@ -92,7 +102,8 @@ class Member {
       throw const FormatException('Not a member');
     }
     return Member(
-      j['id'],
+      id,
+      card: card,
       name: cleanName(j['n'] as String?),
       role: Role.values[j['r'] as int],
       rev: rev,
@@ -115,8 +126,9 @@ class Outgoing {
   /// For somebody who is out: the group's secret that they still know.
   final Uint8List? key;
 
-  /// Who has it waiting on the server, and since when, but can only believe it
-  /// once this phone has answered their check. See [Ratchet.doubt].
+  /// Who has it waiting on the server, and since when, and may not be able to
+  /// use it. If they started as well, they may go on from there, and then it
+  /// goes out once more. See [Talk].
   final Map<String, int> unsure;
   Outgoing(this.id, this.words, this.to, [this.key, Map<String, int>? unsure])
     : unsure = unsure ?? {};
@@ -364,14 +376,19 @@ class Group {
   /// How [m] is reached. Whoever has something to say first starts.
   Contact contact(Member m) => Contact(
     door: key == null ? null : groupDoor(key!, m.id),
+    card: m.card,
     print: m.print,
     secret: key,
   );
 
   /// The same for somebody who is out and has to hear it. This phone starts,
   /// as they have no way left to do so.
-  Contact farewell(Member m, Uint8List key) =>
-      Contact(door: groupDoor(key, m.id), print: m.print, secret: key);
+  Contact farewell(Member m, Uint8List key) => Contact(
+    door: groupDoor(key, m.id),
+    card: m.card,
+    print: m.print,
+    secret: key,
+  );
 
   /// Another secret, as somebody is out who knows this one.
   void rekey(Uint8List fresh) {
@@ -424,6 +441,8 @@ class Group {
     if (!lifetimes.contains(hours) || lr < 1 || lr > 1 << 40) return false;
     final title = cleanTitle(list['n'] as String), rev = list['nr'] as int;
     final all = [for (final j in list['m'] as List) Member.fromJson(j)];
+    // Nobody could write to them.
+    if (all.any((m) => m.isIn && m.card == null)) return false;
     // The keeper may have missed something. So their list settles what is open,
     // but never lets anybody back in, or gives back a power or an old secret.
     final first = myself == null;
@@ -463,6 +482,7 @@ class Group {
         }
         // Names are not taken over later: nobody turns into somebody else.
         if (mine.name == newFriend) mine.name = m.name;
+        mine.card ??= m.card;
         mine.face ??= m.face;
       }
     }
@@ -548,8 +568,8 @@ class Group {
           name: j['n'],
           nameRev: j['nr'],
           members: {
-            for (final m in j['m'] as List)
-              m['id'] as String: Member.fromJson(m),
+            for (final m in (j['m'] as List).map((m) => Member.fromJson(m)))
+              m.id: m,
           },
           joining: j['j'],
           key: j['s'] == null ? null : base64Decode(j['s']),

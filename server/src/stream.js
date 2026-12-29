@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Element, parse } from 'ltx';
-import { checkSignature, keyFromId, newNonce } from './identity.js';
+import { checkSignIn, isId, newNonce } from './identity.js';
 import { Bucket } from './limits.js';
 
 const FRAMING = 'urn:ietf:params:xml:ns:xmpp-framing';
@@ -9,13 +9,13 @@ const BIND = 'urn:ietf:params:xml:ns:xmpp-bind';
 const STREAMS = 'http://etherx.jabber.org/streams';
 const CLIENT = 'jabber:client';
 export const E2E = 'urn:nudge:e2e:2';
-export const MECHANISM = 'X-ED25519-CHALLENGE';
+export const MECHANISM = 'X-ED25519-MLDSA65-CHALLENGE';
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const WINDOW = 100;
-// People in one group, and the bytes of a public key.
-const MOST_KEYS = 32, OFFER = 1216;
+// People in one group, and the bytes of a public key with the locked card of its owner.
+const MOST_KEYS = 32, OFFER = 1216 + 112;
 const el = (name, attrs) => new Element(name, attrs);
 const b64 = (text) => (BASE64.test(text) ? Buffer.from(text, 'base64') : Buffer.alloc(0));
 
@@ -121,7 +121,7 @@ export class Stream {
       case 'auth': {
         if (!node.is('auth', SASL) || node.attrs.mechanism !== MECHANISM) return this.#refuse();
         const id = b64(node.text()).toString('latin1');
-        if (!keyFromId(id) || (this.only && id !== this.only)) return this.#refuse();
+        if (!isId(id) || (this.only && id !== this.only)) return this.#refuse();
         this.claimed = id;
         this.nonce = newNonce();
         this.state = 'response';
@@ -130,7 +130,7 @@ export class Stream {
       case 'response': {
         const ok =
           node.is('response', SASL) &&
-          checkSignature(this.claimed, this.domain, this.nonce, b64(node.text()));
+          checkSignIn(this.claimed, this.domain, this.nonce, b64(node.text()));
         this.nonce = null;
         if (!ok) return this.#refuse();
         this.state = 'reopen';

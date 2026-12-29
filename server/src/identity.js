@@ -1,7 +1,10 @@
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
-// An ID is an Ed25519 public key plus a 4 byte checksum, in lowercase hex.
-// Lowercase hex because XMPP addresses ignore case.
+// Behind every ID are three public keys: Ed25519, ML-DSA-65 and X-Wing. Its
+// card is the first one and the hashes of the other two. The ID is the hash of
+// the card plus a 4 byte checksum, in lowercase hex, because XMPP addresses
+// ignore case.
 const ID = /^[0-9a-f]{72}$/;
 const SPKI = Buffer.from('302a300506032b6570032100', 'hex');
 
@@ -22,31 +25,47 @@ const isWeak = (key) => {
   return WEAK.has(plain.toString('hex'));
 };
 
-export function keyFromId(id) {
-  if (typeof id !== 'string' || !ID.test(id)) return null;
+const hash = (...parts) => {
+  const h = createHash('sha256');
+  for (const part of parts) h.update(part);
+  return h.digest();
+};
+
+export function isId(id) {
+  if (typeof id !== 'string' || !ID.test(id)) return false;
   const raw = Buffer.from(id, 'hex');
-  const key = raw.subarray(0, 32);
-  const sum = createHash('sha256').update(key).digest().subarray(0, 4);
-  return sum.equals(raw.subarray(32)) && !isWeak(key) ? key : null;
+  return hash(raw.subarray(0, 32)).subarray(0, 4).equals(raw.subarray(32));
 }
 
-export const idFromKey = (key) =>
-  Buffer.concat([key, createHash('sha256').update(key).digest().subarray(0, 4)]).toString('hex');
+export const cardOf = (ed, ml, xw) => Buffer.concat([ed, hash(ml), xw.length === 32 ? xw : hash(xw)]);
+
+export function idOf(card) {
+  const h = hash(card);
+  return Buffer.concat([h, hash(h).subarray(0, 4)]).toString('hex');
+}
 
 export const newNonce = () => randomBytes(32);
 
 /** What the phone signs. The domain stops a signature being used elsewhere. */
 export const authMessage = (domain, id, nonce) =>
-  Buffer.concat([Buffer.from(`nudge-auth-v1\n${domain}\n${id}\n`), nonce]);
+  Buffer.concat([Buffer.from(`nudge-auth-v2\n${domain}\n${id}\n`), nonce]);
 
-export const checkSignature = (id, domain, nonce, signature) => signedBy(id, authMessage(domain, id, nonce), signature);
+const ED = 32, ML = 1952, XW = 32, ED_SIGNED = 64, ML_SIGNED = 3309;
+export const ANSWER = ED + ML + XW + ED_SIGNED + ML_SIGNED;
 
-function signedBy(id, message, signature) {
-  const key = keyFromId(id);
-  if (!key || signature.length !== 64) return false;
+/**
+ * Whether [answer] proves the ID: the keys that belong to it, and a signature
+ * by both of them. Somebody who breaks one of the two still cannot sign in.
+ */
+export function checkSignIn(id, domain, nonce, answer) {
+  if (!isId(id) || answer.length !== ANSWER) return false;
+  let at = 0;
+  const [ed, ml, xw, edSigned, mlSigned] = [ED, ML, XW, ED_SIGNED, ML_SIGNED].map((n) => answer.subarray(at, (at += n)));
+  if (isWeak(ed) || idOf(cardOf(ed, ml, xw)) !== id) return false;
+  const message = authMessage(domain, id, nonce);
   try {
-    const pub = createPublicKey({ key: Buffer.concat([SPKI, key]), format: 'der', type: 'spki' });
-    return verify(null, message, pub, signature);
+    const pub = createPublicKey({ key: Buffer.concat([SPKI, ed]), format: 'der', type: 'spki' });
+    return verify(null, message, pub, edSigned) && ml_dsa65.verify(mlSigned, message, ml);
   } catch {
     return false;
   }

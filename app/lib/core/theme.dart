@@ -195,6 +195,10 @@ class Skin extends ThemeExtension<Skin> {
   TextStyle get rowTitle => kit.rowTitle(this);
   TextStyle get rowNote => kit.rowNote(this);
 
+  /// The shield while everything goes through Tor.
+  Color get guard =>
+      isLight ? const Color(0xFFE5304F) : const Color(0xFFFF7A8C);
+
   /// A corner as this look draws it.
   BorderRadius round(double usual) => BorderRadius.circular(kit.corner(usual));
 

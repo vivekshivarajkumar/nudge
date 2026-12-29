@@ -8,6 +8,7 @@ import '../voice/voice.dart';
 import 'groups.dart';
 import 'identity.dart' show newFriend;
 import 'theme.dart';
+import 'tor.dart';
 
 /// Each phone writes nickname and theme announcements locally.
 enum MsgKind {
@@ -64,6 +65,12 @@ class Message {
   bool get out => _out;
   bool _out;
   set out(bool v) => _change(_out != v, _out = v);
+
+  /// Whether it went through Tor, all copies of it. Null until it is out, for
+  /// messages from others, and for those from before.
+  bool? get tor => _tor;
+  bool? _tor;
+  set tor(bool? v) => _change(_tor != v, _tor = v);
 
   /// It came above messages that were already read, so somebody has to point
   /// at it. [Late.news] until the chat was opened.
@@ -190,6 +197,7 @@ class Message {
     DateTime? wrote,
     bool? out,
     this._late = Late.no,
+    this._tor,
   }) : _at = at ?? DateTime.now(),
        _out = out ?? (!mine || _sent),
        id = id ?? newId() {
@@ -234,6 +242,7 @@ class Message {
     if (wrote != at) 'w': wrote.millisecondsSinceEpoch,
     if (out && mine && !sent) 'o': true,
     if (late != Late.no) 'lt': late.index,
+    'tr': ?tor,
   };
   factory Message.fromJson(Map<String, dynamic> j) => Message(
     MsgKind.values.byName(j['k']),
@@ -257,6 +266,7 @@ class Message {
     wrote: j['w'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['w']),
     out: j['o'],
     late: Late.values[j['lt'] ?? 0],
+    tor: j['tr'],
   );
 }
 
@@ -302,6 +312,11 @@ class Chat {
   /// Whether they were told that you verified them, and the note on its way.
   bool toldVerified;
   String? verifyNote;
+
+  /// The long half of their code, once it is here and good: what it is known
+  /// by. And whether they have this phone's half, or the note that brings it.
+  String? proof, proofNote;
+  bool toldProof;
 
   /// Someone new wrote first. They wait here until you accept.
   bool request;
@@ -410,6 +425,9 @@ class Chat {
     this.verifiedMe = false,
     this.toldVerified = false,
     this.verifyNote,
+    this.proof,
+    this.proofNote,
+    this.toldProof = false,
     this.pinned = false,
     this.request = false,
     List<String>? seen,
@@ -620,6 +638,9 @@ class Chat {
     if (verifiedMe) 'vm': true,
     if (toldVerified) 'vt': true,
     'vn': ?verifyNote,
+    'pf': ?proof,
+    'pn': ?proofNote,
+    if (toldProof) 'pt': true,
     'pin': pinned,
     'rq': request,
     if (pendingDeletes.isNotEmpty) 'pendingDeletes': pendingDeletes.toList(),
@@ -672,6 +693,9 @@ class Chat {
     verifiedMe: j['vm'] == true,
     toldVerified: j['vt'] == true,
     verifyNote: j['vn'],
+    proof: j['pf'],
+    proofNote: j['pn'],
+    toldProof: j['pt'] == true,
     pinned: j['pin'] ?? false,
     request: j['rq'] ?? false,
     pendingDeletes: Set<String>.from(j['pendingDeletes'] ?? []),
@@ -719,7 +743,8 @@ class Profile {
   /// Notifications say that something came, not what or from whom.
   bool hideNames;
 
-  /// Everything goes through Tor, see road.dart.
+  /// Everything goes through Tor, see road.dart. From the start, where the app
+  /// has it.
   bool hideAddress;
 
   /// A fingerprint opens hidden chats, besides the pattern.
@@ -746,13 +771,14 @@ class Profile {
     this.shareSeen = false,
     this.shareDelivered = true,
     this.hideNames = false,
-    this.hideAddress = false,
+    bool? hideAddress,
     this.fingerprint = false,
     int? look,
     this.style = 'bubble',
     this.emojis = const [],
     Set<String>? swiped,
-  }) : look = look ?? looks.indexOf(dusk),
+  }) : hideAddress = hideAddress ?? Tor.here,
+       look = look ?? looks.indexOf(dusk),
        swiped = swiped ?? {};
 
   Map<String, dynamic> toJson() => {
@@ -780,7 +806,7 @@ class Profile {
     shareSeen: j['ss'] ?? false,
     shareDelivered: j['sd'] ?? true,
     hideNames: j['hn'] ?? false,
-    hideAddress: j['ha'] ?? false,
+    hideAddress: j['ha'],
     fingerprint: j['fp'] ?? false,
     look: j['l'],
     style: j['k'] ?? 'bubble',

@@ -407,9 +407,9 @@ class _AdvancedSettings extends StatelessWidget {
                   ),
                 if (Tor.here || store.profile.hideAddress)
                   _Row(
-                    Cute.lock,
+                    Cute.shield,
                     'Hide my IP address',
-                    mark: Icons.public_off_rounded,
+                    guard: true,
                     note: addressNote(store),
                     value: store.profile.hideAddress,
                     onChanged: store.hideAddress,
@@ -560,6 +560,9 @@ class _Row extends StatelessWidget {
   final IconData? mark, action;
   final VoidCallback? onTap;
   final bool value, destructive;
+
+  /// A shield that turns red while it is on.
+  final bool guard;
   final ValueChanged<bool>? onChanged;
   const _Row(
     this.icon,
@@ -570,6 +573,7 @@ class _Row extends StatelessWidget {
     this.onTap,
     this.value = false,
     this.destructive = false,
+    this.guard = false,
     this.onChanged,
   });
 
@@ -578,7 +582,11 @@ class _Row extends StatelessWidget {
     final skin = context.skin;
     final color = destructive ? warning(context) : skin.accent;
     final leading = mark == null
-        ? CuteIcon(icon, color: color)
+        ? CuteIcon(
+            icon,
+            color: guard && value ? skin.guard : color,
+            filled: guard && value,
+          )
         : Icon(mark, color: color);
     final label = Text(
       title,

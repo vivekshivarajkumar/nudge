@@ -29,40 +29,22 @@ Uint8List hex(String s) => Uint8List.fromList([
     int.parse(s.substring(i, i + 2), radix: 16),
 ]);
 
-/// An account that says it has another ID than it has.
-class Liar implements Account {
-  final Account real;
-  @override
-  final String id;
-  Liar(this.real, this.id);
-  @override
-  ({Uint8List public, Uint8List secret}) kemPair() => real.kemPair();
-  @override
-  ({Uint8List answer, Uint8List shared}) kemAnswer(Uint8List public) =>
-      real.kemAnswer(public);
-  @override
-  Uint8List between(String peer) => real.between(peer);
-  @override
-  Uint8List lock(Uint8List plain, Uint8List key) => real.lock(plain, key);
-  @override
-  Uint8List lockOnce(Uint8List plain, Uint8List key, Uint8List about) =>
-      real.lockOnce(plain, key, about);
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-/// A first letter by somebody who has the link, and says they are [id].
-Uint8List letterFrom(List<int> id, Invite link, Uint8List offer) {
-  final me = person(), liar = Liar(me, encodeId(id));
+/// A first letter by somebody who has the link, and sends [card] as theirs.
+Uint8List letterFrom(IdCard card, Invite link, Uint8List offer) {
+  final me = person(), owner = Ratchet.cardIn(me, link.id, offer, link.secret)!;
   final r = Ratchet.answer(
-    liar,
-    link.id,
+    Thief(me, me.checkKey, says: card),
+    owner,
     offer,
     print: link.print,
     secret: link.secret,
   )!;
-  return me.sealFor(link.id, r.close(Uint8List(16)));
+  return me.sealFor(owner, r.close(Uint8List(16)));
 }
+
+/// [card] with another Ed25519 key.
+IdCard withKey(List<int> ed, IdCard card) =>
+    IdCard.of([...ed, ...card.bytes.sublist(32)])!;
 
 /// A key with a small-order part. It can sign, but nothing can be encrypted
 /// for it.
@@ -70,15 +52,15 @@ final oddKey = hex(
   '131604d01865fbedf9f662d25311c68a197cf286f2683724873a147fed6ada35',
 );
 
-/// Has a good checksum and is no key at all.
-String brokenId() {
+/// Is no key at all.
+Uint8List brokenKey() {
   final r = Random(1);
   while (true) {
     final key = Uint8List.fromList(List.generate(32, (_) => r.nextInt(256)));
     try {
       na.crypto.sign.pkToCurve25519(key);
     } on SodiumException {
-      return encodeId(key);
+      return key;
     }
   }
 }
@@ -194,15 +176,15 @@ void main() {
         link.door,
         patience: const Duration(seconds: 5),
       )).key!;
+      final other = person(),
+          own = Ratchet.cardIn(other, link.id, offer, link.secret)!;
       for (final (i, letter) in [
-        letterFrom(oddKey, link, offer),
-        letterFrom(keyFromId(brokenId())!, link, offer),
-        letterFrom(keyFromId(link.id)!, link, offer), // from itself
-        letterFrom(keyFromId(person().id)!, link, offer), // somebody else
-        na.crypto.box.seal(
-          message: Uint8List.fromList([Ratchet.version, 2]),
-          publicKey: na.crypto.sign.pkToCurve25519(keyFromId(link.id)!),
-        ),
+        // Broken keys, but the ID fits them.
+        letterFrom(withKey(oddKey, other.card), link, offer),
+        letterFrom(withKey(brokenKey(), other.card), link, offer),
+        letterFrom(own, link, offer), // from itself
+        letterFrom(other.card, link, offer), // somebody else
+        other.sealFor(own, Uint8List.fromList([Ratchet.version, 2])),
         Uint8List(3000),
       ].indexed) {
         expect(await post(box, link, 'odd-letter-$i', letter), 204);
@@ -328,10 +310,10 @@ void main() {
       s.transport!.online.addListener(() {
         if (!s.online) drops++;
       });
-      s.addFriend(inviteOf(brokenId()));
+      expect(s.addFriend(inviteOf('0' * 72)), isNull);
+      s.addFriend(inviteOf(cardNo(3).id)); // nobody is there
       await Future.delayed(const Duration(seconds: 3));
       expect(drops, 0);
-      expect(s.friends, isEmpty);
     });
   });
 

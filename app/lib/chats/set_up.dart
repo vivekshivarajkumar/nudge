@@ -12,7 +12,9 @@ import '../widgets/cute_icons.dart';
 String addressNote(Store store) => !store.profile.hideAddress
     ? 'Uses Tor. Slower, and may need more battery'
     : Road.blocked
-    ? 'Tor could not start, so you are offline'
+    ? 'Tor could not start, so you are offline. Turn this off to go directly'
+    : Road.stuck
+    ? 'Tor cannot get through here. Turn this off to go directly'
     : Road.up && store.online
     ? 'On. The server does not see it'
     : 'Connecting through Tor';
@@ -48,10 +50,11 @@ class AddressRow extends StatelessWidget {
                       skin.kit.inviteMark(
                         row,
                         54,
-                        icon: Icon(
-                          Icons.public_off_rounded,
-                          size: 24,
-                          color: skin.accent,
+                        icon: CuteIcon(
+                          Cute.shield,
+                          size: 26,
+                          color: on ? skin.guard : skin.accent,
+                          filled: on,
                         ),
                       ),
                       const SizedBox(width: 14),

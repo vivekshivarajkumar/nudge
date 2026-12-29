@@ -28,6 +28,7 @@ enum Cute {
   bell,
   pin,
   lock,
+  shield,
   unlock,
   trash,
   copy,
@@ -490,6 +491,23 @@ class _Pen {
         });
       case Cute.lock:
         _lock(false);
+      case Cute.shield:
+        body(
+          Path()
+            ..moveTo(12, 2.8)
+            ..cubicTo(14.2, 4.6, 16.8, 5.4, 19.8, 5.6)
+            ..cubicTo(20.4, 12.6, 18.2, 18.2, 12, 21.4)
+            ..cubicTo(5.8, 18.2, 3.6, 12.6, 4.2, 5.6)
+            ..cubicTo(7.2, 5.4, 9.8, 4.6, 12, 2.8)
+            ..close(),
+        );
+        mark(
+          Path()
+            ..moveTo(8.4, 11.9)
+            ..lineTo(11, 14.5)
+            ..lineTo(15.7, 9.4),
+          2.1,
+        );
       case Cute.unlock:
         _lock(true);
       case Cute.trash:

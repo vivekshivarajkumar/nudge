@@ -125,6 +125,50 @@ class _Folder implements Directory {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
+/// Somebody who has the Ed25519 key of [real], and says they have another key
+/// for the check. Its answers are opened with what [opens] has, and [says] is
+/// whose card it sends.
+class Thief implements Account {
+  final Account real;
+  final Account? opens;
+  @override
+  final Uint8List checkKey;
+  @override
+  final IdCard card;
+  Thief(this.real, this.checkKey, {this.opens, IdCard? says})
+    : card = says ?? real.card;
+  @override
+  String get id => card.id;
+  @override
+  ({Uint8List public, Uint8List secret}) kemPair() => real.kemPair();
+  @override
+  ({Uint8List answer, Uint8List shared}) kemAnswer(Uint8List public) =>
+      real.kemAnswer(public);
+  @override
+  Uint8List kemOpen(Uint8List answer, Uint8List secret) =>
+      real.kemOpen(answer, secret);
+  @override
+  Uint8List openCheck(Uint8List answer) => (opens ?? real).openCheck(answer);
+  @override
+  Uint8List between(IdCard peer) => real.between(peer);
+  @override
+  Uint8List lock(Uint8List plain, Uint8List key) => real.lock(plain, key);
+  @override
+  Uint8List unlock(Uint8List locked, Uint8List key) => real.unlock(locked, key);
+  @override
+  Uint8List lockOnce(Uint8List plain, Uint8List key, Uint8List about) =>
+      real.lockOnce(plain, key, about);
+  @override
+  Uint8List unlockOnce(Uint8List locked, Uint8List key, Uint8List about) =>
+      real.unlockOnce(locked, key, about);
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+/// A made-up card, the same every time.
+IdCard cardNo(int n) =>
+    IdCard.of(List.generate(IdCard.length, (b) => (b + 1) * n % 251))!;
+
 /// A link to [id], with made-up keys.
 Invite inviteOf(String id, {String? host, bool group = false}) => Invite(
   id,

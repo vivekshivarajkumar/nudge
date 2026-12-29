@@ -79,10 +79,10 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 ## How messages are protected
 
 - **Contents:** messages, voice and pictures are encrypted on the phone with the [Nudge PQ Ratchet](#nudge-pq-ratchet), then sealed for the mailbox with libsodium. The server cannot read them.
-- **Quantum computers:** the ratchet protects contents, and the sender's ID in the first packets, against somebody who records them now.
+- **Quantum computers:** contents, IDs and the start of every chat use keys that are made against them, together with the ones used everywhere today. What still uses only today's keys is in [the known limits](docs/ratchet.md#known-limits).
 - **Your ID:** every friend and group knows you by a different ID, with a mailbox of its own. Two friends who compare them cannot tell that they know the same person.
 - **Who writes to whom:** phones hand in messages without signing in, so the server is not told the sender. It is not told either which mailboxes belong to one phone.
-- **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address, unless that person turned on **Hide my IP address**. From that it can guess which mailboxes belong together and who is talking.
+- **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address only if that person turned off **Hide my IP address**, which sends everything through Tor. From that it can guess which mailboxes belong together and who is talking.
 - **Your link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
 - **Verify identity:** scan each other's code in person and a blue tick appears beside your friend's name. Only your own scan can add it.
 - **Strangers:** nobody can write to you without one of your links, and each works once. **Block** deletes the chat and its mailbox and does not tell them.
@@ -105,15 +105,17 @@ sequenceDiagram
     participant A as Your phone
     participant B as Your friend's phone
     B->>A: a link with the fingerprint of a public key
-    A->>B: message + a secret for that key + my new public key
+    A->>B: a secret for that key + my new public key
+    B->>A: a check that only the owner of my ID can open
+    A->>B: message + a new secret + my new public key
     B->>A: reply + a new secret + their new public key
-    A->>B: reply + a new secret + my new public key
 ```
 
 - **Every message has its own key,** deleted after use. Stolen keys do not open old messages.
 - **Every turn brings new keys.** After one back-and-forth, stolen keys are worth nothing.
 - **Both locks have to break:** the one used everywhere today, and the one made against quantum computers.
-- **No name on the envelope.** Nothing is signed, and only the friend can read who a message is from.
+- **Every start is checked,** so nobody can begin a chat under somebody else's ID.
+- **No name on the envelope.** No message is signed, and only the friend can read who a message is from.
 
 How it works, what it costs and how it compares: [docs/ratchet.md](docs/ratchet.md).
 
@@ -145,7 +147,7 @@ Then open Nudge, tap **Edit** beside **Using nudge-main** and enter the address.
 
 Needs Flutter 3.50, the Android SDK and NDK 28.2.13676358.
 
-"Hide my IP address" also needs Rust with the Android targets. `app/tool/build-tor.sh` builds that part. Without it the app runs, and the switch is not there.
+It also needs Rust with the Android targets. `app/tool/build-tor.sh` builds the part with Tor and the ML-DSA signatures, and the app does not start without it.
 
 ```sh
 cd app
@@ -172,7 +174,7 @@ cd server && npm install && npm test
 ```
 
 ```sh
-cd app && flutter pub get && flutter test
+cd app && sh tool/build-tor.sh mac && flutter pub get && flutter test
 ```
 
 ## Licence

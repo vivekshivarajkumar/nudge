@@ -4,12 +4,13 @@ import 'package:flutter/services.dart';
 import '../core/haptics.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
+import '../core/tor.dart';
 import '../home.dart';
 import '../main.dart';
 import '../profile/log_out.dart' show warning;
 import '../widgets/common.dart';
 
-/// For phones with chats from before every friend had a mailbox of their own.
+/// For phones with chats from before every ID stood for quantum-safe keys.
 /// Nothing is deleted, and nobody is contacted, until the button is tapped.
 class FreshStartScreen extends StatefulWidget {
   const FreshStartScreen({super.key});
@@ -93,8 +94,8 @@ class _FreshStartScreenState extends State<FreshStartScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Messages are locked in a new way now. Chats from '
-                        'before do not fit it.',
+                        'Everybody gets new IDs with quantum-safe keys. Chats '
+                        'from before do not fit them.',
                         style: text,
                       ),
                       const SizedBox(height: 28),
@@ -109,6 +110,13 @@ class _FreshStartScreenState extends State<FreshStartScreen> {
                         'The rest stays',
                         'Your name, picture, theme and sticker packs.',
                       ),
+                      if (Tor.here)
+                        line(
+                          Icons.shield_outlined,
+                          'Your IP address is hidden now',
+                          'Everything goes through Tor. It is a bit slower. '
+                              'You can turn it off above your chats.',
+                        ),
                       line(
                         Icons.send_rounded,
                         'Send your friends a new link',

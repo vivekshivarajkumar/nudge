@@ -1,0 +1,201 @@
+(* Turning Keys, post-quantum draft: recovery after a copy, with the start of
+   this version in front.
+
+   As in quantum-link.pv the attacker is the relay and has a quantum computer
+   from the beginning, so DH between the identities is not in the model. A opens
+   the link of B, B answers with the check, and A turns. Then a thief copies
+   everything that A holds, its lasting X-Wing key and the link included. From
+   there the thief listens and changes nothing. B answers, and A answers that.
+
+   Between two members of a group the start is the same, with the secret of the
+   group in place of the one in the link. Whoever only reads there sends an empty
+   answer after a while, which is a turn like any other.
+
+   Run:  proverif quantum-recovery.pv *)
+
+free c: channel.
+
+type epk. type dpk. type id. type skey. type pkey. type coins. type key.
+
+(* X-Wing. *)
+fun kempk(skey): pkey.
+fun kemct(pkey, coins): bitstring.
+fun kemss(pkey, coins): key.
+reduc forall sk: skey, r: coins;
+  decap(sk, kemct(kempk(sk), r)) = kemss(kempk(sk), r).
+
+fun aenc(key, bitstring, bitstring): bitstring.
+reduc forall k: key, m: bitstring, ad: bitstring; adec(k, aenc(k, m, ad), ad) = m.
+
+(* The card of an identity: both signature keys and the hash of its X-Wing key.
+   The ID is the hash of the card. *)
+fun h(bitstring): bitstring.
+fun pk2b(pkey): bitstring [data, typeConverter].
+fun i2b(id): bitstring [data, typeConverter].
+fun mkid(epk, dpk, bitstring): id.
+
+(* HKDF. DH between the identities is not in here: the attacker could work it
+   out, so nothing may rest on it. *)
+fun kStart(key, key, id, id, pkey, bitstring, bitstring): key.  (* ss, s, A, B, pk0, ct *)
+fun kName(key, key, bitstring): key.
+fun kTurn(key, key, pkey, bitstring, bitstring): key.
+fun kCheck(key, key, key, pkey, bitstring, pkey, bitstring, bitstring): key.
+fun hmac(key, bitstring): key.
+const lRK, lCK, lHK, lNHKa, lNHKb, lNHK: bitstring [data].
+const one, two, nil: bitstring [data].
+letfun MK(ck: key) = hmac(ck, one).
+letfun NEXT(ck: key) = hmac(ck, two).
+
+
+
+free m0: bitstring [private].  (* with the start *)
+free m2: bitstring [private].  (* A turns *)
+free m3: bitstring [private].  (* after the copy: the answer of B *)
+free m4: bitstring [private].  (* and that of A *)
+
+event ASent2(id, id, bitstring).
+event BRecv2(id, id, bitstring).
+event BRecv4(id, id, bitstring).
+
+(* 1. What was sent before the copy stays secret. *)
+query attacker(m0) phase 1.
+query attacker(m2) phase 1.
+
+(* 2. The next answer can be read: it is made for a key that was copied. *)
+query attacker(m3) phase 1.
+
+(* 3. The one after that cannot. *)
+query attacker(m4) phase 1.
+
+(* 4. What B opens after the check was sent by A. *)
+query a: id, b: id, m: bitstring; event(BRecv2(b, a, m)) ==> event(ASent2(a, b, m)).
+
+(* The model gets that far: this one must be false. *)
+query a: id, b: id, m: bitstring; event(BRecv4(b, a, m)).
+
+let A(idB: id, hpk0: bitstring, s: key, p: channel) =
+  new pe: epk; new pm: dpk; new skw: skey;
+  let pkw = kempk(skw) in
+  let idA = mkid(pe, pm, h(pk2b(pkw))) in
+  out(c, (pe, pm, pkw));
+  in(c, pk0: pkey);
+  if h(pk2b(pk0)) = hpk0 then
+  new r0: coins;
+  let ss = kemss(pk0, r0) in
+  let ct = kemct(pk0, r0) in
+  new sk1: skey;
+  let pk1 = kempk(sk1) in
+  let rk = kStart(ss, s, idA, idB, pk0, ct, lRK) in
+  let ck = kStart(ss, s, idA, idB, pk0, ct, lCK) in
+  let hk = kStart(ss, s, idA, idB, pk0, ct, lHK) in
+  let nhks = kStart(ss, s, idA, idB, pk0, ct, lNHKa) in
+  let nhkr = kStart(ss, s, idA, idB, pk0, ct, lNHKb) in
+  let name = aenc(kName(ss, s, ct), (pe, pm, h(pk2b(pkw))), i2b(idB)) in
+  let hdr0 = aenc(hk, (pk2b(pk1), pk2b(pkw)), nil) in
+  out(c, (ct, name, hdr0, aenc(MK(ck), m0, (i2b(idA), i2b(idB), ct, name, hdr0))));
+  (* the answer, with the check *)
+  in(c, (hdr1: bitstring, body1: bitstring));
+  let (pk2b(pk2), ct1: bitstring, ctw: bitstring) = adec(nhkr, hdr1, nil) in
+  let ss1 = decap(sk1, ct1) in
+  let ssw = decap(skw, ctw) in
+  let rk1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lRK) in
+  let ckr1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lCK) in
+  let nhkr1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lNHK) in
+  let y1 = adec(MK(ckr1), body1, (i2b(idB), i2b(idA), hdr1)) in
+  (* A turns *)
+  new r2: coins;
+  let ss2 = kemss(pk2, r2) in
+  let ct2 = kemct(pk2, r2) in
+  new sk3: skey;
+  let pk3 = kempk(sk3) in
+  let rk2 = kTurn(rk1, ss2, pk2, ct2, lRK) in
+  let cks2 = kTurn(rk1, ss2, pk2, ct2, lCK) in
+  let nhks2 = kTurn(rk1, ss2, pk2, ct2, lNHK) in
+  let hdr2 = aenc(nhks, (pk2b(pk3), ct2), nil) in
+  event ASent2(idA, idB, m2);
+  out(c, (hdr2, aenc(MK(cks2), m2, (i2b(idA), i2b(idB), hdr2))));
+  (* A thief copies everything A still holds. Used keys are erased. *)
+  phase 1;
+  out(c, (skw, s, sk3, rk2, nhks2, NEXT(cks2), NEXT(ckr1), nhkr, nhkr1));
+  (* From here the thief only listens. Packets go over p, which it cannot use,
+     and each is also copied to it on c. *)
+  in(p, (hdr3: bitstring, body3: bitstring));
+  let (pk2b(pk4), ct3: bitstring) = adec(nhkr1, hdr3, nil) in
+  let ss3 = decap(sk3, ct3) in
+  let rk3 = kTurn(rk2, ss3, pk3, ct3, lRK) in
+  let ckr3 = kTurn(rk2, ss3, pk3, ct3, lCK) in
+  let y3 = adec(MK(ckr3), body3, (i2b(idB), i2b(idA), hdr3)) in
+  new r4: coins;
+  let ss4 = kemss(pk4, r4) in
+  let ct4 = kemct(pk4, r4) in
+  new sk5: skey;
+  let cks4 = kTurn(rk3, ss4, pk4, ct4, lCK) in
+  let hdr4 = aenc(nhks2, (pk2b(kempk(sk5)), ct4), nil) in
+  let pkt4 = (hdr4, aenc(MK(cks4), m4, (i2b(idA), i2b(idB), hdr4))) in
+  out(c, pkt4); out(p, pkt4).
+
+let B(idB: id, sk0: skey, s: key, p: channel) =
+  let pk0 = kempk(sk0) in
+  in(c, (ct: bitstring, name: bitstring, hdr0: bitstring, body0: bitstring));
+  let ss = decap(sk0, ct) in
+  let (pe: epk, pm: dpk, w: bitstring) = adec(kName(ss, s, ct), name, i2b(idB)) in
+  let idA = mkid(pe, pm, w) in
+  let rk = kStart(ss, s, idA, idB, pk0, ct, lRK) in
+  let ck = kStart(ss, s, idA, idB, pk0, ct, lCK) in
+  let hk = kStart(ss, s, idA, idB, pk0, ct, lHK) in
+  let nhkr = kStart(ss, s, idA, idB, pk0, ct, lNHKa) in
+  let nhks = kStart(ss, s, idA, idB, pk0, ct, lNHKb) in
+  let (pk2b(pk1), pk2b(pkw)) = adec(hk, hdr0, nil) in
+  if w = h(pk2b(pkw)) then
+  let y0 = adec(MK(ck), body0, (i2b(idA), i2b(idB), ct, name, hdr0)) in
+  new r1: coins;
+  let ss1 = kemss(pk1, r1) in
+  let ct1 = kemct(pk1, r1) in
+  new rw: coins;
+  let ssw = kemss(pkw, rw) in
+  let ctw = kemct(pkw, rw) in
+  new sk2: skey;
+  let pk2 = kempk(sk2) in
+  let rk1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lRK) in
+  let cks1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lCK) in
+  let nhks1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lNHK) in
+  let hdr1 = aenc(nhks, (pk2b(pk2), ct1, ctw), nil) in
+  out(c, (hdr1, aenc(MK(cks1), nil, (i2b(idB), i2b(idA), hdr1))));
+  (* A has turned *)
+  in(c, (hdr2: bitstring, body2: bitstring));
+  let (pk2b(pk3), ct2: bitstring) = adec(nhkr, hdr2, nil) in
+  let ss2 = decap(sk2, ct2) in
+  let rk2 = kTurn(rk1, ss2, pk2, ct2, lRK) in
+  let ckr2 = kTurn(rk1, ss2, pk2, ct2, lCK) in
+  let nhkr2 = kTurn(rk1, ss2, pk2, ct2, lNHK) in
+  let y2 = adec(MK(ckr2), body2, (i2b(idA), i2b(idB), hdr2)) in
+  event BRecv2(idB, idA, y2);
+  phase 1;
+  new r3: coins;
+  let ss3 = kemss(pk3, r3) in
+  let ct3 = kemct(pk3, r3) in
+  new sk4: skey;
+  let pk4 = kempk(sk4) in
+  let rk3 = kTurn(rk2, ss3, pk3, ct3, lRK) in
+  let cks3 = kTurn(rk2, ss3, pk3, ct3, lCK) in
+  let hdr3 = aenc(nhks1, (pk2b(pk4), ct3), nil) in
+  let pkt3 = (hdr3, aenc(MK(cks3), m3, (i2b(idB), i2b(idA), hdr3))) in
+  out(c, pkt3); out(p, pkt3);
+  (* A has turned again *)
+  in(p, (hdr4: bitstring, body4: bitstring));
+  let (pk2b(pk5), ct4: bitstring) = adec(nhkr2, hdr4, nil) in
+  let ss4 = decap(sk4, ct4) in
+  let ckr4 = kTurn(rk3, ss4, pk4, ct4, lCK) in
+  let y4 = adec(MK(ckr4), body4, (i2b(idA), i2b(idB), hdr4)) in
+  event BRecv4(idB, idA, y4).
+
+process
+  ! (
+    new pe: epk; new pm: dpk; new skw: skey; new sk0: skey; new s: key;
+    new p: channel;
+    let idB = mkid(pe, pm, h(pk2b(kempk(skw)))) in
+    out(c, (pe, pm, kempk(skw), kempk(sk0)));
+    ( phase 1; out(c, skw) )
+  | A(idB, h(pk2b(kempk(sk0))), s, p)
+  | B(idB, sk0, s, p)
+  )

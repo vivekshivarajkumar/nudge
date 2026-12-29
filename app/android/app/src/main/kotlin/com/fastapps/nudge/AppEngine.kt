@@ -55,6 +55,8 @@ object AppEngine {
                         ))
                         result.success(null)
                     }
+                    "pagesThrough" -> WebRoad.lay(app, call.arguments as Int?, result)
+                    "quietPage" -> result.success(WebRoad.quiet(made, (call.arguments as Number).toLong()))
                     "copySecret" -> {
                         val clip = ClipData.newPlainText("", call.arguments as String)
                         // The name of ClipDescription.EXTRA_IS_SENSITIVE, which older ones ignore.

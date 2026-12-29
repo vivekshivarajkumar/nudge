@@ -1,0 +1,91 @@
+(* Turning Keys, post-quantum draft: signing in, and the code in person.
+
+   An identity has an Ed25519 key, an ML-DSA-65 key and an X-Wing key, and its
+   ID is the hash of all three. Whoever checks a signature needs both to be
+   good. The attacker is the network, other relays and other people. It has the
+   private Ed25519 key of half of the honest identities, as with a quantum
+   computer, and the private ML-DSA key of the other half, as if that turned out
+   to be weak.
+
+   Run:  proverif quantum-identity.pv *)
+
+free c: channel.
+
+type esk. type epk. type dsk. type dpk. type id.
+
+(* Two kinds of signature: Ed25519 and ML-DSA-65. *)
+fun epub(esk): epk.
+fun esign(esk, bitstring): bitstring.
+reduc forall k: esk, m: bitstring; echeck(epub(k), m, esign(k, m)) = true.
+fun dpub(dsk): dpk.
+fun dsign(dsk, bitstring): bitstring.
+reduc forall k: dsk, m: bitstring; dcheck(dpub(k), m, dsign(k, m)) = true.
+
+(* The ID: a hash. w is the hash of the X-Wing key. *)
+fun mkid(epk, dpk, bitstring): id.
+fun h(bitstring): bitstring.
+const auth, contact: bitstring [data].
+
+event Honest(id).                          (* made by an honest device *)
+event SignedIn(id, bitstring, bitstring).   (* the device: ID, relay, nonce *)
+event Accepted(id, bitstring, bitstring).   (* the relay *)
+event Shown(id, id).                        (* A shows its code to B *)
+event Verified(id, id).                     (* B takes the code for that of A *)
+
+(* The attacker can always make IDs of its own, also with a key of somebody
+   else in them. The questions are about IDs that honest devices made. *)
+
+(* 1. Whoever gets in signed for this relay and this nonce, once. *)
+query a: id, d: bitstring, n: bitstring;
+  inj-event(Accepted(a, d, n)) && event(Honest(a)) ==> inj-event(SignedIn(a, d, n)).
+(* 2. A code that is accepted was shown by that device, to this one. *)
+query a: id, b: id;
+  event(Verified(b, a)) && event(Honest(a)) ==> event(Shown(a, b)).
+
+(* Both get that far. These must be false. *)
+query a: id, d: bitstring, n: bitstring; event(Accepted(a, d, n)).
+query a: id, b: id; event(Verified(b, a)).
+
+let Device(e: esk, m: dsk, w: bitstring) =
+  let me = mkid(epub(e), dpub(m), w) in
+  (* signs in wherever somebody asks *)
+  ( ! in(c, (domain: bitstring, nonce: bitstring));
+      let text = (auth, domain, me, nonce) in
+      event SignedIn(me, domain, nonce);
+      out(c, (epub(e), dpub(m), w, esign(e, text), dsign(m, text))) )
+  (* Shows a code. A square code has no room for ML-DSA, so its signature goes
+     through the chat, and the square has its hash. *)
+| ( ! in(c, peer: id);
+      let text = (contact, me, peer) in
+      event Shown(me, peer);
+      let long = dsign(m, text) in
+      out(c, (epub(e), dpub(m), w, long));
+      out(c, (esign(e, text), h(long))) )
+  (* scans one *)
+| ( ! in(c, (pe: epk, pm: dpk, pw: bitstring, long: bitstring));
+      in(c, (short: bitstring, print: bitstring));
+      let peer = mkid(pe, pm, pw) in
+      let text = (contact, peer, me) in
+      if echeck(pe, text, short) = true then
+      if h(long) = print && dcheck(pm, text, long) = true then
+      event Verified(me, peer) ).
+
+let Relay(domain: bitstring) =
+  new nonce: bitstring;
+  out(c, nonce);
+  in(c, (pe: epk, pm: dpk, w: bitstring, s1: bitstring, s2: bitstring));
+  let who = mkid(pe, pm, w) in
+  let text = (auth, domain, who, nonce) in
+  if echeck(pe, text, s1) = true && dcheck(pm, text, s2) = true then
+  event Accepted(who, domain, nonce).
+
+let Person(e: esk, m: dsk) =
+  new w: bitstring;
+  event Honest(mkid(epub(e), dpub(m), w));
+  out(c, (epub(e), dpub(m), w));
+  Device(e, m, w).
+
+process
+  ( ! new e: esk; new m: dsk; out(c, e); Person(e, m) )   (* Ed25519 is broken *)
+| ( ! new e: esk; new m: dsk; out(c, m); Person(e, m) )   (* ML-DSA is broken *)
+| ( ! new domain: bitstring; out(c, domain); ! Relay(domain) )

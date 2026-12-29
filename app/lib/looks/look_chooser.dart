@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../chats/chats_screen.dart';
-import '../chats/theme_art.dart' show SymbolPainter;
 import '../core/haptics.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
@@ -36,7 +35,6 @@ class _LookChooserState extends State<LookChooser>
     with TickerProviderStateMixin, LookSwipe {
   late final _store = StoreScope.read(context);
   late final int _was = allLooks.indexOf(_store.kit);
-  late var _look = _store.look;
 
   @override
   int get firstLook => _was;
@@ -72,11 +70,9 @@ class _LookChooserState extends State<LookChooser>
       final kit = allLooks[near];
       _store.saveProfile((p) {
         p.style = kit.id;
-        if (kit.colours.isNotEmpty) p.look = looks.indexOf(_look);
       });
       go(near);
     } else {
-      if (_look != _store.look) setState(() => _paint(_store.look));
       await go(_was);
     }
     if (!mounted) return;
@@ -84,16 +80,9 @@ class _LookChooserState extends State<LookChooser>
     if (mounted) Navigator.of(context).pop();
   }
 
-  void _paint(Look look) {
-    _look = look;
-    for (final k in allLooks.where((k) => k.colours.isNotEmpty)) {
-      _cards.remove(k.id);
-    }
-  }
-
   Widget _card(LookKit kit) => _cards[kit.id] ??= RepaintBoundary(
     child: Theme(
-      data: buildTheme(kit.skin(_look)),
+      data: buildTheme(kit.skin(_store.look)),
       child: TickerMode(
         enabled: false,
         child: IgnorePointer(
@@ -316,74 +305,11 @@ class _LookChooserState extends State<LookChooser>
           ),
         ),
         const Spacer(),
-        if (kit.colours.isNotEmpty)
-          SizedBox(
-            height: 48,
-            child: _Colours(kit.colours, _look, (look) {
-              Haptics.play(Haptic.tick);
-              setState(() => _paint(look));
-            }),
-          )
-        else
-          Text(
-            'Tap the card to use it',
-            style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 14.5),
-          ),
+        Text(
+          'Tap the card to use it',
+          style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 14.5),
+        ),
       ],
     );
   }
-}
-
-/// The colours inside one look.
-class _Colours extends StatelessWidget {
-  final List<Look> all;
-  final Look on;
-  final ValueChanged<Look> onPick;
-  const _Colours(this.all, this.on, this.onPick);
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      shrinkWrap: true,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      children: [
-        for (final look in all)
-          Semantics(
-            button: true,
-            selected: look == on,
-            label: look.name,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onPick(look),
-              child: SizedBox.square(
-                dimension: 48,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    width: look == on ? 42 : 34,
-                    height: look == on ? 42 : 34,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: look.page,
-                      ),
-                      border: Border.all(
-                        color: Colors.white.withValues(
-                          alpha: look == on ? 1 : .55,
-                        ),
-                        width: look == on ? 2.5 : 1.5,
-                      ),
-                    ),
-                    child: CustomPaint(painter: SymbolPainter(look, faint: 1)),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 }

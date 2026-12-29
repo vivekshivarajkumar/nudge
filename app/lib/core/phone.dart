@@ -30,6 +30,15 @@ class Phone {
       await _ask<bool>('batteryFree') ?? true;
   static Future<void> askBatteryFree() => _ask('askBatteryFree');
 
+  /// Leads every web page to this port on the phone, or directly again with
+  /// null. False when Android's web view is too old for it.
+  static Future<bool> pagesThrough(int? port) async =>
+      await _ask<bool>('pagesThrough', port) ?? false;
+
+  /// Takes from a page what would tell a website the address past a proxy.
+  static Future<bool> quietPage(int view) async =>
+      await _ask<bool>('quietPage', view) ?? false;
+
   static Future<void> haptic(String kind) => _ask('haptic', kind);
 
   /// `ok`, `empty` when no finger was added to the phone, else `none`.

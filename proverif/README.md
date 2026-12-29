@@ -1,7 +1,8 @@
 # ProVerif models of Turning Keys
 
-Three models of the design specification Turning Keys 1.1. They need nothing but
-ProVerif and say nothing about any implementation.
+Models of the design specification Turning Keys. The first three are of version
+1.1, and [the ones of today](#the-post-quantum-version) are further down. They say
+nothing about any implementation.
 
 In all of them, the relay is the attacker: it controls the network and can read, drop,
 change and repeat every packet. The building blocks (X-Wing, X25519, HKDF, AEAD)
@@ -93,3 +94,48 @@ ID. X-Wing and symmetric encryption still hold. X starts with M.
 - That a member can always finish the check. Somebody with a quantum computer who
   starts first in the name of a member keeps that member from starting.
 - That any implementation follows the specification.
+
+## The post-quantum version
+
+Models of the design in [docs/post-quantum.md](../docs/post-quantum.md), which is
+Turning Keys 1.4. Here the attacker has a quantum computer from the beginning, and DH between identities is
+left out, as nothing may rest on it. `python3 each.py quantum-link.pv` asks each
+question on its own, which takes seconds; add the path of ProVerif if it is not
+installed.
+
+| Model | Question | Answer |
+|---|---|---|
+| `quantum-identity.pv` | Did whoever signs in sign for this relay and this nonce, once, even if Ed25519 or ML-DSA is broken? | true |
+| | Was a code in person shown by that device, to this one? | true |
+| `quantum-link.pv` | Do messages stay secret, also after the lasting keys and the link are stolen later? | true |
+| | Once checked, is a start from the ID it names, also if others have the link? | true |
+| | Is an answer from whoever made the link? | true |
+| | Is a start from the ID it names before the check, if others have the link? | **false**, the reason for the check |
+| `quantum-groups.pv` | The same questions between two members, with dishonest members | the same answers |
+| `quantum-link-reached.pv`, `quantum-groups-reached.pv` | Can the check be completed? | yes (`not event(Checked(...)) is false`) |
+
+`python3 quantum-crossing.py` goes through every order in which two members can
+start at once while others make false starts: both always end up with the same
+real one. With the argument `first` it shows that "the first that becomes
+certain stays" does not do that.
+
+`python3 quantum-recovery.py` answers what a thief can read who copies everything
+one phone has, its lasting X-Wing key and the link included, and listens from
+then on. It works out everything that follows in one conversation with the new
+start in front, for a copy after each of the first seven turns:
+
+- nothing from before the copy;
+- at most the messages up to the next turn of the phone that was copied;
+- nothing after that.
+
+With the argument `silent` the copied phone only reads. Then the thief reads
+everything that is sent to it, without end. That is why a phone that only reads
+sends an empty answer after a while.
+
+This is a calculation for one conversation and a thief who changes nothing.
+`quantum-recovery.pv` asks ProVerif the same for any number of conversations and
+an attacker who changes packets until the copy. **It has not finished yet**: it
+ran for less than its time and gave no answer. `turning-keys.pv` has the proof
+for the turns alone, with the start of version 1.1.
+
+Everything under "What is not shown" above is not shown here either.

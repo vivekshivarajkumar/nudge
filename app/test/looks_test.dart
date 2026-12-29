@@ -324,12 +324,18 @@ void main() {
     expect(find.byType(LookChooser), findsNothing);
     expect(s.kit.id, allLooks.first.id);
 
+    // A colour of Bubble, from the header, then the last look.
+    final colour = find.bySemanticsLabel(shownLooks[1].name);
+    expect(
+      t.getCenter(colour).dx,
+      lessThan(t.getCenter(find.byTooltip('New group')).dx),
+    );
+    await t.tap(colour);
+    await settle(t);
+    expect(s.look, shownLooks[1]);
     await t.tap(find.text('Chats').last);
     await settle(t);
     expect(find.byType(LookChooser), findsOneWidget);
-    // A colour of Bubble, then the last look.
-    await t.tap(find.bySemanticsLabel(shownLooks[1].name));
-    await settle(t);
     await t.tapAt(const Offset(195, 400));
     await settle(t, 1600);
     expect(find.byType(LookChooser), findsNothing);

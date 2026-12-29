@@ -153,7 +153,7 @@ class Line {
         if (name != 'features') return;
         _step = _Step.auth;
         _write(
-          '<auth xmlns="$_sasl" mechanism="X-ED25519-CHALLENGE">'
+          '<auth xmlns="$_sasl" mechanism="X-ED25519-MLDSA65-CHALLENGE">'
           '${base64Encode(ascii.encode(box.id))}</auth>',
         );
       case _Step.reopen:

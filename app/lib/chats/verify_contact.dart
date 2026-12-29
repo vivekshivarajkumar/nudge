@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../core/crypto.dart' show Seen;
 import '../core/haptics.dart';
 import '../core/models.dart';
 import '../core/store.dart';
@@ -10,7 +11,7 @@ import '../faces/face.dart';
 import '../widgets/verified_tick.dart';
 import 'scan_friend.dart' show IdBlocks;
 
-enum VerifyResult { verified, wrong, failed }
+enum VerifyResult { verified, wrong, waiting, failed }
 
 /// Each phone scans the other. The page always says who has checked whom.
 class VerifyContact extends StatefulWidget {
@@ -25,6 +26,21 @@ class VerifyContactState extends State<VerifyContact> {
   var _scanning = false, _busy = false;
   VerifyResult? _result;
 
+  /// Was scanned before the long half of it came, see [Store.showsCode].
+  String? _early;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = StoreScope.of(context), code = _early;
+    // Not while the page is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      store.showsCode(widget.chat);
+      if (code != null && widget.chat.proof != null) check(code);
+    });
+  }
+
   void _scan(BarcodeCapture capture) {
     final code = capture.barcodes.firstOrNull?.rawValue;
     if (_scanning && code != null) check(code);
@@ -36,12 +52,16 @@ class VerifyContactState extends State<VerifyContact> {
     _busy = true;
     VerifyResult result;
     try {
-      result = await StoreScope.read(context).verifyContact(widget.chat, code)
-          ? VerifyResult.verified
-          : VerifyResult.wrong;
+      result = switch (await StoreScope.read(context)
+          .verifyContact(widget.chat, code)) {
+        Seen.right => VerifyResult.verified,
+        Seen.waiting => VerifyResult.waiting,
+        Seen.wrong => VerifyResult.wrong,
+      };
     } catch (_) {
       result = VerifyResult.failed;
     }
+    _early = result == VerifyResult.waiting ? code : null;
     Haptics.play(result == VerifyResult.verified ? Haptic.nudge : Haptic.tick);
     if (!mounted) return;
     setState(() {
@@ -95,6 +115,7 @@ class VerifyContactState extends State<VerifyContact> {
                   : () => setState(() {
                       _scanning = !_scanning;
                       _result = null;
+                      _early = null;
                     }),
               style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
               icon: Icon(_scanning ? Icons.qr_code : Icons.qr_code_scanner),
@@ -177,7 +198,33 @@ class VerifyContactState extends State<VerifyContact> {
                 ],
               ),
             ),
-            if (_result != null && _result != VerifyResult.verified)
+            if (_result == VerifyResult.waiting)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Semantics(
+                  liveRegion: true,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: skin.card,
+                      borderRadius: context.skin.round(16),
+                    ),
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.hourglass_top_rounded,
+                        color: skin.accent,
+                        size: 28,
+                      ),
+                      title: Text('Almost there', style: skin.rowTitle),
+                      subtitle: Text(
+                        'The other half of the code is still on its way. '
+                        'Keep both phones online.',
+                        style: skin.rowNote,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_result == VerifyResult.wrong || _result == VerifyResult.failed)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
                 child: Semantics(

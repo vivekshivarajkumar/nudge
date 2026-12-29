@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { parse } from 'ltx';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import WebSocket from 'ws';
-import { authMessage, idFromKey } from '../src/identity.js';
+import { authMessage, cardOf, idOf } from '../src/identity.js';
 import { E2E, MECHANISM } from '../src/stream.js';
 
 const FRAMING = 'urn:ietf:params:xml:ns:xmpp-framing';
@@ -13,11 +14,19 @@ export const OPEN = `<open xmlns="${FRAMING}" to="${DOMAIN}" version="1.0"/>`;
 const BIND = '<iq xmlns="jabber:client" type="set" id="b"><bind xmlns="urn:ietf:params:xml:ns:xmpp-bind"/></iq>';
 export const b64 = (x) => Buffer.from(x).toString('base64');
 
-
 export function person() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-  return { id: idFromKey(raw), privateKey };
+  const ed = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const { publicKey: ml, secretKey } = ml_dsa65.keygen(randomBytes(32));
+  const xw = randomBytes(32);
+  return { id: idOf(cardOf(ed, ml, xw)), ed, ml, xw, privateKey, secretKey };
+}
+
+/** What [who] answers to the challenge. [by] can put something else in it. */
+export function answer(who, nonce, { domain = DOMAIN, ...by } = {}) {
+  const { ed, ml, xw, privateKey, secretKey } = { ...who, ...by };
+  const message = authMessage(domain, who.id, nonce);
+  return Buffer.concat([ed, ml, xw, sign(null, message, privateKey), ml_dsa65.sign(message, secretKey)]);
 }
 
 export class Phone {
@@ -73,7 +82,7 @@ export class Phone {
   async login(who) {
     const c = await this.challenge(who);
     const nonce = Buffer.from(c.text(), 'base64');
-    const r = await this.respond(sign(null, authMessage(DOMAIN, who.id, nonce), who.privateKey));
+    const r = await this.respond(answer(who, nonce));
     assert.equal(r.name, 'success');
     this.send(OPEN);
     await this.next();

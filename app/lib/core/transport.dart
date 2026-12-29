@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../stickers/sticker_data.dart';
@@ -241,22 +242,31 @@ class Note {
   /// life: revision|hours that messages stay. lifeApplied: like themeApplied.
   /// retract and retracted carry the original message ID.
   /// react: `message id|emoji`, with no emoji to take it back.
-  /// verified: they scanned your code in person.
+  /// verified: they scanned your code in person. proof: the long half of that
+  /// code, see [Account.contactProof].
   /// nick: what they call you, or nothing. face: their profile picture. here: they are in the app, and with
   /// `ask` they would like to know if you are too. gone: they are not, and left
   /// this many seconds ago (now, if empty), or `hide` when they do not share it.
   final String body;
   const Note(this.kind, this.id, [this.body = '', this.from = '']);
 
-  Uint8List encode() =>
-      utf8.encode(jsonEncode({'v': 1, 'id': id, 'k': kind.name, 'b': body}));
+  Uint8List encode() => kind == NoteKind.proof
+      // So that it fits into the second length.
+      ? Uint8List.fromList([..._proof, ...base64Decode(body)])
+      : utf8.encode(jsonEncode({'v': 1, 'id': id, 'k': kind.name, 'b': body}));
+  static final _proof = utf8.encode('proof\n');
 
   static Note? decode(String from, Uint8List plain) {
+    if (plain.length > _proof.length &&
+        listEquals(plain.sublist(0, _proof.length), _proof)) {
+      final body = base64Encode(plain.sublist(_proof.length));
+      return Note(NoteKind.proof, '', body, from);
+    }
     try {
       final j = jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
       final id = j['id'] as String, body = j['b'] as String;
       final kind = NoteKind.values.asNameMap()[j['k']];
-      if (j['v'] != 1 || kind == null) return null;
+      if (j['v'] != 1 || kind == null || kind == NoteKind.proof) return null;
       return id.length > 64 || body.length > 64
           ? null
           : Note(kind, id, body, from);
@@ -280,6 +290,7 @@ enum NoteKind {
   retracted,
   nick,
   verified,
+  proof,
   face,
   here,
   gone;
@@ -288,9 +299,9 @@ enum NoteKind {
   bool get live => this == typing || this == here || this == gone;
 }
 
-/// This phone in a group, as the others have to know it: its ID there, and the
-/// fingerprint of the public key they start with.
-typedef GroupSelf = ({String id, Uint8List print});
+/// This phone in a group, as the others have to know it: the card behind its ID
+/// there, and the fingerprint of the public key they start with.
+typedef GroupSelf = ({IdCard card, Uint8List print});
 
 /// The only seam between the app and a server.
 abstract class ChatTransport {
@@ -303,6 +314,9 @@ abstract class ChatTransport {
   late Future<void> Function(Note n) onNote;
   late Future<void> Function(Part p) onPart;
   late void Function(String messageId) onStored;
+
+  /// Comes before [onStored], once for each person it is for.
+  void Function(String messageId, {required bool tor})? onWay;
 
   /// Signed in. Anything still waiting should be sent again.
   late void Function() onReady;
@@ -333,6 +347,9 @@ abstract class ChatTransport {
 
   /// The identity that [peer] knows this phone by. Everybody has another one.
   Account? mine(String peer) => null;
+
+  /// What the ID of a friend stands for, once that is known here.
+  IdCard? card(String peer) => null;
 
   /// Whether [peer] can write to this phone and back.
   bool reaches(String peer) => true;
@@ -383,8 +400,10 @@ abstract class ChatTransport {
   /// The messages from [from] that have this [Message.doubt] were from them.
   late Future<void> Function(String to, String from, String doubt) onCertain;
 
-  /// [peer] has all they need to know that [me] is who they say.
-  late void Function(String me, String peer) onAnswered;
+  /// [peer] has all they need to know that [me] is who they say. Now it is known
+  /// what became of all that was sent before: they have it, or it has to go out
+  /// [again], as they went on from another start.
+  late void Function(String me, String peer, {required bool again}) onAnswered;
 
   /// Whether that is still open: this phone wrote first, and nothing came back.
   bool unanswered(String me, String peer) => false;

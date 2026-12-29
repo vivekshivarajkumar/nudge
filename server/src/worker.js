@@ -1,7 +1,7 @@
 import { stickers } from './stickers.js';
 import { DurableObject } from 'cloudflare:workers';
 import { readConfig } from './config.js';
-import { keyFromId } from './identity.js';
+import { isId } from './identity.js';
 import { appLinks, invitePart } from './invite-page.js';
 import { network } from './limits.js';
 import { Queue } from './queue.js';
@@ -208,7 +208,7 @@ export default {
     // Phones send no Origin. Refusing browsers stops other sites connecting.
     if (request.headers.has('origin')) return say(403);
     const id = request.headers.get('x-nudge-id');
-    if (!keyFromId(id)) return say(400);
+    if (!isId(id)) return say(400);
     const { success } = await env.CONNECTS.limit({
       key: network(request.headers.get('cf-connecting-ip') ?? 'unknown'),
     });

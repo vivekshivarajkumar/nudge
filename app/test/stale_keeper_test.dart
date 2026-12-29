@@ -4,13 +4,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/groups.dart';
 
+import 'store_kit.dart';
+
 void main() {
-  final ids = [
-    for (var i = 1; i < 9; i++) encodeId(List.generate(32, (b) => b * i % 251)),
-  ];
+  final cards = [for (var i = 1; i < 9; i++) cardNo(i)];
+  final ids = [for (final c in cards) c.id];
   final [a, b, c, d, ...] = ids;
 
   /// a has been an admin longest, so a is the keeper. b is an admin too.
@@ -22,6 +22,7 @@ void main() {
       for (final (i, id) in [a, b, c, d].indexed)
         id: Member(
           id,
+          card: cards[i],
           name: 'P$i',
           at: i,
           role: i < 2 ? Role.admin : Role.member,

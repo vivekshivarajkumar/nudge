@@ -21,6 +21,7 @@ import 'dart:async';
 import 'package:nudge/stickers/sticker_tray.dart';
 import 'package:nudge/stickers/added.dart';
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -115,7 +116,10 @@ class StickerTestFiles extends Files {
 class FakeLine extends ChatTransport {
   final bool up;
   var closed = false;
-  FakeLine(this.up);
+  final IdCard? friend;
+  FakeLine(this.up, {this.friend});
+  @override
+  IdCard? card(String peer) => friend?.id == peer ? friend : null;
   @override
   void start() => Future(() => closed ? null : online.value = up);
   @override
@@ -356,17 +360,33 @@ void main() {
     test(
       'verification requires the peer signature for this specific pair',
       () async {
-        final s = await makeStore(samples: false);
-        expect(s.profile.shareSeen, isFalse);
         final peer = Account.fromSeed(
           SodiumSumoInit.init() as SodiumSumo,
           Uint8List(32),
         );
+        final line = FakeLine(true, friend: peer.card);
+        final s = await makeStore(samples: false, line: line);
+        expect(s.profile.shareSeen, isFalse);
         final c = s.addFriend(inviteOf(peer.id))!;
-        expect(await s.verifyContact(c, account.contactCode(peer.id)), isFalse);
-        expect(await s.verifyContact(c, peer.contactCode(friendId)), isFalse);
-        expect(await s.verifyContact(c, 'invalid'), isFalse);
-        expect(await s.verifyContact(c, peer.contactCode(account.id)), isTrue);
+        final good = peer.contactCode(account.id);
+        expect(await s.verifyContact(c, good), Seen.waiting);
+        Future<void> proof(Uint8List bytes) =>
+            line.onNote(Note(NoteKind.proof, '', base64Encode(bytes), peer.id));
+        await proof(peer.contactProof(friendId)); // for somebody else
+        await proof(Uint8List(5261));
+        expect(c.proof, isNull);
+        await proof(peer.contactProof(account.id));
+        expect(c.proof, isNotNull);
+        for (final bad in [
+          account.contactCode(peer.id),
+          peer.contactCode(friendId),
+          'invalid',
+        ]) {
+          expect(await s.verifyContact(c, bad), Seen.wrong);
+        }
+        expect(c.verified, isFalse);
+        expect(await s.verifyContact(c, good), Seen.right);
+        await s.settled();
         final copy = await makeStore(fresh: false, samples: false);
         expect(copy.visibleChats.single.verified, isTrue);
       },
@@ -1006,11 +1026,12 @@ void main() {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.625;
     addTearDown(t.view.reset);
-    final s = await makeStore(samples: false);
     final peer = Account.fromSeed(
       SodiumSumoInit.init() as SodiumSumo,
       Uint8List(32),
     );
+    final line = FakeLine(true, friend: peer.card);
+    final s = await makeStore(samples: false, line: line);
     final c = s.addFriend(inviteOf(peer.id))!;
     final name = c.title;
     await t.pumpWidget(
@@ -1032,8 +1053,22 @@ void main() {
     expect(find.text('$name verified you'), findsOneWidget);
     expect(find.byType(VerifiedTick), findsNothing);
     c.verifiedMe = false;
+    // Faster than the half that comes through the server.
     await page.check(peer.contactCode(account.id));
     await t.pumpAndSettle();
+    expect(find.text('Almost there'), findsOneWidget);
+    expect(find.text('Not verified'), findsNothing);
+    expect(find.byType(VerifiedTick), findsNothing);
+    line.onNote(
+      Note(
+        NoteKind.proof,
+        '',
+        base64Encode(peer.contactProof(account.id)),
+        peer.id,
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Almost there'), findsNothing);
     expect(find.text('You verified $name'), findsOneWidget);
     expect(find.text('Not verified'), findsNothing);
     expect(find.byType(VerifiedTick), findsOneWidget);
@@ -1201,6 +1236,17 @@ void main() {
     },
   );
 
+  testWidgets('Tor is on from the start, where the app has it', (t) async {
+    expect(Profile().hideAddress, isFalse, reason: 'not here');
+    Tor.here = true;
+    addTearDown(() => Tor.here = false);
+    expect(Profile().hideAddress, isTrue);
+    // Whoever turned it off keeps it off.
+    final off = Profile()..hideAddress = false;
+    expect(Profile.fromJson(off.toJson()).hideAddress, isFalse);
+    expect((await makeStore()).profile.hideAddress, isTrue);
+  });
+
   testWidgets('Tor and the battery stay right above the invite', (t) async {
     final s = await makeStore();
     Tor.here = true;
@@ -1243,7 +1289,7 @@ void main() {
 
     expect(seen, findsOneWidget);
     expect(tor, findsOneWidget);
-    expect(s.profile.hideAddress, isFalse, reason: 'off until asked');
+    expect(s.profile.hideAddress, isFalse, reason: 'this phone had none');
     await press(tor);
     expect(s.profile.hideAddress, isTrue);
     expect(Profile.fromJson(s.profile.toJson()).hideAddress, isTrue);
@@ -1384,18 +1430,20 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Log out'), findsOneWidget);
-    // Tapping Chats again shows the looks. A colour is used with its card.
+    // The colours are in the header, before the button for a new group.
     await t.tap(find.text('Chats'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
-    await t.tap(find.text('Chats'));
-    await t.pump();
-    await t.pump(const Duration(seconds: 1));
-    await t.tap(find.bySemanticsLabel('Mojito'));
-    for (var i = 0; i < 12; i++) {
-      await t.pump(const Duration(milliseconds: 100));
-    }
     expect(s.profile.look, isNot(2));
+    await t.tap(find.bySemanticsLabel('Mojito'));
+    await t.pump(const Duration(seconds: 1));
+    expect(s.profile.look, 2);
+    expect(find.byType(LookChooser), findsNothing);
+    // Tapping Chats again shows the looks, and leaves the colour alone.
+    await t.tap(find.text('Chats'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(LookChooser), findsOneWidget);
     await t.tapAt(t.getCenter(find.byType(LookChooser)));
     for (var i = 0; i < 15; i++) {
       await t.pump(const Duration(milliseconds: 100));
@@ -2585,7 +2633,10 @@ void main() {
     for (final id in ['swiss', 'varsity-flip', 'frontrow', 'frontrow-flip']) {
       expect(kitById(id).id, 'bubble');
     }
-    expect({for (final k in allLooks) k.group.label}, {'Social', 'Hackers'});
+    expect(
+      {for (final k in allLooks) k.group.label},
+      {'Social', 'Hacker', 'Retro'},
+    );
   });
 
   testWidgets('Chats shows news before what still waits', (t) async {

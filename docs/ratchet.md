@@ -9,15 +9,17 @@ One post-quantum double ratchet for every pair of phones, and a separate ID and 
 
 ## What is done and what is missing
 
-As of 29 December 2026. It is live: Nudge 2.3.0 is offered to everybody as an update. In it, **messages stand in the same order for everybody**, and three of the six app themes are gone.
+As of 29 December 2026: version 3.0.0. In it **every ID stands for quantum-safe keys**, every start of a conversation is checked, and "Hide my IP address" is on from the start.
 
-2.3.0 and 2.2.0 can write to each other. A phone with 2.2.0 still shows messages in the order they arrived. Older versions than 2.2.0 have to update before they can write to these two. Friends and chats stay.
+Every ID is a new one, so older versions cannot write to 3.0.0 and it cannot read their chats. It asks once, and then begins with empty chats. Name, picture, theme and sticker packs stay.
 
 **Built, and its tests pass**
 
 | Part | What the tests try | Tests |
 | --- | --- | --- |
-| [Ratchet](../app/lib/core/ratchet.dart) | new keys every turn; 10,000 random packets lost, late and repeated; changed and foreign packets; stolen keys; both writing at once | [19](../app/test/ratchet_test.dart) |
+| [Ratchet](../app/lib/core/ratchet.dart) | new keys every turn; 10,000 random packets lost, late and repeated; changed and foreign packets; stolen keys; both writing at once | [26](../app/test/ratchet_test.dart) |
+| [IDs](../app/lib/core/crypto.dart) and starts (3.0.0) | both signatures needed, at the server and in person; signatures equal to those of another library, bit for bit; keys that do not belong to the ID; a server that hands out another card; two who start at once; nine false starts by somebody who broke Ed25519; no words before it is certain who came | [7](../app/test/starts_test.dart), [ratchet](../app/test/ratchet_test.dart), [server](../server/test/server.test.js) |
+| Quiet answers (3.0.0) | new keys also for whoever only reads, in groups and with "Delivered" off; no answers to answers | [in here](../app/test/starts_test.dart) |
 | [A mailbox for each friend](../app/lib/core/mailbox.dart) | the server is never told which ones are one phone; a swapped key gets nobody; a link works once; restarts; 60 mailboxes on one phone | [11](../app/test/mailbox_test.dart) |
 | [Groups](../app/lib/core/groups.dart) | admins, links, removing, leaving, coming back, being away, two who start at the same moment | [18 over the network](../app/test/group_chat_test.dart), more for [the rules](../app/test/groups_test.dart) and [the screens](../app/test/group_screens_test.dart) |
 | Attacks | broken keys, floods, full mailboxes, curious strangers | [in here](../app/test/loopholes_test.dart) |
@@ -31,20 +33,22 @@ As of 29 December 2026. It is live: Nudge 2.3.0 is offered to everybody as an up
 | Privacy checks (2.1.0) | no name, role, group name or text reaches the server; mail is gone once confirmed; newcomers do not hear the names of people who left | [privacy](../app/test/privacy_test.dart), [groups](../app/test/groups_test.dart) |
 | Old first packets | the server hands them over again, between members, to an open group link, and after somebody was removed: nothing changes, and nobody comes back in | [group chat](../app/test/group_chat_test.dart) |
 | Removed stays removed (2.1.1) | an admin whose phone was off for more than three days no longer brings back somebody who was removed, or an old key; 1,000 random rounds with lost lists | [rules](../app/test/groups_test.dart), [group chat](../app/test/group_chat_test.dart), [admin who was away](../app/test/stale_keeper_test.dart) |
-| Who starts in a group (2.2.0) | somebody with a member's identity key gets nowhere; leaving and removing while the other phone is off; restarts; the note on the screen | [group chat](../app/test/group_chat_test.dart), [ratchet](../app/test/ratchet_test.dart), [screen](../app/test/group_screens_test.dart) |
+| Who starts in a group (2.2.0) | somebody with a member's Ed25519 key gets nowhere; leaving and removing while the other phone is off; restarts; the note on the screen | [group chat](../app/test/group_chat_test.dart), [ratchet](../app/test/ratchet_test.dart), [screen](../app/test/group_screens_test.dart) |
 | Links end after 24 hours (2.1.1) | opened in time while this phone was off, opened too late, the app left open, a code on the screen | [7](../app/test/link_expiry_test.dart) |
 | What the chat notices (2.2.0) | a server that throws messages away; a copied phone that writes; different texts for different members; an admin who gives out false keys; a new waiting key every week; no false alarms after restarts and lost connections | [missing](../app/test/missing_test.dart), [group chat](../app/test/group_chat_test.dart), [rules](../app/test/groups_test.dart) |
-| [Hide my IP address](../app/lib/core/road.dart) (2.2.0) | with the switch on, every connection comes out of Tor, and each mailbox and friend has a path of its own; without Tor nothing leaves the phone; quick switching; other apps cannot use the tunnel | [6](../app/test/road_test.dart), and on the emulator |
+| [Hide my IP address](../app/lib/core/road.dart) (2.2.0) | with the switch on, every connection comes out of Tor, and each mailbox and friend has a path of its own; without Tor nothing leaves the phone; quick switching; other apps cannot use the tunnel; web pages take it by a door only they can open; a first start never goes directly | [10](../app/test/road_test.dart), and on the emulator |
 | One order for everybody (2.3.0) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 575 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
+The whole app suite is 598 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 
+- 3.0.0 over 2.3.0, with a test server: old chats went only after the tap, and the name stayed. Tor was on. Without a network nothing reached the server, and the app said that Tor cannot get through. With Tor off: a friend by link, texts both ways, one that came while the app was closed, a group, and the code in person on the screen. The scanning itself was only tested on the computer.
 - 2.3.0 installed over the released 2.2.0, with the live server: the chat, a friend request that was still open and a waiting message stayed, a removed theme became Bubble, and 2.3.0 and 2.2.0 wrote to each other.
 - The order of messages (2.3.0): one phone wrote without a network, the other wrote two more, and then the network came back. Both showed the stuck message last.
 - "Hide my IP address" with the real Tor and the live server: a link, a new friend and messages both ways; the network off and on again; a restart; off again. While it was on, the phone had connections to Tor only, and none to the server.
+- Web pages with the real Tor, on Android 12 only: the Tor Project's own check page, YouTube, GIPHY and Wikipedia loaded through it. A call from a page (WebRTC, also from a frame made by a script) found no address, no UDP left the app, and no name was looked up on the phone. The first try failed two of these: the call told the real address and Android looked up `i.ytimg.com` past the proxy. So the kernel now refuses UDP to the app, and Android looks up no names for it while the switch is on.
 - Updating from 1.5.0, also from inside the app and with the live server: the old chats went only after the tap, and the name stayed.
 - Adding a friend by link, writing both ways, changing the time to 7 days on both phones.
 - Making a group, joining it, writing both ways.
@@ -60,7 +64,7 @@ The whole app suite is 575 tests, and all of them pass. There were 770 before th
 
 | | Measured |
 | --- | --- |
-| Connecting all 30 again, after the network changed | 0.12 s on this computer, 69 KB |
+| Connecting all 30 again, after the network changed | 0.18 s on this computer, 281 KB. It was 69 KB before 3.0.0, with the shorter keys |
 | Doing nothing, on the screen | 6 packets a minute, as in 1.5.0, and every 4 minutes one round to all 30 |
 | Doing nothing, in the background | a third of that: the connection is checked once a minute. After a silent break of the network it can take up to two minutes to notice |
 | A day of doing nothing, with the headers of the network | about 3 MB, worked out from the above. 1.5.0 needs about 1 MB |
@@ -88,10 +92,13 @@ Battery has not been measured. Each phone now notes every half hour what Nudge u
 
 It is Signal's [double ratchet with header encryption](https://signal.org/docs/specifications/doubleratchet/), with X-Wing where Diffie-Hellman would be. X-Wing is ML-KEM-768 and X25519 in one, so both have to be broken. libsodium has it already.
 
-1. **The link.** It has the ID of a new mailbox, a key to put mail in, a one-time secret, and the fingerprint of a public key that waits in the mailbox.
-2. **The start.** Your friend's phone fetches that public key and checks the fingerprint, so the server cannot swap it. Then it makes a secret that only this public key can open. The first keys come from that, the secret in the link and both IDs.
-3. **Every message** has its own key, made from the one before by a step that cannot be undone, and deleted after use.
-4. **Every turn.** The first message in the other direction carries a new secret and a new public key. Everything after it depends on them.
+1. **The link.** It has the ID of a new mailbox, a key to put mail in, a one-time secret, and the fingerprint of a public key that waits in the mailbox. Beside that key waits the card of the ID, locked with the secret.
+2. **The start.** Your friend's phone fetches both and checks them, so the server cannot swap them. Then it makes a secret that only this public key can open. The first keys come from that, the secret in the link and both IDs. The first packets bring your friend's card and check key.
+3. **The check.** Your phone answers at once, with an empty packet that only the owner of that check key can open. Your friend's phone answers that. Only then does your phone say a word, so nobody can start under somebody else's ID.
+4. **Every message** has its own key, made from the one before by a step that cannot be undone, and deleted after use.
+5. **Every turn.** The first message in the other direction carries a new secret and a new public key. Everything after it depends on them.
+
+6. **A quiet answer.** Somebody who only reads never takes a turn, and a thief who copied the keys once could go on reading. So the phone sends an empty packet after half an hour to two hours. It does not say what was read, only that the phone was on.
 
 ```
 Anu   ── message, message ──────────►  Ben      keys 1
@@ -101,7 +108,20 @@ Anu   ── new secret + new public key ► Ben      keys 3
 
 Each message of a turn repeats the turn's public key and secret, so any of them may be lost or late. When both write at once, each side stays on its own turn and nothing clashes.
 
-Nothing is signed. Your friend knows a message is from you because only the two of you have the key. For the same reason they could have made it up, so it proves nothing to others.
+No message is signed. Your friend knows a message is from you because only the two of you have the key. For the same reason they could have made it up, so it proves nothing to others.
+
+### What an ID is
+
+Three public keys stand behind each ID, and each friend and group sees another one:
+
+| Key | For |
+| --- | --- |
+| Ed25519 and ML-DSA-65 | signing in at the server, and the code you scan in person. Both signatures have to be good, so both would have to be broken |
+| X-Wing | the check at the start |
+
+The card has the first key and the hashes of the other two. The ID is the hash of the card, so nobody can swap one of the keys. More in [post-quantum.md](post-quantum.md).
+
+**The code in person.** An ML-DSA signature is too long for a code on the screen. So that half goes through the chat, and the code has its fingerprint. If you scan faster than it arrives, the app says "Almost there" and waits.
 
 ### What is in a packet
 
@@ -109,7 +129,8 @@ Nothing is signed. Your friend knows a message is from you because only the two 
 | --- | --- | --- |
 | Version and kind | 2 | the friend, inside the outer seal |
 | Header: counters, public key, secret | 2384 | the friend |
-| In the first packets, the sender's ID | 48 | whoever made the link |
+| In the first packets, the sender's card and check key | 1328 | whoever made the link |
+| In the answer to them, the check | 1120 | whoever started |
 | Message, filled up, and a tag | the rest | the friend |
 | The outer seal | 48 | |
 
@@ -134,7 +155,7 @@ A group message is the same message sent to each member through the ratchet the 
 - **The group link** lets anybody in who has it. It changes when somebody leaves or is removed, and an admin can turn it off.
 - **A shared secret** lets two members who never met start their ratchet. It protects no message, and changes when somebody leaves or is removed.
 - **Protection:** that of a private chat, for every pair. Two groups cannot compare members.
-- **Who starts (2.2.0):** when two members write to each other for the first time, the phone that answers checks the other one with the quantum-safe key that the member list has for it. Until that is done, a message shows "Not confirmed yet" in front of its time, and goodbyes, lists, reactions and deletions wait. A phone that leaves or removes somebody stays reachable until the check is answered, for four days at most.
+- **Who starts (2.2.0):** when two members write to each other for the first time, the phone that answers checks the other one with the quantum-safe key behind its ID. If both start at once, or somebody makes false starts, they all stay side by side until it is clear which one is real. Until that is done, a message shows "Not confirmed yet" in front of its time, and goodbyes, lists, reactions and deletions wait. A phone that leaves or removes somebody stays reachable until the check is answered, for four days at most.
 - **Comparing the group (2.2.0):** an admin with a changed app could give two members false keys for each other and sit between them. "Compare the group" on the group page has a code to scan and 60 digits to read out. They are the same on two phones only if both have the same people with the same keys.
 - **Different texts (2.2.0):** every group message carries short fingerprints of the last six messages its writer got from others. If yours is different, the chat says who wrote it and who has another version. It cannot say which of the two is wrong. Members learn from this what others have received.
 - **The key that others start with (2.2.0):** every phone makes a new one each week, tells the members through their ratchets, and deletes the old one four days later.
@@ -164,7 +185,9 @@ Every phone shows a chat in the same order, also when a message was stuck.
 
 These come with the design. They are not on the list of missing parts.
 
-- **Network addresses.** The server sees them, and when each mailbox is used. From that it can guess which mailboxes are one phone and who is talking. It is only never told. **Hide my IP address** (2.2.0) sends everything through Tor, and the server sees another address for each mailbox. It is off until you turn it on. It does not hide when a mailbox is used, so mailboxes that come and go together can still be guessed to be one phone. Whoever runs your network can see that you use Tor. Web pages and videos open without it, and Nudge asks first. Messages take about half a second, sometimes a few, and battery is not measured.
+- **Network addresses.** The server sees them, and when each mailbox is used. From that it can guess which mailboxes are one phone and who is talking. It is only never told. **Hide my IP address** sends everything through Tor, and the server sees another address for each mailbox. Since 3.0.0 it is on from the start, and you can turn it off above your chats. If Tor cannot get through, the app says so and stays offline until you turn it off. It does not hide when a mailbox is used, so mailboxes that come and go together can still be guessed to be one phone. Whoever runs your network can see that you use Tor. Web pages and videos go through it too, each visit by a path of its own; where Android's web view is too old for that, and for the phone's own browser, Nudge asks first. Some websites refuse visitors from Tor. Messages take about half a second, sometimes a few, and battery is not measured.
+- **Quiet answers** tell the server and your friend's phone that yours was on, some time after a message came.
+- **What is not post-quantum.** The outer seal, which hides only which kind of packet it is, is X25519. So is the connection to the server and to Tor. Updates and the sticker catalog are signed with Ed25519 alone.
 - **Size.** A short text is 4 KB, of which 2.4 KB are keys and the rest is filling. A voice message of a second is 45 KB, as much as one that fills a whole piece.
 - **What sizes still say.** Texts of more than about 1,400 letters, and the lists of larger groups, take a bigger step. Voice, photos and stickers from your own packs look different from texts. Typing, "here" and "gone" are marked as not worth keeping, so the server knows which those are.
 - **Groups can be guessed.** The server is not told about them, but a group's mailbox has 32 keys where a friend's has one or two, and one phone sends to several mailboxes at once.
@@ -179,8 +202,7 @@ These come with the design. They are not on the list of missing parts.
 - **The writer's phone names the place.** A changed app can put a message up to 4 days back. The chat then points at it as one that came late, and cannot tell the difference.
 - **Disappearing messages** go from both phones, but a friend can take a screenshot or use a changed app. Hidden chats that are locked are cleaned when you open them next.
 - **Groups:**
-  - Somebody with a quantum computer who starts first in a member's name can keep that member from reaching you. Their messages stay marked, and they cannot read yours.
-  - A friend's link has no such check. Whoever has a quantum computer and your link can use it, as anybody with the link can.
+  - Somebody with a quantum computer and the group's secret can make false starts in a member's name. What they write stays marked, they cannot read yours, and the real member still gets through. Without a pause, they could delay that member.
   - Joining waits until the phone of the person who made the link is on.
   - The key that others start with waits for up to 11 days. Somebody who steals it in that time, with your phone's other keys, can open what a new member wrote before your phone first answered.
   - A member with a changed app can still send different texts to different people. It only shows once one of them writes something, and not for what is inside photos, stickers and voice messages.

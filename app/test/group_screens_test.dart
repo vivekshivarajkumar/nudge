@@ -49,7 +49,8 @@ class Yes extends ChatTransport {
     String chat, {
     Uint8List? key,
     SeenAs? as,
-  }) async => (id: made(_n++).id, print: Uint8List(32));
+  }) async => (card: entered = made(_n++).card, print: Uint8List(32));
+  late IdCard entered;
   @override
   Future<Invite?> groupLink(String chat, {required bool once}) async =>
       inviteOf(made(_n++).id, group: true);
@@ -90,10 +91,11 @@ void main() {
 
   /// Ravi asks to come in, and says his name.
   Future<String> arrive(Chat c, String name, int n) async {
-    final id = made(n).id;
+    final card = made(n).card, id = card.id;
     final answer = await line.onKnock(c.id, id, {
       'o': 'knock',
       'n': name,
+      'c': '$card',
       'p': base64Encode(Uint8List(32)),
     });
     expect(answer['o'], 'list');
@@ -153,15 +155,18 @@ void main() {
     await start(t);
     final asked = inviteOf(made(20).id, group: true);
     final c = (await store.joinGroup(asked))!, me = c.group!.me;
-    final asha = made(11).id, ravi = made(12).id;
+    final cards = [made(11).card, made(12).card, line.entered];
+    final [asha, ravi, _] = [for (final c in cards) c.id];
+    expect(line.entered.id, me);
     Group seenBy(String who) => Group(
       me: who,
       name: 'Trip',
       key: Uint8List(16),
       members: {
-        for (final (i, id) in [asha, ravi, me].indexed)
-          id: Member(
-            id,
+        for (final (i, card) in cards.indexed)
+          card.id: Member(
+            card.id,
+            card: card,
             name: 'P$i',
             role: i == 0 ? Role.admin : Role.member,
             at: i,
@@ -286,7 +291,7 @@ void main() {
     // An admin who sits between: Meena is somebody else on Ravi's phone.
     final bad = other((m) {
       final meena = m.firstWhere((m) => m['n'] == 'Meena');
-      meena['id'] = made(23).id;
+      meena['c'] = '${made(23).card}';
     });
     // Or only her key is another one.
     final key = other((m) {

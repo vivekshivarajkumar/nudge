@@ -19,7 +19,14 @@ class LookStory extends StatelessWidget {
 
   static (String name, String ask, String answer, String thanks, String end)
   _of(LookGroup group) => switch (group) {
-    LookGroup.hackers => (
+    LookGroup.retro => (
+      'Nisha',
+      'I found our old computer',
+      'Does it start?',
+      'After ten minutes',
+      'Just like before',
+    ),
+    LookGroup.hacker => (
       'Kabir',
       'build is green again',
       'what was it?',

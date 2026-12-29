@@ -28,19 +28,31 @@ class Contact {
   /// The key to their mailbox. They say it again in every packet.
   String? door;
 
+  /// One that came with a start in their name, which may not be from them.
+  String? hinted;
+
+  /// What their ID stands for. Null until it was fetched, after a link.
+  IdCard? card;
+
   /// From a link or an admin, for starting a ratchet with them: which public
   /// key has to be waiting in their mailbox, and a secret that goes with it.
   Uint8List? print, secret;
 
-  /// What they said about the group before it was certain that it was them,
-  /// and with which start.
+  /// What only counts once it is certain that it was them, and with which
+  /// start it came.
   final List<(String, Uint8List)> held;
-  Contact({this.door, this.print, this.secret, List<(String, Uint8List)>? held})
-    : held = held ?? [];
+  Contact({
+    this.door,
+    this.card,
+    this.print,
+    this.secret,
+    List<(String, Uint8List)>? held,
+  }) : held = held ?? [];
   static const mostHeld = 20;
 
   Map<String, dynamic> toJson() => {
     'd': ?door,
+    if (card case final c?) 'c': '$c',
     if (print case final p?) 'p': base64Encode(p),
     if (secret case final s?) 's': base64Encode(s),
     if (held.isNotEmpty)
@@ -50,6 +62,7 @@ class Contact {
   };
   factory Contact.fromJson(Map<String, dynamic> j) => Contact(
     door: j['d'],
+    card: IdCard.read(j['c']),
     print: j['p'] == null ? null : base64Decode(j['p']),
     secret: j['s'] == null ? null : base64Decode(j['s']),
     held: [
@@ -83,7 +96,7 @@ class Mailbox {
   ({Uint8List public, Uint8List secret})? offer;
   Uint8List? secret;
 
-  /// In a group the key of [offer] is used by everybody who starts, so there is
+  /// In a group the key of [offer] is for everybody who starts, so there is
   /// another one every week. When this one was made, if not with the mailbox,
   /// and those from before, with when they went.
   int? offerAt;
@@ -179,7 +192,8 @@ class Mailbox {
 
   static String _hash(String key) => '${sha256.convert(keyBytes(key))}';
 
-  /// What the server has to know: hashes of the keys, and the public key. For
+  /// What the server has to know: hashes of the keys, and the public key with
+  /// the locked card of this phone. For
   /// a group the hashes are filled up, so that nobody can count the members.
   /// Whoever is [shut] out has no key any more.
   ({String open, List<String> keys, String offer}) doors(
@@ -198,7 +212,9 @@ class Mailbox {
     return (
       open: open ? _hash(openKey) : '',
       keys: keys..sort(),
-      offer: open && offer != null ? base64Encode(offer!.public) : '',
+      offer: open && offer != null
+          ? base64Encode(Ratchet.offered(account, offer!.public, secret!))
+          : '',
     );
   }
 }

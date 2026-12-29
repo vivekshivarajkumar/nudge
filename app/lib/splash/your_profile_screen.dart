@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/chat_server.dart';
+import '../core/road.dart';
 import '../core/store.dart';
 import '../profile/log_out.dart';
 import '../main.dart';
@@ -77,7 +78,9 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
     if (!ok) {
       return setState(() {
         _leaving = false;
-        _problem = 'No Nudge server answered at ${server.host}';
+        _problem = Road.hidden
+            ? 'No Nudge server answered at ${server.host} through Tor'
+            : 'No Nudge server answered at ${server.host}';
       });
     }
     store.saveProfile(
@@ -94,6 +97,12 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
       ),
       (_) => false,
     );
+  }
+
+  /// The server sees the IP address then. The switch above the chats says so.
+  Future<void> _directly() async {
+    await StoreScope.read(context).hideAddress(false);
+    if (mounted) await _continue();
   }
 
   @override
@@ -242,6 +251,18 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                           fontSize: 14.5,
                         ),
                       ),
+                      // One at home cannot be reached through Tor.
+                      if (_problem != null && Road.hidden)
+                        TextButton(
+                          onPressed: _leaving ? null : _directly,
+                          child: Text(
+                            'Try without Tor',
+                            style: TextStyle(
+                              color: skin.accent,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                     ],
                     const SizedBox(height: 18),
                     ListenableBuilder(

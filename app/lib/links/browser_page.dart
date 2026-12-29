@@ -11,16 +11,21 @@ import '../main.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
 
-/// Android shows web pages itself, and not through Tor. So with "Hide my IP
-/// address" on, whoever opens one is asked first.
-Future<bool> maySeeAddress(BuildContext context, String who) async =>
-    !Road.hidden ||
-    await confirm(
-      context,
-      'Show your IP address?',
-      '$who opens without Tor, so it will see your IP address.',
-      'Open',
-    );
+/// With "Hide my IP address" on, pages go through Tor too. Where an old
+/// Android cannot do that, whoever opens one is asked first.
+Future<bool> maySeeAddress(BuildContext context, String who) async {
+  if (await PageRoad.lay()) return true;
+  if (!context.mounted || !await _showAddress(context, who)) return false;
+  await PageRoad.leave();
+  return true;
+}
+
+Future<bool> _showAddress(BuildContext context, String who) => confirm(
+  context,
+  'Show your IP address?',
+  '$who opens without Tor, so it will see your IP address.',
+  'Open',
+);
 
 /// Opens a link without leaving Nudge.
 Future<void> openPage(BuildContext context, Uri uri) async {
@@ -34,7 +39,9 @@ Future<void> openPage(BuildContext context, Uri uri) async {
 bool isWebPage(Uri? uri) =>
     uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
 
+/// In the phone's own browser, which knows nothing of Tor.
 Future<void> openOutside(BuildContext context, Uri uri) async {
+  if (Road.hidden && !await _showAddress(context, uri.host)) return;
   var ok = false;
   try {
     ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -71,6 +78,7 @@ class _BrowserPageState extends State<BrowserPage> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
+          onHttpAuthRequest: SiteData.letIn,
           onPageStarted: (url) {
             _failed = false;
             at(url);
@@ -101,8 +109,10 @@ class _BrowserPageState extends State<BrowserPage> {
   }
 
   Future<void> _load() async {
-    await SiteData.open(_web);
-    if (mounted) await _web.loadRequest(widget.uri);
+    final safe = await SiteData.open(_web);
+    if (!mounted) return;
+    if (!safe) return setState(() => _failed = true);
+    await _web.loadRequest(widget.uri);
   }
 
   @override
@@ -165,7 +175,12 @@ class _BrowserPageState extends State<BrowserPage> {
                           onPressed: () => Navigator.pop(context),
                         ),
                         const SizedBox(width: 12),
-                        CuteIcon(Cute.lock, size: 18, color: skin.onBackdrop),
+                        CuteIcon(
+                          Road.hidden ? Cute.shield : Cute.lock,
+                          size: 18,
+                          color: skin.onBackdrop,
+                          semanticLabel: Road.hidden ? 'Through Tor' : null,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -221,7 +236,11 @@ class _BrowserPageState extends State<BrowserPage> {
                   child: _failed
                       ? Center(
                           child: Text(
-                            'This page could not load.',
+                            Road.hidden
+                                ? 'This page could not load.\n'
+                                      'Some websites do not let Tor in.'
+                                : 'This page could not load.',
+                            textAlign: TextAlign.center,
                             style: TextStyle(color: skin.muted, fontSize: 16),
                           ),
                         )

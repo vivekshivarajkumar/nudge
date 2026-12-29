@@ -88,6 +88,8 @@ class _Nav extends PlatformNavigationDelegate {
   Future<void> setOnWebResourceError(WebResourceErrorCallback f) async {}
   @override
   Future<void> setOnUrlChange(UrlChangeCallback f) async {}
+  @override
+  Future<void> setOnHttpAuthRequest(HttpAuthRequestCallback f) async {}
 }
 
 void main() {

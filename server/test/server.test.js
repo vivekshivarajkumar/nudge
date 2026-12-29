@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { createHash, sign } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
-import { authMessage, idFromKey, keyFromId } from '../src/identity.js';
+import { cardOf, checkSignIn, idOf, isId } from '../src/identity.js';
 import { Bucket } from '../src/limits.js';
 import { startServer } from '../src/server.js';
 import { E2E } from '../src/stream.js';
-import { DOMAIN, mail, mailbox, person, Phone, read } from './phone.js';
+import { answer, DOMAIN, mail, mailbox, person, Phone, read } from './phone.js';
 
 const base = {
   domain: DOMAIN, host: '127.0.0.1', port: 0, trustProxy: false, dbFile: ':memory:',
@@ -27,27 +27,37 @@ after(() => {
   return server.stop();
 });
 
-test('sign-in needs the private key', async () => {
+test('sign-in needs both private keys, and those that belong to the ID', async () => {
   const [a, thief] = [person(), person()];
-  const p = new Phone();
-  const nonce = Buffer.from((await p.challenge(a)).text(), 'base64');
-  const r = await p.respond(sign(null, authMessage(DOMAIN, a.id, nonce), thief.privateKey));
-  assert.equal(r.name, 'failure');
-  await p.closed;
+  const wrong = [
+    thief, // with keys that make another ID
+    { privateKey: thief.privateKey, secretKey: thief.secretKey },
+    { privateKey: thief.privateKey }, // as if ML-DSA alone was broken
+    { secretKey: thief.secretKey }, // as if Ed25519 alone was broken
+    { ml: thief.ml, secretKey: thief.secretKey },
+    { xw: thief.xw },
+  ];
+  for (const by of wrong) {
+    const p = new Phone();
+    const nonce = Buffer.from((await p.challenge(a)).text(), 'base64');
+    assert.equal((await p.respond(answer(a, nonce, by))).name, 'failure');
+    await p.closed;
+  }
+  await new Phone().login(a);
 });
 
 test('a captured sign-in cannot be replayed or used on another domain', async () => {
   const a = person();
   const p1 = new Phone();
   const n1 = Buffer.from((await p1.challenge(a)).text(), 'base64');
-  const captured = sign(null, authMessage(DOMAIN, a.id, n1), a.privateKey);
+  const captured = answer(a, n1);
   assert.equal((await p1.respond(captured)).name, 'success');
   const p2 = new Phone();
   await p2.challenge(a);
   assert.equal((await p2.respond(captured)).name, 'failure');
   const p3 = new Phone();
   const n3 = Buffer.from((await p3.challenge(a)).text(), 'base64');
-  const other = sign(null, authMessage('evil.test', a.id, n3), a.privateKey);
+  const other = answer(a, n3, { domain: 'evil.test' });
   assert.equal((await p3.respond(other)).name, 'failure');
 });
 
@@ -68,7 +78,15 @@ test('keys of tiny order are never accepted', () => {
     'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa',
     'ec' + 'ff'.repeat(31), 'ed' + 'ff'.repeat(31), 'ee' + 'ff'.repeat(30) + '7f',
   ];
-  for (const key of weak) assert.equal(keyFromId(idFromKey(Buffer.from(key, 'hex'))), null);
+  const a = person(), nonce = Buffer.alloc(32);
+  assert.equal(checkSignIn(a.id, DOMAIN, nonce, answer(a, nonce)), true);
+  for (const key of weak) {
+    const ed = Buffer.from(key, 'hex'), id = idOf(cardOf(ed, a.ml, a.xw));
+    const forged = answer({ ...a, id, ed }, nonce);
+    ed.copy(forged, 32 + 1952 + 32); // R is the key itself, and S is 0
+    forged.fill(0, 32 + 1952 + 32 + 32, 32 + 1952 + 32 + 64);
+    assert.equal(checkSignIn(id, DOMAIN, nonce, forged), false);
+  }
 });
 
 test('entity bombs, broken XML, binary and oversize frames close the stream', async () => {
@@ -142,9 +160,9 @@ test('a phone cannot sign in on another phone\'s address', { skip: !worker }, as
 
 test('ids carry a checksum and buckets refill', () => {
   const { id } = person();
-  assert.ok(keyFromId(id));
-  assert.equal(keyFromId((id[0] === '0' ? '1' : '0') + id.slice(1)), null);
-  assert.equal(keyFromId(id.toUpperCase()), null);
+  assert.ok(isId(id));
+  assert.ok(!isId((id[0] === '0' ? '1' : '0') + id.slice(1)));
+  assert.ok(!isId(id.toUpperCase()));
   let t = 0;
   const b = new Bucket(1, 2, () => t);
   assert.deepEqual([b.take(), b.take(), b.take()], [true, true, false]);

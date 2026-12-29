@@ -24,9 +24,9 @@ class MatrixKit extends LookKit {
   @override
   final bool flipped;
   @override
-  String get name => flipped ? 'Matrix light' : 'Matrix';
+  String get name => flipped ? 'Hacker light' : 'Hacker';
   @override
-  LookGroup get group => LookGroup.hackers;
+  LookGroup get group => LookGroup.hacker;
   @override
   List<Look> get colours => const [];
   @override
