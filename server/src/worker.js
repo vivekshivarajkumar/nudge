@@ -12,6 +12,10 @@ const DAY = 86_400_000;
 // Many, so that knocking cannot push the owner out while they sign in.
 const MAX_STRANGERS = 40;
 
+// Hard cutover. Route all TK 1.5 traffic to fresh objects, leaving the old
+// queues isolated to expire on their existing alarms.
+const mailbox = (env, id) => env.PHONES.getByName(`tk15:${id}`);
+
 /**
  * One object per mailbox, named by its ID. It holds the connection of the phone
  * that owns it and the waiting messages. No object knows about another one. It sleeps while nothing happens, so every connection's
@@ -165,7 +169,7 @@ async function keyBehind(request, env) {
   if (no) return say(no);
   const ask = readAsk((name) => request.headers.get(name));
   if (!ask) return say(400);
-  const offer = await env.PHONES.getByName(ask.to).offer(ask.to, ask.door);
+  const offer = await mailbox(env, ask.to).offer(ask.to, ask.door);
   if (!offer) return say(WRONG_DOOR);
   return new Response(Buffer.from(offer, 'base64'), {
     headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
@@ -181,7 +185,7 @@ async function unsigned(request, env) {
   if (!letter || !(size > 0)) return 400;
   if (size > maxLetter(readConfig(env))) return 413;
   const body = Buffer.from(await request.arrayBuffer()).toString('base64');
-  return env.PHONES.getByName(letter.to).slip(letter, body);
+  return mailbox(env, letter.to).slip(letter, body);
 }
 
 const say = (status) => new Response(null, { status });
@@ -212,6 +216,6 @@ export default {
     const { success } = await env.CONNECTS.limit({
       key: network(request.headers.get('cf-connecting-ip') ?? 'unknown'),
     });
-    return success ? env.PHONES.getByName(id).fetch(request) : say(429);
+    return success ? mailbox(env, id).fetch(request) : say(429);
   },
 };

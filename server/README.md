@@ -8,7 +8,7 @@ A small XMPP-over-WebSocket server (RFC 7395). It only passes on encrypted messa
 
 ## Turning Keys 1.5
 
-Run with a fresh relay database or a new Worker namespace and the matching client. No legacy compatibility or automatic conversion is provided. Both unsigned endpoints require `x-nudge-version: 15`. Authentication, the encrypted stanza namespace and link format have changed. See the [protocol](../docs/turning-keys-1.5.md).
+Run the matching client with a fresh Node database. The Worker uses a fresh `tk15:` prefix for every mailbox so old queues stay isolated until they expire. No legacy compatibility or automatic conversion is provided. Both unsigned endpoints require `x-nudge-version: 15`. Authentication, the encrypted stanza namespace and link format have changed. See the [protocol](../docs/turning-keys-1.5.md).
 
 ## How it works
 - **Sign-in:** an ID is a public key. The server sends a random challenge and the phone signs it. There are no passwords or phone numbers to steal.
