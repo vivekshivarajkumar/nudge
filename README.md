@@ -18,9 +18,9 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 development branch
+## Turning Keys 1.5 in Nudge 4.0.0
 
-Build the app and run the matching relay from this branch together. The public download below is a separate release. This is a hard cutover. Existing users must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/37) is Nudge 4.0.0, build 37. It requires a matching Turning Keys 1.5 relay. Save anything you need before updating. This is a hard cutover. Existing users must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
 ## What is Nudge?
 
