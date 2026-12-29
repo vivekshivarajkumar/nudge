@@ -52,8 +52,9 @@ class _SplashScreenState extends State<SplashScreen>
   late final _store = StoreScope.read(context);
 
   /// The theme Welcome starts with, picked here so that both match.
-  late final int _first = WelcomeScreen.pick(allLooks.length);
-  late final _kit = _store.onboarded ? _store.kit : allLooks[_first];
+  late final _kits = looksFor(dark: _store.dark);
+  late final int _first = WelcomeScreen.pick(_kits.length);
+  late final _kit = _store.onboarded ? _store.kit : _kits[_first];
   late final bool _friends = _kit is BubbleKit;
   late final _theme = buildTheme(
     _kit.skin(_store.onboarded ? _store.look : dusk),

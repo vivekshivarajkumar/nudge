@@ -1175,7 +1175,7 @@ void main() {
     // A second trip while Android is still reading a ZIP must lock.
     await leave();
     expect(s.hiddenOpen, isFalse);
-    reply.complete([]);
+    reply.complete(0);
     await resume();
     await t.pump(const Duration(milliseconds: 600));
     expect(find.byType(ChatScreen), findsNothing);
@@ -1425,7 +1425,7 @@ void main() {
     expect(label.dx, greaterThan(server.dx));
     expect(label.dy, closeTo(server.dy, 2));
     // Only Android tells an app what it uses.
-    expect(find.text('Send battery report'), findsNothing);
+    expect(find.text('Battery report'), findsNothing);
     expect(find.text('Licenses'), findsOneWidget);
     await t.pageBack();
     await t.pump();
@@ -1440,9 +1440,12 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.tap(find.bySemanticsLabel('Mojito'));
+    // It slides to the middle, and then the colour spreads.
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
     await t.pump(const Duration(seconds: 1));
     expect(s.profile.look, 2);
-    await t.binding.handlePopRoute();
+    await t.tap(find.byTooltip('Close colours'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
@@ -2646,35 +2649,82 @@ void main() {
     );
   });
 
-  testWidgets('the colours of Bubble open in a sheet from one button', (
-    t,
-  ) async {
+  testWidgets('the colours of Bubble drop down, and only their button closes '
+      'them', (t) async {
     final s = (await t.runAsync(() => makeStore(samples: false)))!;
     s.saveProfile((p) => p.style = 'bubble');
+    final dropped = ValueNotifier(false), busy = ValueNotifier(false);
     await t.pumpWidget(
       StoreScope(
         store: s,
         child: MaterialApp(
           theme: buildTheme(Skin.light),
-          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+          home: Scaffold(
+            body: ColourSpread(
+              child: ChatsScreen(dropped: dropped, locking: busy),
+            ),
+          ),
         ),
       ),
     );
     await t.pump(const Duration(seconds: 1));
-    expect(find.byType(ColourSheet), findsNothing);
+    expect(find.byType(ColourDrop), findsNothing);
     expect(find.byTooltip('New group'), findsOneWidget);
     await t.tap(find.byTooltip('Colours'));
     await t.pumpAndSettle();
-    expect(find.byType(ColourSheet), findsOneWidget);
-    // A tap changes the app at once, and the sheet stays open.
-    final other = s.kit.colours.firstWhere((l) => l.name != s.look.name);
-    await t.tap(find.bySemanticsLabel(other.name).last);
+    expect(find.byType(ColourDrop), findsOneWidget);
+    expect(busy.value, isTrue);
+    // The chats went down by the height of the colours.
+    final card = find.byType(CustomScrollView);
+    final lowered = t.getTopLeft(card).dy;
+
+    // A swipe goes to the colour beside it, and the app changes at once.
+    final all = s.kit.colours, at = all.indexOf(s.look);
+    final next = at + 1 < all.length ? at + 1 : at - 1;
+    await t.fling(
+      find.byType(PageView),
+      Offset(next > at ? -200 : 200, 0),
+      900,
+    );
     await t.pumpAndSettle();
-    expect(s.look.name, other.name);
-    expect(find.byType(ColourSheet), findsOneWidget);
-    await t.tapAt(const Offset(10, 10));
+    expect(s.look, all[next]);
+    expect(find.text(all[next].name), findsOneWidget);
+    // So does a tap on a neighbour. The colour spreads for a moment.
+    final spread = t.state<ColourSpreadState>(find.byType(ColourSpread));
+    expect(spread.spreading, isFalse);
+    await t.tap(find.bySemanticsLabel(all[at].name));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 250));
+    expect(s.look, all[at]);
+    expect(spread.spreading, isTrue);
     await t.pumpAndSettle();
-    expect(find.byType(ColourSheet), findsNothing);
+    expect(spread.spreading, isFalse);
+
+    // Nothing but the button brings the chats up again: not a tap on them,
+    // not a swipe up, not the header.
+    await t.tapAt(t.getCenter(card));
+    await t.pumpAndSettle();
+    await t.flingFrom(t.getCenter(card), const Offset(0, -150), 900);
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Wordmark));
+    await t.pumpAndSettle();
+    expect(find.byType(ColourDrop), findsOneWidget);
+    expect(t.getTopLeft(card).dy, lowered);
+    expect(dropped.value, isFalse);
+    expect(find.byTooltip('Colours'), findsNothing);
+    await t.tap(find.byTooltip('Close colours'));
+    await t.pumpAndSettle();
+    expect(find.byType(ColourDrop), findsNothing);
+    expect(t.getTopLeft(card).dy, lessThan(lowered));
+    expect(busy.value, isFalse);
+
+    // The logo still opens the lock, in place of the colours.
+    await t.tap(find.byTooltip('Colours'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(MascotButton));
+    await t.pumpAndSettle();
+    expect(find.byType(ColourDrop), findsNothing);
+    expect(find.byType(PatternLock), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   });

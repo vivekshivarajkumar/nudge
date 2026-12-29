@@ -240,7 +240,7 @@ void main() {
       s.saveProfile(
         (p) => p
           ..name = 'Asha'
-          ..style = kit.id,
+          ..wear(kit),
       );
       await t.pumpWidget(
         StoreScope(

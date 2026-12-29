@@ -35,7 +35,7 @@ class ChatsScreen extends StatefulWidget {
   /// Set to true to show the looks. Home opens the chooser then.
   final ValueNotifier<bool> dropped;
 
-  /// True while the pattern lock is drawn on the page.
+  /// True while the pattern lock or the colours are drawn on the page.
   final ValueNotifier<bool>? locking;
   const ChatsScreen({super.key, required this.dropped, this.locking});
   @override
@@ -43,12 +43,24 @@ class ChatsScreen extends StatefulWidget {
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
-  var _isLocking = false;
+  var _isLocking = false, _isColouring = false;
   bool get _locking => _isLocking;
   set _locking(bool on) {
     _isLocking = on;
-    widget.locking?.value = on;
+    if (on) _isColouring = false;
+    _tell();
   }
+
+  /// The colours of the look are shown above the lowered chats. Only their
+  /// button brings the chats up again.
+  bool get _colouring => _isColouring;
+  set _colouring(bool on) {
+    _isColouring = on;
+    if (on) _isLocking = false;
+    _tell();
+  }
+
+  void _tell() => widget.locking?.value = _isLocking || _isColouring;
 
   void _tapMascot() {
     final store = StoreScope.read(context);
@@ -146,6 +158,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
     // Hidden chats have a colour of their own.
     final colours =
         skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
+    if (_isColouring && !colours) {
+      // The look changed meanwhile, and this one has no colours.
+      _isColouring = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tell();
+      });
+    }
+    final colouring = _isColouring;
     return Material(
       type: MaterialType.transparency,
       child: SafeArea(
@@ -174,7 +194,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Flexible(child: Wordmark(width: 92)),
-                          if (!store.hiddenOpen && !_locking)
+                          if (!store.hiddenOpen && !_locking && !colouring)
                             Icon(
                               Icons.expand_more_rounded,
                               size: 20,
@@ -186,7 +206,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     ),
                     const SizedBox(width: 10),
                     if (colours) ...[
-                      ColourButton(skin.kit.colours),
+                      ColourButton(
+                        skin.kit.colours,
+                        open: colouring,
+                        onTap: () {
+                          FocusScope.of(context).unfocus();
+                          setState(() => _colouring = !_colouring);
+                        },
+                      ),
                       const SizedBox(width: 6),
                     ],
                     RoundButton.onColor(
@@ -212,6 +239,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ? PatternLock(
                                 onClose: () => setState(() => _locking = false),
                               )
+                            : colouring
+                            ? ColourDrop(skin.kit.colours)
                             : const SizedBox.shrink(),
                       ),
                     ),
@@ -221,11 +250,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         milliseconds: store.hiddenOpen ? 0 : 460,
                       ),
                       curve: Curves.easeInOutCubicEmphasized,
-                      top: _locking ? PatternLock.height(store) : 0,
+                      top: _locking
+                          ? PatternLock.height(store)
+                          : colouring
+                          ? ColourDrop.height
+                          : 0,
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: _card(store, skin, chats, _locking),
+                      child: _card(store, skin, chats, _locking || colouring),
                     ),
                   ],
                 ),
@@ -240,7 +273,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// Anywhere on the header but its buttons: show the looks.
   void _tapHeader() {
     if (_locking) return _raise();
-    if (StoreScope.read(context).hiddenOpen) return;
+    if (_colouring || StoreScope.read(context).hiddenOpen) return;
     widget.dropped.value = true;
   }
 
@@ -249,14 +282,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   /// The card with the chats. Pull it down, or tap Chats below, to see the
-  /// looks. It is lowered while the pattern lock is open.
+  /// looks. It is lowered while the pattern lock or the colours are open. A
+  /// tap or a swipe up closes the lock, but not the colours.
   Widget _card(Store store, Skin skin, List<Chat> chats, bool dropped) =>
       skin.kit.sheet(
         context,
         title: chats.length == 1 ? '1 friend' : '${chats.length} friends',
         child: GestureDetector(
-          onTap: dropped ? _raise : null,
-          onVerticalDragEnd: !dropped
+          onTap: _locking ? _raise : null,
+          onVerticalDragEnd: !_locking
               ? null
               : (d) {
                   if ((d.primaryVelocity ?? 0) < 0) _raise();

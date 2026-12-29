@@ -8,8 +8,9 @@ import 'road.dart';
 /// What the connections did since the app was started. No names and no IDs.
 typedef Effort = ({int open, int all, int breaks, int sent, int got});
 
-/// What Nudge costs, noted down every half hour for a month. It stays on this
-/// phone until somebody shares it from Advanced settings. It counts connections
+/// What Nudge costs, noted down every half hour for a month. It is shown in
+/// Advanced settings, and stays on this phone unless somebody shares it from
+/// there. It counts connections
 /// and packets, and has no names, IDs, words or time of day in it.
 class BatteryLog {
   final File _file;
@@ -144,7 +145,13 @@ class BatteryLog {
     return Duration(minutes: _rows.fold(0, (n, r) => n + (r[0]! as int)));
   }
 
-  /// The file that people send.
+  /// What it all adds up to, to show on the phone itself.
+  Future<BatterySummary> summary() async {
+    await _load();
+    return BatterySummary.of(_rows);
+  }
+
+  /// The same as a file, for somebody who wants to send it.
   Future<String> report() async {
     await _load();
     final about = await Phone.about;
@@ -166,5 +173,79 @@ class BatteryLog {
     } on FileSystemException {
       // Without the account's key nobody can read it.
     }
+  }
+}
+
+/// The rows of a [BatteryLog] added up, for the page in Advanced settings.
+class BatterySummary {
+  /// How long it has been noting down, and how long Nudge was on the screen.
+  final Duration length, open;
+
+  /// Bytes, and milliseconds of the processor and of the radio.
+  final int down, up, cpuMs, radioMs;
+
+  /// Millionths of an ampere hour. Zero when the phone does not say.
+  final int uah;
+  final int breaks, sent, got;
+
+  /// Connections that are open now, of so many.
+  final int connections, mailboxes;
+
+  /// Day by day, the oldest first and the past 24 hours last: [uah] of each,
+  /// or its [cpuMs] when the phone does not say.
+  final List<int> days;
+  const BatterySummary({
+    required this.length,
+    required this.open,
+    required this.down,
+    required this.up,
+    required this.cpuMs,
+    required this.radioMs,
+    required this.uah,
+    required this.breaks,
+    required this.sent,
+    required this.got,
+    required this.connections,
+    required this.mailboxes,
+    required this.days,
+  });
+
+  bool get isEmpty => length == Duration.zero;
+
+  factory BatterySummary.of(List<List<Object?>> rows) {
+    final at = {for (final (i, name) in BatteryLog.columns.indexed) name: i};
+    int cell(List<Object?> row, String name) => switch (row[at[name]!]) {
+      final int n => n,
+      _ => 0,
+    };
+    int sum(String name) => rows.fold(0, (n, r) => n + cell(r, name));
+    int power(List<Object?> r) =>
+        cell(r, 'cpu_uah') + cell(r, 'wifi_uah') + cell(r, 'mobile_uah');
+    final uah = rows.fold(0, (n, r) => n + power(r));
+    final minutes = sum('minutes');
+    // Rows have no time of day, only how long after the one before they came.
+    final days = List.filled(((minutes + 1439) ~/ 1440).clamp(0, 7), 0);
+    var ago = 0;
+    for (final r in rows.reversed) {
+      final day = ago ~/ 1440;
+      if (day >= days.length) break;
+      days[days.length - 1 - day] += uah > 0 ? power(r) : cell(r, 'cpu_ms');
+      ago += cell(r, 'minutes');
+    }
+    return BatterySummary(
+      length: Duration(minutes: minutes),
+      open: Duration(seconds: sum('app_open_s')),
+      down: sum('bytes_down'),
+      up: sum('bytes_up'),
+      cpuMs: sum('cpu_ms'),
+      radioMs: sum('radio_ms'),
+      uah: uah,
+      breaks: sum('breaks'),
+      sent: sum('sent'),
+      got: sum('received'),
+      connections: rows.isEmpty ? 0 : cell(rows.last, 'connections'),
+      mailboxes: rows.isEmpty ? 0 : cell(rows.last, 'mailboxes'),
+      days: days,
+    );
   }
 }

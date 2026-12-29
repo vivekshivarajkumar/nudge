@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
 import '../core/haptics.dart';
-import 'all_looks.dart';
 import 'look_kit.dart';
 
 /// A row of cards, one for every look, that stops with one in the middle.
 mixin LookSwipe<T extends StatefulWidget>
     on State<T>, TickerProviderStateMixin<T> {
+  /// The looks to swipe through.
+  List<LookKit> get kits;
   int get firstLook;
   late var near = firstLook;
 
@@ -28,14 +29,14 @@ mixin LookSwipe<T extends StatefulWidget>
   }
 
   void _moved() {
-    final now = at.value.round().clamp(0, allLooks.length - 1);
+    final now = at.value.round().clamp(0, kits.length - 1);
     if (now == near) return;
     Haptics.play(Haptic.tick);
     setState(() => near = now);
   }
 
   Future<void> go(int i, [double speed = 0]) async {
-    final to = i.clamp(0, allLooks.length - 1).toDouble();
+    final to = i.clamp(0, kits.length - 1).toDouble();
     if (still) {
       at.value = to;
       return;
@@ -64,7 +65,7 @@ mixin LookSwipe<T extends StatefulWidget>
   void drag(DragUpdateDetails d, double step) {
     final next = at.value - d.primaryDelta! / step;
     // Pulls harder past the first and the last.
-    final out = next < 0 || next > allLooks.length - 1;
+    final out = next < 0 || next > kits.length - 1;
     at.value = out ? at.value - d.primaryDelta! / step * .3 : next;
   }
 
@@ -81,10 +82,10 @@ mixin LookSwipe<T extends StatefulWidget>
 
   /// A colour of the looks, on its way from one to the next.
   Color mixed(Color Function(LookKit kit) of) {
-    final p = at.value.clamp(0.0, allLooks.length - 1.0), i = p.floor();
+    final p = at.value.clamp(0.0, kits.length - 1.0), i = p.floor();
     return Color.lerp(
-      of(allLooks[i]),
-      of(allLooks[min(i + 1, allLooks.length - 1)]),
+      of(kits[i]),
+      of(kits[min(i + 1, kits.length - 1)]),
       p - i,
     )!;
   }

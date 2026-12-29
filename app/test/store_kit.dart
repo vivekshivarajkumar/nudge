@@ -8,8 +8,11 @@ import 'package:nudge/core/chat_log.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/identity.dart';
 import 'package:nudge/core/mailbox.dart';
+import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
+import 'package:nudge/core/theme.dart';
 import 'package:nudge/core/transport.dart';
+import 'package:nudge/looks/look_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 final class _Disk extends IOOverrides {
@@ -213,4 +216,12 @@ Future<Store> startStore(
     )
     ..dial = (line == null ? null : (_) => line(prefs))
     ..sounds.enabled = false;
+}
+
+/// This look exactly: dark or light as it is, whatever the phone is.
+extension WearLook on Profile {
+  void wear(LookKit kit) {
+    style = kit.family;
+    shade = kit.skin(dusk).isLight ? 'light' : 'dark';
+  }
 }

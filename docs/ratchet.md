@@ -38,7 +38,7 @@ Every ID is a new one, so older versions cannot write to 3.0.0 and it cannot rea
 | What the chat notices (2.2.0) | a server that throws messages away; a copied phone that writes; different texts for different members; an admin who gives out false keys; a new waiting key every week; no false alarms after restarts and lost connections | [missing](../app/test/missing_test.dart), [group chat](../app/test/group_chat_test.dart), [rules](../app/test/groups_test.dart) |
 | [Hide my IP address](../app/lib/core/road.dart) (2.2.0) | with the switch on, every connection comes out of Tor, and each mailbox and friend has a path of its own; without Tor nothing leaves the phone; quick switching; other apps cannot use the tunnel; web pages take it by a door only they can open; a first start never goes directly | [10](../app/test/road_test.dart), and on the emulator |
 | One order for everybody (2.3.0) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
-| [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
+| [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it, added up for the page in Advanced settings | [7](../app/test/battery_test.dart) |
 
 The whole app suite is 605 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
 
@@ -70,7 +70,7 @@ The whole app suite is 605 tests, and all of them pass. There were 770 before th
 | Doing nothing, in the background | a third of that: the connection is checked once a minute. After a silent break of the network it can take up to two minutes to notice |
 | A day of doing nothing, with the headers of the network | about 3 MB, worked out from the above. 1.5.0 needs about 1 MB |
 
-Battery has not been measured. Each phone now notes every half hour what Nudge used, by Android's own count: processor, mobile radio, data, connections, how full the battery is, and whether Tor was on. It keeps a month. Nothing is sent by itself. **Profile, Advanced settings, Send battery report** makes a file to share. It has the kind of phone in it and counts of connections and packets, and no names, IDs, messages or dates.
+Battery has not been measured. Each phone now notes every half hour what Nudge used, by Android's own count: processor, mobile radio, data, connections, how full the battery is, and whether Tor was on. It keeps a month. Nothing is sent by itself. **Profile, Advanced settings, Battery report** shows the totals on the phone, and its share button makes a file to send. It has the kind of phone in it and counts of connections and packets, and no names, IDs, messages or dates.
 
 **Missing**
 

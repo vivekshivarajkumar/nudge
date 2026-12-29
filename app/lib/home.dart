@@ -16,6 +16,7 @@ import 'core/store.dart';
 import 'core/theme.dart';
 import 'links/receive_share.dart';
 import 'looks/bubble/bubble.dart';
+import 'looks/colours.dart';
 import 'looks/look_chooser.dart';
 import 'looks/look_kit.dart';
 import 'core/alerts.dart';
@@ -168,31 +169,33 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: skin.bars.clear,
       child: HeartReveal(
-        child: Theme(
-          data: buildTheme(skin),
-          child: ValueListenableBuilder(
-            valueListenable: _locking,
-            builder: (_, busy, child) => HomeFrame(
-              on: _tab,
-              busy: busy,
-              unread: unread,
-              onTab: _go,
-              above: store.updates == null || _tab != 0
-                  ? null
-                  : UpdateBar(store.updates!),
-              body: child!,
-            ),
-            child: IndexedStack(
-              index: _tab,
-              children: [
-                ChatsScreen(dropped: _dropped, locking: _locking),
-                const PacksScreen(),
-                ProfileScreen(
-                  onUpdateAvailable: () {
-                    if (_tab == 2) _go(0);
-                  },
-                ),
-              ],
+        child: ColourSpread(
+          child: Theme(
+            data: buildTheme(skin),
+            child: ValueListenableBuilder(
+              valueListenable: _locking,
+              builder: (_, busy, child) => HomeFrame(
+                on: _tab,
+                busy: busy,
+                unread: unread,
+                onTab: _go,
+                above: store.updates == null || _tab != 0
+                    ? null
+                    : UpdateBar(store.updates!),
+                body: child!,
+              ),
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  ChatsScreen(dropped: _dropped, locking: _locking),
+                  const PacksScreen(),
+                  ProfileScreen(
+                    onUpdateAvailable: () {
+                      if (_tab == 2) _go(0);
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),

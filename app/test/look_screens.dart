@@ -14,6 +14,7 @@ import 'package:nudge/chats/friend_page.dart';
 import 'package:nudge/chats/group_page.dart';
 import 'package:nudge/chats/scan_friend.dart';
 import 'package:nudge/chats/typing_hearts.dart';
+import 'package:nudge/core/battery.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/groups.dart';
@@ -25,8 +26,10 @@ import 'package:nudge/core/theme.dart';
 import 'package:nudge/core/transport.dart';
 import 'package:nudge/home.dart';
 import 'package:nudge/looks/all_looks.dart';
+import 'package:nudge/looks/colours.dart';
 import 'package:nudge/looks/look_chooser.dart';
 import 'package:nudge/looks/look_kit.dart';
+import 'package:nudge/profile/battery_page.dart';
 import 'package:nudge/profile/profile_screen.dart';
 import 'package:nudge/splash/open_chats.dart';
 import 'package:nudge/splash/fresh_start_screen.dart';
@@ -71,8 +74,8 @@ Steps _push(Widget Function(Store s) page) => (t, s) async {
 /// in [oneLook] with the reason. looks_test.dart fails until it does.
 final lookScreens = <String, (List<String> classes, Steps go)>{
   'chats': (['ChatsScreen'], (t, s) async {}),
-  // The sheet with the colours of the look. Looks without colours have no
-  // button, and show Chats as it is.
+  // The colours of the look, above the lowered chats. Looks without colours
+  // have no button, and show Chats as it is.
   'colours': (
     [],
     (t, s) async {
@@ -80,7 +83,7 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
       if (open.evaluate().isEmpty) return;
       await t.tap(open);
       await settle(t);
-      expect(find.text('Colours'), findsOneWidget);
+      expect(find.byType(ColourDrop), findsOneWidget);
     },
   ),
   'lock': (
@@ -338,6 +341,30 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
     },
   ),
   'blocked': (['BlockedPeople'], _push((s) => const BlockedPeople())),
+  // On a phone it opens from Advanced settings, with what that phone used.
+  'battery': (
+    ['BatteryPage'],
+    _push(
+      (s) => BatteryPage(
+        share: () async {},
+        load: () async => const BatterySummary(
+          length: Duration(days: 6, hours: 3),
+          open: Duration(hours: 2, minutes: 14),
+          down: 4810000,
+          up: 1270000,
+          cpuMs: 412000,
+          radioMs: 96000,
+          uah: 38400,
+          breaks: 17,
+          sent: 2310,
+          got: 2654,
+          connections: 9,
+          mailboxes: 9,
+          days: [4100, 6900, 5200, 7400, 3900, 6100, 4800],
+        ),
+      ),
+    ),
+  ),
   'dialog': (
     [],
     (t, s) async {
@@ -356,7 +383,7 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
   'welcome': (
     ['WelcomeScreen'],
     (t, s) async {
-      WelcomeScreen.pick = (_) => allLooks.indexOf(s.kit);
+      WelcomeScreen.pick = (_) => looksFor(dark: s.dark).indexOf(s.kit);
       await _push((s) => const WelcomeScreen())(t, s);
       await settle(t, 4600);
     },
@@ -524,7 +551,7 @@ Future<Store> lookStore(LookKit kit, {Look? colour}) async {
       ..name = 'Lini'
       ..face = 'orb-sunset'
       ..sounds = false
-      ..style = kit.id
+      ..wear(kit)
       ..look = looks.indexOf(colour ?? dusk),
   );
   return s;

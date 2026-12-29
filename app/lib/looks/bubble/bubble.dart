@@ -29,10 +29,30 @@ class BubbleKit extends LookKit {
   @override
   LookGroup get group => LookGroup.bubble;
   @override
-  List<Look> get colours => flipped ? const [] : shownLooks;
+  List<Look> get colours => shownLooks;
   @override
-  Skin skin(Look colour) => flipped ? _night : Skin.of(colour);
+  Skin skin(Look colour) => !flipped
+      ? Skin.of(colour)
+      : colour == dusk
+      ? _night
+      : Skin(
+          _night.page,
+          _night.card,
+          _night.ink,
+          _night.muted,
+          // Links and icons, light enough to read on the dark page.
+          Color.lerp(colour.strong, Colors.white, .55)!,
+          strong: colour.strong,
+          // The page keeps its colour. What was white is dark.
+          backdrop: [
+            for (final c in colour.page) Color.lerp(c, Colors.black, .22)!,
+          ],
+          minimal: colour == breeze,
+          colour: colour,
+          kit: const BubbleKit(flipped: true),
+        );
 
+  /// Dusk in the dark. The other colours share its page, cards and ink.
   static const _night = Skin(
     Color(0xFF17132B),
     Color(0xFF262042),

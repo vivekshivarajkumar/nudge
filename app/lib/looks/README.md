@@ -47,11 +47,16 @@ parts there are, add a part.
 
 ## Opposites
 
+People choose one of the families in the chooser. Whether they get it dark or
+light is a setting in Profile: light, dark, or as the phone is. `looksFor` in
+`all_looks.dart` gives the three looks for either.
+
 Every look comes twice. The opposite has the same shapes, icons, lettering and
 hearts with light and dark changed around, and nothing else. It is the same
 class with `flipped: true`, never a copy. Choose colours in one place, by
 `flipped`, and draw from those. A test checks that one of the pair is light and
-the other dark, and that both can be read.
+the other dark, and that both can be read. A look with colours, like Bubble,
+has all of them in its opposite too.
 
 ## Rules for every look
 

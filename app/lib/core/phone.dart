@@ -105,12 +105,20 @@ class Phone {
   static Future<List<(String, List<Uint8List>)>?> takeStickers() =>
       _stickers('takeStickers');
 
+  /// Packs with their names, then single pictures together under no name.
+  /// The phone hands over one file at a time: all at once was too much for it.
   static Future<List<(String, List<Uint8List>)>?> _stickers(String how) async {
-    final packs = await _ask<List<Object?>>(how);
-    return packs?.map((p) {
-      final m = p! as Map;
-      return (m['name'] as String, (m['files'] as List).cast<Uint8List>());
-    }).toList();
+    final count = await _ask<int>(how);
+    if (count == null) return null;
+    final packs = <(String, List<Uint8List>)>[], single = <Uint8List>[];
+    for (var i = 0; i < count; i++) {
+      final m = await _ask<Map<Object?, Object?>>('readStickers', i);
+      if (m == null) continue;
+      final name = m['name'] as String;
+      final files = (m['files'] as List).cast<Uint8List>();
+      name.isEmpty ? single.addAll(files) : packs.add((name, files));
+    }
+    return [...packs, if (single.isNotEmpty) ('', single)];
   }
 
   /// One photo, empty when it could not be read, null when none was chosen.

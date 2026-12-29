@@ -34,14 +34,17 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   static const _wide = 296.0;
   static const _done = AlwaysStoppedAnimation(1.0);
 
+  /// Dark or light as the phone is: nobody has chosen yet.
   @override
-  late final firstLook = widget.first ?? WelcomeScreen.pick(allLooks.length);
+  late final kits = looksFor(dark: StoreScope.read(context).dark);
+  @override
+  late final firstLook = widget.first ?? WelcomeScreen.pick(kits.length);
 
   late final _story = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 4800),
   );
-  late final _skins = [for (final k in allLooks) k.skin(dusk)];
+  late final _skins = [for (final k in kits) k.skin(dusk)];
   late final _themes = [for (final s in _skins) buildTheme(s)];
 
   /// The card that is playing. The ones beside it show the whole chat.
@@ -78,9 +81,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   void _start() {
     Haptics.play(Haptic.tap);
-    final kit = allLooks[near];
+    final kit = kits[near];
     StoreScope.read(context).saveProfile((p) {
-      p.style = kit.id;
+      p.style = kit.family;
       if (kit.colours.isNotEmpty) p.look = looks.indexOf(dusk);
     });
     Navigator.of(context).push(yourProfileRoute());
@@ -103,8 +106,8 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      mixed((k) => _skins[allLooks.indexOf(k)].backdrop.first),
-                      mixed((k) => _skins[allLooks.indexOf(k)].backdrop.last),
+                      mixed((k) => _skins[kits.indexOf(k)].backdrop.first),
+                      mixed((k) => _skins[kits.indexOf(k)].backdrop.last),
                     ],
                   ),
                 ),
@@ -189,7 +192,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            for (var i = 0; i < allLooks.length; i++)
+            for (var i = 0; i < kits.length; i++)
               AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 width: i == near ? 18 : 7,
@@ -207,16 +210,16 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   );
 
   Widget _cards(BuildContext context, BoxConstraints box) {
-    final last = allLooks.length - 1;
+    final last = kits.length - 1;
     // Never so wide that the next ones are out of sight.
     final width = min(box.maxWidth * .66, box.maxHeight * .72);
     final scale = width / _wide, step = width + 18;
     return Semantics(
       container: true,
       label: 'Theme',
-      value: '${allLooks[near].name}, ${near + 1} of ${allLooks.length}',
-      increasedValue: near == last ? null : allLooks[near + 1].name,
-      decreasedValue: near == 0 ? null : allLooks[near - 1].name,
+      value: '${kits[near].group.label}, ${near + 1} of ${kits.length}',
+      increasedValue: near == last ? null : kits[near + 1].group.label,
+      decreasedValue: near == 0 ? null : kits[near - 1].group.label,
       onIncrease: near == last ? null : () => go(near + 1),
       onDecrease: near == 0 ? null : () => go(near - 1),
       child: GestureDetector(
@@ -237,7 +240,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
                 children: [
-                  for (var i = 0; i < allLooks.length; i++)
+                  for (var i = 0; i < kits.length; i++)
                     if ((at.value - i).abs() < 1.7)
                       Transform.translate(
                         key: ValueKey(i),

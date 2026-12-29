@@ -4,9 +4,11 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/core/crypto.dart';
 import 'package:nudge/core/files.dart';
+import 'package:nudge/core/phone.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/updates.dart';
 import 'package:nudge/stickers/added.dart';
@@ -64,8 +66,69 @@ void main() {
       );
       expect(await store.importStickers(() async => null), isNull);
       expect(store.stickerImport.value, isNull);
+
+      // Five packs at once, whatever was chosen. Single pictures still come.
+      final before = store.myStickers.length;
+      expect(
+        await store.importStickers(
+          () async => [
+            for (var i = 0; i < 8; i++) ('Pack $i', [bytes]),
+            ('', [bytes, bytes]),
+          ],
+        ),
+        'Added 7 stickers to your tray · Only 5 packs at once: 3 left out',
+      );
+      expect(
+        store.myStickers.map((p) => p.name),
+        containsAll(['Pack 0', 'Pack 4']),
+      );
+      expect(store.myStickers.map((p) => p.name), isNot(contains('Pack 5')));
+      expect(store.myStickers.length, before + 6);
     },
   );
+  test('the phone hands over picked files one at a time', () async {
+    const android = MethodChannel('nudge/android');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final was = Phone.android;
+    Phone.android = true;
+    addTearDown(() {
+      Phone.android = was;
+      messenger.setMockMethodCallHandler(android, null);
+    });
+    final asked = <Object?>[];
+    final one = Uint8List.fromList([1]), two = Uint8List.fromList([2]);
+    messenger.setMockMethodCallHandler(android, (call) async {
+      if (call.method == 'pickStickers') return 5;
+      if (call.method != 'readStickers') return null;
+      asked.add(call.arguments);
+      return switch (call.arguments as int) {
+        0 => {
+          'name': '',
+          'files': [one],
+        },
+        1 => {
+          'name': 'Cats',
+          'files': [one, two],
+        },
+        2 => null, // could not be read
+        3 => {
+          'name': '',
+          'files': [two],
+        },
+        // More packs than are taken at once: named, and empty.
+        _ => {'name': 'Dogs', 'files': <Uint8List>[]},
+      };
+    });
+    final got = (await Phone.pickStickers())!;
+    expect(asked, [0, 1, 2, 3, 4]);
+    expect(got.map((p) => p.$1), ['Cats', 'Dogs', '']);
+    expect(got[0].$2, [one, two]);
+    expect(got[1].$2, isEmpty);
+    expect(got[2].$2, [one, two]);
+    messenger.setMockMethodCallHandler(android, (call) async => null);
+    expect(await Phone.pickStickers(), isNull);
+  });
   test('signed downloads survive restart and reject tampering before replacing a pack', () async {
     HttpOverrides.global = null;
     final na = await SodiumSumoInit.init();

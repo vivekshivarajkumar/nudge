@@ -16,7 +16,6 @@ class KyloInvite extends StatefulWidget {
 class _KyloInviteState extends State<KyloInvite>
     with SingleTickerProviderStateMixin {
   static const _scenes = [
-    ('Who’s coming?', OrbMood.happy),
     ('Bring your people!', OrbMood.laugh),
     ('Pretty please?', OrbMood.love),
     ('I saved you a seat', OrbMood.wink),

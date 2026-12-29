@@ -478,7 +478,21 @@ class Store extends ChangeNotifier {
   Skin get skin => kit.skin(look);
 
   /// The look in use.
-  LookKit get kit => kitById(profile.style);
+  LookKit get kit => lookOf(profile.style, dark: dark);
+
+  /// Dark or light, as Profile says, or else as the phone is.
+  bool get dark => switch (profile.shade) {
+    'dark' => true,
+    'light' => false,
+    _ => phoneDark(),
+  };
+
+  /// Whether the phone itself is dark right now.
+  static bool Function() phoneDark = () =>
+      PlatformDispatcher.instance.platformBrightness == Brightness.dark;
+
+  /// The phone went dark or light. It only shows when Profile follows it.
+  void phoneShadeChanged() => notifyListeners();
 
   Look get look => looks[profile.look % looks.length];
 
@@ -1037,6 +1051,9 @@ class Store extends ChangeNotifier {
 
   final stickerImport = ValueNotifier<StickerProgress?>(null);
 
+  /// Pack files that are added from one choice. The same in StickerImport.kt.
+  static const mostPacks = 5;
+
   /// Voices that did not fit with their stickers in this import.
   var _mute = 0;
 
@@ -1046,8 +1063,15 @@ class Store extends ChangeNotifier {
     var saved = 0;
     _mute = 0;
     try {
-      final selected = await source();
-      if (selected == null || _over) return null;
+      final all = await source();
+      if (all == null || _over) return null;
+      // Many packs at once are more than a phone can hold in memory.
+      var packs = 0;
+      final selected = [
+        for (final p in all)
+          if (p.$1.isEmpty || ++packs <= mostPacks) p,
+      ];
+      final leftOut = all.length - selected.length;
       final total = selected.fold<int>(0, (n, p) => n + p.$2.length);
       if (total == 0) {
         return 'No stickers found. Choose a picture or a sticker pack.';
@@ -1070,6 +1094,7 @@ class Store extends ChangeNotifier {
           'Added $saved ${saved == 1 ? "sticker" : "stickers"} to your tray';
       return [
         message,
+        if (leftOut > 0) 'Only $mostPacks packs at once: $leftOut left out',
         if (saved < total) '${total - saved} skipped',
         if (_mute > 0)
           '$_mute ${_mute == 1 ? "voice" : "voices"} too big to keep',

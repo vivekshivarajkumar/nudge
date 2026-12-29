@@ -20,6 +20,7 @@ import '../looks/bubble/bubble.dart';
 import '../looks/look_kit.dart';
 import '../widgets/common.dart';
 import '../widgets/nudge_orb.dart';
+import 'battery_page.dart';
 import 'licences.dart';
 import '../chats/set_up.dart';
 import '../core/tor.dart';
@@ -224,6 +225,13 @@ class ProfileScreen extends StatelessWidget {
                       _Card(
                         title: 'App',
                         children: [
+                          _Row(
+                            Cute.profile,
+                            'Light or dark',
+                            mark: Icons.brightness_6_rounded,
+                            note: shadeName(store.profile.shade),
+                            onTap: () => askShade(context),
+                          ),
                           if (Phone.android && store.updates != null)
                             _Row(
                               Cute.check,
@@ -428,10 +436,24 @@ class _AdvancedSettings extends StatelessWidget {
                   ),
                 if (store.battery case final battery? when Phone.android)
                   _Row(
-                    Cute.share,
-                    'Send battery report',
-                    note: 'What Nudge used this month. No names, no messages',
-                    onTap: () => _shareBattery(store, battery),
+                    Cute.profile,
+                    'Battery report',
+                    mark: Icons.battery_std_rounded,
+                    note: 'What Nudge used this month',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BatteryPage(
+                          load: () async {
+                            if (store.transport case final t?) {
+                              await battery.tick(t.effort, now: true);
+                            }
+                            return battery.summary();
+                          },
+                          share: () => _shareBattery(store, battery),
+                        ),
+                      ),
+                    ),
                   ),
                 _Row(
                   Cute.profile,
@@ -469,6 +491,54 @@ class _AdvancedSettings extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What `Profile.shade` is called.
+String shadeName(String? shade) => switch (shade) {
+  'light' => 'Light',
+  'dark' => 'Dark',
+  _ => 'Follow the phone',
+};
+
+/// Light, dark, or as the phone is. It counts for every theme. The sheet
+/// closes on a choice: it would stay in the colours it was opened in.
+Future<void> askShade(BuildContext context) {
+  final store = StoreScope.read(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) {
+      final skin = sheet.skin, on = StoreScope.of(sheet).profile.shade;
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Light or dark', style: skin.rowTitle),
+            const SizedBox(height: 6),
+            for (final shade in const ['light', 'dark', null])
+              ListTile(
+                leading: Icon(switch (shade) {
+                  'light' => Icons.light_mode_rounded,
+                  'dark' => Icons.dark_mode_rounded,
+                  _ => Icons.smartphone_rounded,
+                }, color: skin.accent),
+                title: Text(shadeName(shade)),
+                selected: shade == on,
+                trailing: shade == on
+                    ? Icon(Icons.check_rounded, color: skin.accent)
+                    : null,
+                onTap: () {
+                  Haptics.play(Haptic.tick);
+                  Navigator.pop(sheet);
+                  store.saveProfile((p) => p.shade = shade);
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 /// The person picks who gets it. Nothing is ever sent by itself.

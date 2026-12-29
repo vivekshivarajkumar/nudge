@@ -73,6 +73,14 @@
                 <data android:mimeType="application/zip"/>
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
+            <!-- A pack opened from a file manager: "Open with". -->
+            <intent-filter android:label="Add to Nudge stickers">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:mimeType="application/zip"/>
+                <data android:mimeType="application/x-zip-compressed"/>
+            </intent-filter>
         </activity>
         <service
             android:name=".ConnectionService"

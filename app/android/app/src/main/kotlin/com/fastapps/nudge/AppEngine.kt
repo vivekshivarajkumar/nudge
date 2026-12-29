@@ -79,6 +79,7 @@ object AppEngine {
                         result,
                     )
                     "takeStickers" -> StickerImport.takeShared(app, result)
+                    "readStickers" -> StickerImport.read(app, call.arguments as Int, result)
                     "fingerprint" -> result.success(Fingerprint.state(app))
                     "askFingerprint" ->
                         Fingerprint.ask(

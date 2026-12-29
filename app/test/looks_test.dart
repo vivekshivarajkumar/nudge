@@ -123,6 +123,94 @@ void main() {
     expect(kitById('from the future').id, 'bubble');
   });
 
+  test('three looks to choose from, dark or light by a setting', () {
+    for (final dark in [false, true]) {
+      final three = looksFor(dark: dark);
+      expect(three.map((k) => k.group), LookGroup.values);
+      for (final k in three) {
+        expect(k.skin(dusk).isLight, !dark, reason: k.id);
+        expect(lookOf(k.family, dark: dark), k);
+        // An id from before the setting counts as its family.
+        expect(lookOf('${k.family}-flip', dark: dark), k);
+      }
+      expect(lookOf('from the future', dark: dark).family, 'bubble');
+    }
+    // Saved, and null follows the phone.
+    final p = Profile(name: 'Lini', style: 'oldpc', shade: 'dark');
+    expect(Profile.fromJson(p.toJson()).shade, 'dark');
+    expect(Profile.fromJson((p..shade = null).toJson()).shade, isNull);
+    // Phones from before the setting stay as they looked.
+    for (final (was, style, shade) in const [
+      ('bubble', 'bubble', 'light'),
+      ('bubble-flip', 'bubble', 'dark'),
+      ('matrix', 'matrix', 'dark'),
+      ('matrix-flip', 'matrix', 'light'),
+      ('oldpc-flip', 'oldpc', 'dark'),
+    ]) {
+      final old = Profile.fromJson(
+        p.toJson()
+          ..remove('sh')
+          ..['k'] = was,
+      );
+      expect((old.style, old.shade), (style, shade), reason: was);
+    }
+  });
+
+  testWidgets('dark or light comes from Profile, or from the phone', (t) async {
+    final s = (await t.runAsync(() => lookStore(allLooks.first)))!;
+    final phone = Store.phoneDark;
+    addTearDown(() => Store.phoneDark = phone);
+    expect(s.kit.id, 'bubble');
+    s.saveProfile((p) => p.shade = 'dark');
+    expect(s.kit.id, 'bubble-flip');
+    // Dark Bubble keeps the colour, and has all of them.
+    s.saveProfile((p) => p.look = looks.indexOf(shownLooks[1]));
+    expect(s.kit.colours, shownLooks);
+    expect(s.skin.colour, shownLooks[1]);
+    expect(s.skin.isLight, isFalse);
+    expect(s.skin.strong, shownLooks[1].strong);
+    s.saveProfile((p) => p.shade = null);
+    expect(s.kit.id, 'bubble');
+    Store.phoneDark = () => true;
+    expect(s.kit.id, 'bubble-flip');
+    s.saveProfile((p) => p.shade = 'light');
+    expect(s.kit.id, 'bubble');
+    s.saveProfile((p) => p.style = 'matrix');
+    expect(s.kit.id, 'matrix-flip');
+    s.saveProfile((p) => p.shade = 'dark');
+    expect(s.kit.id, 'matrix');
+    s.dispose();
+  });
+
+  testWidgets('Profile asks for light, dark or as the phone is', (t) async {
+    phone(t, ratio: 1);
+    final s = (await t.runAsync(() => lookStore(allLooks.first)))!;
+    await t.pumpWidget(lookApp(s));
+    await settle(t);
+    await t.tap(find.text('Profile'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Light or dark'), 200);
+    await settle(t);
+    // The row says what is chosen.
+    expect(find.text('Light'), findsOneWidget);
+    for (final (choice, shade, id) in const [
+      ('Dark', 'dark', 'bubble-flip'),
+      ('Follow the phone', null, 'bubble'),
+      ('Light', 'light', 'bubble'),
+    ]) {
+      await t.tap(find.text('Light or dark'));
+      await settle(t);
+      await t.tap(find.text(choice).last);
+      await settle(t);
+      expect(s.profile.shade, shade);
+      expect(s.kit.id, id);
+      expect(find.text(choice), findsOneWidget, reason: 'the sheet closed');
+      expect(t.takeException(), isNull);
+    }
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
+  });
+
   for (final kit in _looks) {
     group(kit.id, () {
       test('everything on it can be read', () {
@@ -317,7 +405,9 @@ void main() {
     if (allLooks.length > 1) {
       await t.fling(find.byType(LookChooser), const Offset(-200, 0), 900);
       await settle(t);
-      expect(find.text(allLooks[1].name), findsOneWidget);
+      // Its name is under the card, and among the three above it.
+      expect(find.text(LookGroup.hacker.label), findsNWidgets(2));
+      expect(find.text('Hacker light'), findsNothing);
     }
     await t.binding.handlePopRoute();
     await settle(t, 1600);
@@ -335,7 +425,7 @@ void main() {
     await t.tap(find.bySemanticsLabel(shownLooks[1].name));
     await settle(t);
     expect(s.look, shownLooks[1]);
-    await t.binding.handlePopRoute();
+    await t.tap(find.byTooltip('Close colours'));
     await settle(t);
     await t.tap(find.text('Chats').last);
     await settle(t);
@@ -347,7 +437,7 @@ void main() {
 
     await t.tap(find.byIcon(Icons.expand_more_rounded));
     await settle(t);
-    await t.tap(find.text(allLooks.last.group.label));
+    await t.tap(find.text(allLooks.last.group.label).first);
     await settle(t, 1600);
     await t.tapAt(const Offset(195, 400));
     await settle(t, 1600);

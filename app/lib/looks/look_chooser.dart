@@ -15,6 +15,7 @@ import 'look_swipe.dart';
 
 /// The screen shrinks to a card and the other looks lie beside it: swipe, and
 /// tap the one you want. Every card is the real Chats screen with your chats.
+/// Dark or light is not chosen here, but in Profile.
 Future<void> showLooks(BuildContext context) =>
     Navigator.of(context).push<void>(
       PageRouteBuilder(
@@ -34,7 +35,9 @@ class LookChooser extends StatefulWidget {
 class _LookChooserState extends State<LookChooser>
     with TickerProviderStateMixin, LookSwipe {
   late final _store = StoreScope.read(context);
-  late final int _was = allLooks.indexOf(_store.kit);
+  @override
+  late final kits = looksFor(dark: _store.dark);
+  late final int _was = kits.indexOf(_store.kit);
 
   @override
   int get firstLook => _was;
@@ -67,9 +70,9 @@ class _LookChooserState extends State<LookChooser>
     setState(() => _leaving = true);
     if (use) {
       Haptics.play(Haptic.tap);
-      final kit = allLooks[near];
+      final kit = kits[near];
       _store.saveProfile((p) {
-        p.style = kit.id;
+        p.style = kit.family;
       });
       go(near);
     } else {
@@ -103,7 +106,7 @@ class _LookChooserState extends State<LookChooser>
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final safe = MediaQuery.paddingOf(context);
-    final kit = allLooks[near];
+    final kit = kits[near];
     final ink = kit.room.computeLuminance() > .4
         ? const Color(0xFF111111)
         : Colors.white;
@@ -135,13 +138,15 @@ class _LookChooserState extends State<LookChooser>
                   Semantics(
                     container: true,
                     button: true,
-                    label: 'Use ${kit.name}',
-                    value: '${near + 1} of ${allLooks.length}',
-                    increasedValue: near == allLooks.length - 1
+                    label: 'Use ${kit.group.label}',
+                    value: '${near + 1} of ${kits.length}',
+                    increasedValue: near == kits.length - 1
                         ? null
-                        : allLooks[near + 1].name,
-                    decreasedValue: near == 0 ? null : allLooks[near - 1].name,
-                    onIncrease: near == allLooks.length - 1
+                        : kits[near + 1].group.label,
+                    decreasedValue: near == 0
+                        ? null
+                        : kits[near - 1].group.label,
+                    onIncrease: near == kits.length - 1
                         ? null
                         : () => go(near + 1),
                     onDecrease: near == 0 ? null : () => go(near - 1),
@@ -167,7 +172,7 @@ class _LookChooserState extends State<LookChooser>
                         fit: StackFit.expand,
                         clipBehavior: Clip.none,
                         children: [
-                          for (final (i, k) in allLooks.indexed)
+                          for (final (i, k) in kits.indexed)
                             if ((at.value - i).abs() < 1.7)
                               Transform(
                                 key: ValueKey(k.id),
@@ -235,13 +240,13 @@ class _LookChooserState extends State<LookChooser>
       children: [
         const SizedBox(width: 8),
         for (final g in LookGroup.values)
-          if (allLooks.any((k) => k.group == g))
+          if (kits.any((k) => k.group == g))
             Semantics(
               button: true,
               selected: g == kit.group,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => go(allLooks.indexWhere((k) => k.group == g)),
+                onTap: () => go(kits.indexWhere((k) => k.group == g)),
                 child: Container(
                   height: 48,
                   alignment: Alignment.center,
@@ -273,43 +278,24 @@ class _LookChooserState extends State<LookChooser>
     ),
   );
 
-  Widget _below(LookKit kit, Color ink) {
-    final here = allLooks.where((k) => k.group == kit.group).toList();
-    return Column(
-      children: [
-        ExcludeSemantics(
-          child: SizedBox(
-            height: 38,
-            child: FittedBox(
-              child: Text(kit.name, style: kit.nameStyle.copyWith(color: ink)),
+  Widget _below(LookKit kit, Color ink) => Column(
+    children: [
+      ExcludeSemantics(
+        child: SizedBox(
+          height: 38,
+          child: FittedBox(
+            child: Text(
+              kit.group.label,
+              style: kit.nameStyle.copyWith(color: ink),
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        ExcludeSemantics(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (here.length > 1)
-                for (final k in here)
-                  Container(
-                    width: 7,
-                    height: 7,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      color: ink.withValues(alpha: k == kit ? 1 : .4),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-            ],
-          ),
-        ),
-        const Spacer(),
-        Text(
-          'Tap the card to use it',
-          style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 14.5),
-        ),
-      ],
-    );
-  }
+      ),
+      const Spacer(),
+      Text(
+        'Tap the card to use it',
+        style: TextStyle(color: ink.withValues(alpha: .85), fontSize: 14.5),
+      ),
+    ],
+  );
 }

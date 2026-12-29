@@ -18,12 +18,20 @@ import kotlin.concurrent.thread
 object StickerImport {
     const val PICK = 42
     private const val MOST = 60
+
+    /** Pack files that are read from one choice. The app says so, see Store.importStickers. */
+    private const val PACKS = 5
     private const val PICTURE = 10_000_000
+    private const val PACK = 32_000_000
     private const val VOICE = 3_000_000
     private const val VOICES = 20_000_000
     private val sounds = setOf("mp3", "ogg", "opus", "m4a", "aac", "wav")
     private var waiting: MethodChannel.Result? = null
     private var shared: List<Uri> = emptyList()
+
+    /** What was chosen last, for [read]. */
+    private var held: List<Uri> = emptyList()
+    @Volatile private var packs = 0
 
     fun pick(screen: Activity?, result: MethodChannel.Result) {
         waiting?.success(null)
@@ -49,20 +57,32 @@ object StickerImport {
         val result = waiting ?: return
         waiting = null
         if (data == null) return result.success(null)
-        read(app, uris(data), result)
+        keep(app, uris(data), result)
     }
 
     /** Kept until the app asks, which may be after it has started. */
     fun hold(from: Intent) {
         @Suppress("DEPRECATION")
         shared = from.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.toList()
-            ?: listOfNotNull(from.getParcelableExtra(Intent.EXTRA_STREAM))
+            ?: listOfNotNull(from.getParcelableExtra(Intent.EXTRA_STREAM) ?: from.data)
     }
 
     fun takeShared(app: Context, result: MethodChannel.Result) {
         val these = shared
         shared = emptyList()
-        read(app, these, result)
+        keep(app, these, result)
+    }
+
+    /**
+     * Answers how many files there are. The app then asks for them one at a
+     * time with [read]: all of them in one answer can be more than fits in
+     * memory, and that ended the app.
+     */
+    private fun keep(app: Context, uris: List<Uri>, result: MethodChannel.Result) {
+        // Only what other apps offer. Never a path into this app's own files.
+        held = uris.filter { foreign(app, it) }.take(MOST)
+        packs = 0
+        result.success(held.size)
     }
 
     private fun uris(data: Intent?): List<Uri> {
@@ -70,25 +90,35 @@ object StickerImport {
         return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
     }
 
-    private fun read(app: Context, uris: List<Uri>, result: MethodChannel.Result) = thread {
-        val packs = mutableListOf<Map<String, Any>>()
-        val single = mutableListOf<ByteArray>()
-        // Only what other apps offer. Never a path into this app's own files.
-        for (uri in uris.filter { foreign(app, it) }.take(MOST)) {
-            try {
-                val bytes = app.contentResolver.openInputStream(uri)?.use { limited(it, PICTURE) } ?: continue
-                if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
-                    packs += unpack(bytes, name(app, uri))
-                } else {
-                    single += bytes
-                }
-            } catch (e: Exception) {
-                continue // gone, or not ours to read
+    /** One of the files: a pack with its name, or a picture under no name. Null when it cannot be read. */
+    fun read(app: Context, index: Int, result: MethodChannel.Result) {
+        val uri = held.getOrNull(index)
+        if (index >= held.size - 1) held = emptyList()
+        if (uri == null) return result.success(null)
+        thread {
+            val answer = try {
+                one(app, uri)
+            } catch (e: Throwable) {
+                null // gone, not ours to read, or too much for this phone's memory
             }
+            Handler(Looper.getMainLooper()).post { result.success(answer) }
         }
-        if (single.isNotEmpty()) packs += mapOf("name" to "", "files" to single)
-        Handler(Looper.getMainLooper()).post { result.success(packs) }
     }
+
+    private fun one(app: Context, uri: Uri): Map<String, Any>? {
+        val bytes = app.contentResolver.openInputStream(uri)?.use { limited(it, PACK) } ?: return null
+        if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            val file = name(app, uri)
+            // Named but empty: the app counts it as left out.
+            if (packs >= PACKS) return mapOf("name" to title(file), "files" to emptyList<ByteArray>())
+            packs++
+            return unpack(bytes, file)
+        }
+        return if (bytes.size > PICTURE) null else mapOf("name" to "", "files" to listOf(bytes))
+    }
+
+    /** Never empty, which would stand for a single picture. */
+    private fun title(file: String): String = file.substringBeforeLast('.').trim().ifEmpty { "Stickers" }
 
     /** Android also takes `0@name` for a name, so what is before the @ does not count. */
     fun foreign(app: Context, uri: Uri): Boolean =
@@ -99,7 +129,7 @@ object StickerImport {
      * with the name of a picture is its voice: hi.webp and hi.mp3.
      */
     private fun unpack(zip: ByteArray, file: String): Map<String, Any> {
-        var title = file.substringBeforeLast('.')
+        var title = title(file)
         val pictures = mutableListOf<Pair<String, ByteArray>>()
         val voices = mutableMapOf<String, ByteArray>()
         var heard = 0
@@ -110,7 +140,7 @@ object StickerImport {
                 val leaf = e.name.substringAfterLast('/').lowercase()
                 val stem = leaf.substringBeforeLast('.')
                 when {
-                    leaf == "title.txt" -> limited(z, 400)?.let { title = String(it).trim() }
+                    leaf == "title.txt" -> limited(z, 400)?.let { title = String(it).trim().ifEmpty { title } }
                     // The tray picture is a small copy of one of the others.
                     leaf.startsWith("tray") -> {}
                     leaf.endsWith(".webp") || leaf.endsWith(".png") || leaf.endsWith(".gif") ->

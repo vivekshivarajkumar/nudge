@@ -470,8 +470,9 @@ void main() {
     await line.onGroup(c.group!.me, ravi, {'o': 'react', 'i': m.id, 'e': '👍'});
     t.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-    for (final style in allLooks.map((k) => k.id)) {
-      store.saveProfile((p) => p.style = style);
+    for (final kit in allLooks) {
+      final style = kit.id;
+      store.saveProfile((p) => p.wear(kit));
       for (final page in [ChatScreen(c), GroupPage(c)]) {
         await show(t, page);
         expect(t.takeException(), isNull, reason: '$style $page');

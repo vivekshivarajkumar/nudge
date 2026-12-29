@@ -62,9 +62,32 @@ extension ClearBars on SystemUiOverlayStyle {
   );
 }
 
-class ChatApp extends StatelessWidget {
+class ChatApp extends StatefulWidget {
   final Store store;
   const ChatApp(this.store, {super.key});
+
+  @override
+  State<ChatApp> createState() => _ChatAppState();
+}
+
+class _ChatAppState extends State<ChatApp> with WidgetsBindingObserver {
+  Store get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The phone went dark or light, which Profile may follow.
+  @override
+  void didChangePlatformBrightness() => store.phoneShadeChanged();
 
   @override
   Widget build(BuildContext context) => StoreScope(

@@ -56,10 +56,15 @@ class MainActivity : FlutterActivity() {
     /** Plugins are registered once, when the shared engine is made. */
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {}
 
-    /** Text shared from another app arrives as nudge://share, like an invite. */
+    /**
+     * Text shared from another app arrives as nudge://share, like an invite.
+     * Pictures and packs arrive as nudge://stickers, also a pack that was
+     * opened from a file manager.
+     */
     private fun asLink(from: Intent): Intent {
         val many = from.action == Intent.ACTION_SEND_MULTIPLE
-        if (many || from.action == Intent.ACTION_SEND && from.type?.startsWith("text/") != true) {
+        val opened = from.action == Intent.ACTION_VIEW && from.data?.scheme == "content"
+        if (many || opened || from.action == Intent.ACTION_SEND && from.type?.startsWith("text/") != true) {
             StickerImport.hold(from)
             return Intent(from).setAction(Intent.ACTION_VIEW).setData(Uri.parse("nudge://stickers"))
         }

@@ -100,6 +100,38 @@ void main() {
     expect(b['restarted'], '1');
   });
 
+  test('adds it up for the page in Advanced settings', () async {
+    final log = BatteryLog(file, account);
+    expect((await log.summary()).isEmpty, isTrue);
+    await log.tick(effort);
+    minutes += 30;
+    used += 250;
+    await log.tick((open: 4, all: 5, breaks: 1, sent: 6, got: 9));
+    final first = await log.summary();
+    final [row] = await rows(log);
+    int of(String name) => int.parse(row[name]!);
+    expect(first.length, const Duration(minutes: 30));
+    expect(first.down, 250);
+    expect(first.uah, of('cpu_uah') + of('wifi_uah') + of('mobile_uah'));
+    expect(first.uah, greaterThan(0));
+    expect(first.days, [first.uah]);
+    expect((first.connections, first.mailboxes), (4, 5));
+    expect((first.sent, first.got), (of('sent'), of('received')));
+    // Two more days, with something used only on the last one.
+    minutes += 1440;
+    await log.tick(effort);
+    minutes += 1440;
+    used += 100;
+    await log.tick(effort);
+    final later = await log.summary();
+    expect(later.length, const Duration(minutes: 2910));
+    expect(later.days, hasLength(3));
+    expect(later.days.first, first.uah);
+    expect(later.days[1], 0);
+    expect(later.days.last, later.uah - first.uah);
+    expect(later.down, 350);
+  });
+
   test('keeps a month', () async {
     final log = BatteryLog(file, account);
     await log.tick(effort);
