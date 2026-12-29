@@ -134,8 +134,21 @@ sends an empty answer after a while.
 
 This is a calculation for one conversation and a thief who changes nothing.
 `quantum-recovery.pv` asks ProVerif the same for any number of conversations and
-an attacker who changes packets until the copy. **It has not finished yet**: it
-ran for less than its time and gave no answer. `turning-keys.pv` has the proof
-for the turns alone, with the start of version 1.1.
+an attacker who changes packets until the copy, which comes after the first turn
+of the phone that started:
+
+| Question | Answer |
+|---|---|
+| Does what was sent before the copy stay secret, with the start and with the first turn? | true, true |
+| Can the thief read the next answer, made for a key it copied? | **false**, as expected |
+| Does the answer after that stay secret from a thief who only listens? | true |
+| Was what B opens after the check sent by A? | true |
+| Does the model get that far? | yes (`not event(BRecv4(...)) is false`) |
+
+To finish, the model derives keys from the secrets and the label only, counts
+names per conversation, and states which keys the thief never gets. The first two
+can only add attacks, so the answers hold for the full model too; ProVerif proves
+the third (26 statements) before it uses it. `python3 each.py quantum-recovery.pv
+1800` takes about 10 minutes.
 
 Everything under "What is not shown" above is not shown here either.

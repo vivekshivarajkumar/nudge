@@ -11,7 +11,7 @@ import 'bubble/bubble.dart';
 
 /// Who a look is for. The chooser shows them in this order.
 enum LookGroup {
-  social('Social'),
+  bubble('Bubble'),
   hacker('Hacker'),
   retro('Retro');
 

@@ -57,7 +57,7 @@ the other dark, and that both can be read.
 
 - The mark beside the name is the door to hidden chats. It stays there, opens
   the lock, and plainly shows `MarkMood.waiting`.
-- The light blue character is the logo of Bubble (shown as "Social") only. No characters elsewhere.
+- The light blue character is the logo of Bubble only. No characters elsewhere.
 - The little creatures are a picture somebody chose for one friend, like a photo. Every look shows them.
 - Nothing busy behind text. The tests check the contrast of plain colours, but
   not of drawings, so look at the pictures.

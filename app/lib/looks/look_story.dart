@@ -33,7 +33,7 @@ class LookStory extends StatelessWidget {
       'one missing comma',
       'classic',
     ),
-    LookGroup.social => (
+    LookGroup.bubble => (
       'Divya',
       'The reel crossed 10k!!',
       'Told you!',

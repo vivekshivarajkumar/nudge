@@ -170,7 +170,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       onTap: _tapMascot,
                     ),
                     Expanded(
-                      flex: colours ? 0 : 1,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -185,10 +184,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ],
                       ),
                     ),
-                    if (colours)
-                      Expanded(child: ColourStrip(skin.kit.colours))
-                    else
-                      const SizedBox(width: 10),
+                    const SizedBox(width: 10),
+                    if (colours) ...[
+                      ColourButton(skin.kit.colours),
+                      const SizedBox(width: 6),
+                    ],
                     RoundButton.onColor(
                       Cute.group,
                       tooltip: 'New group',

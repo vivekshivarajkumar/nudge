@@ -71,6 +71,18 @@ Steps _push(Widget Function(Store s) page) => (t, s) async {
 /// in [oneLook] with the reason. looks_test.dart fails until it does.
 final lookScreens = <String, (List<String> classes, Steps go)>{
   'chats': (['ChatsScreen'], (t, s) async {}),
+  // The sheet with the colours of the look. Looks without colours have no
+  // button, and show Chats as it is.
+  'colours': (
+    [],
+    (t, s) async {
+      final open = find.byTooltip('Colours');
+      if (open.evaluate().isEmpty) return;
+      await t.tap(open);
+      await settle(t);
+      expect(find.text('Colours'), findsOneWidget);
+    },
+  ),
   'lock': (
     [],
     (t, s) async {

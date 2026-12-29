@@ -40,7 +40,7 @@ Every ID is a new one, so older versions cannot write to 3.0.0 and it cannot rea
 | One order for everybody (2.3.0) | a message that was stuck while others wrote; one member who gets it late; clocks that are hours wrong; restarts; locked chats; random failures on three phones | [6](../app/test/order_test.dart), [locked chats](../app/test/vault_test.dart), [screen](../app/test/app_test.dart) |
 | [Battery report](../app/lib/core/battery.dart) | a row every half hour, restarts, a month at most, locked on the phone, no IDs in it | [6](../app/test/battery_test.dart) |
 
-The whole app suite is 598 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
+The whole app suite is 605 tests, and all of them pass. There were 770 before three of the six themes were removed, because every theme is tested on every screen. They run on a computer, with a real server and real connections.
 
 **Tried on an Android emulator**
 

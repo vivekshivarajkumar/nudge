@@ -28,6 +28,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nudge/looks/colours.dart';
 import 'package:flutter/services.dart';
 import 'package:nudge/chats/pattern_lock.dart';
 import 'package:nudge/core/phone.dart';
@@ -1430,14 +1431,20 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Log out'), findsOneWidget);
-    // The colours are in the header, before the button for a new group.
+    // The colours open from the header, before the button for a new group.
     await t.tap(find.text('Chats'));
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(s.profile.look, isNot(2));
+    await t.tap(find.byTooltip('Colours'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
     await t.tap(find.bySemanticsLabel('Mojito'));
     await t.pump(const Duration(seconds: 1));
     expect(s.profile.look, 2);
+    await t.binding.handlePopRoute();
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
     expect(find.byType(LookChooser), findsNothing);
     // Tapping Chats again shows the looks, and leaves the colour alone.
     await t.tap(find.text('Chats'));
@@ -2635,8 +2642,41 @@ void main() {
     }
     expect(
       {for (final k in allLooks) k.group.label},
-      {'Social', 'Hacker', 'Retro'},
+      {'Bubble', 'Hacker', 'Retro'},
     );
+  });
+
+  testWidgets('the colours of Bubble open in a sheet from one button', (
+    t,
+  ) async {
+    final s = (await t.runAsync(() => makeStore(samples: false)))!;
+    s.saveProfile((p) => p.style = 'bubble');
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(
+          theme: buildTheme(Skin.light),
+          home: Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(ColourSheet), findsNothing);
+    expect(find.byTooltip('New group'), findsOneWidget);
+    await t.tap(find.byTooltip('Colours'));
+    await t.pumpAndSettle();
+    expect(find.byType(ColourSheet), findsOneWidget);
+    // A tap changes the app at once, and the sheet stays open.
+    final other = s.kit.colours.firstWhere((l) => l.name != s.look.name);
+    await t.tap(find.bySemanticsLabel(other.name).last);
+    await t.pumpAndSettle();
+    expect(s.look.name, other.name);
+    expect(find.byType(ColourSheet), findsOneWidget);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.byType(ColourSheet), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets('Chats shows news before what still waits', (t) async {

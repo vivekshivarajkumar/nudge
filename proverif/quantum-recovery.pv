@@ -11,7 +11,19 @@
    group in place of the one in the link. Whoever only reads there sends an empty
    answer after a while, which is a turn like any other.
 
-   Run:  proverif quantum-recovery.pv *)
+   To let ProVerif finish, three things are simpler than in quantum-link.pv.
+   None of them can hide an attack:
+   - The keys derived at the start, the check and each turn are made from the
+     secrets and the label only, not from the IDs, keys and ciphertexts of the
+     context. With fewer inputs, two derivations can only be equal more often,
+     so every attack on the full model is an attack on this one as well.
+   - Names are counted per conversation (new x[s]), which can likewise only
+     merge things that were apart.
+   - The secrecy assumptions at the end say which keys the thief never gets.
+     ProVerif proves each of them before it uses them.
+
+   Run:  proverif quantum-recovery.pv
+   or, each question on its own:  python3 each.py quantum-recovery.pv 1800 *)
 
 free c: channel.
 
@@ -36,10 +48,10 @@ fun mkid(epk, dpk, bitstring): id.
 
 (* HKDF. DH between the identities is not in here: the attacker could work it
    out, so nothing may rest on it. *)
-fun kStart(key, key, id, id, pkey, bitstring, bitstring): key.  (* ss, s, A, B, pk0, ct *)
+fun kStart(key, key, bitstring): key.     (* ss, s, label *)
 fun kName(key, key, bitstring): key.
-fun kTurn(key, key, pkey, bitstring, bitstring): key.
-fun kCheck(key, key, key, pkey, bitstring, pkey, bitstring, bitstring): key.
+fun kTurn(key, key, bitstring): key.      (* root key, ss, label *)
+fun kCheck(key, key, key, bitstring): key. (* root key, ss, ss of the check, label *)
 fun hmac(key, bitstring): key.
 const lRK, lCK, lHK, lNHKa, lNHKb, lNHK: bitstring [data].
 const one, two, nil: bitstring [data].
@@ -74,22 +86,22 @@ query a: id, b: id, m: bitstring; event(BRecv2(b, a, m)) ==> event(ASent2(a, b, 
 query a: id, b: id, m: bitstring; event(BRecv4(b, a, m)).
 
 let A(idB: id, hpk0: bitstring, s: key, p: channel) =
-  new pe: epk; new pm: dpk; new skw: skey;
-  let pkw = kempk(skw) in
+  new pe[s]: epk; new pm[s]: dpk; new skwA[s]: skey;
+  let pkw = kempk(skwA) in
   let idA = mkid(pe, pm, h(pk2b(pkw))) in
   out(c, (pe, pm, pkw));
   in(c, pk0: pkey);
   if h(pk2b(pk0)) = hpk0 then
-  new r0: coins;
+  new r0[s]: coins;
   let ss = kemss(pk0, r0) in
   let ct = kemct(pk0, r0) in
-  new sk1: skey;
+  new sk1[s]: skey;
   let pk1 = kempk(sk1) in
-  let rk = kStart(ss, s, idA, idB, pk0, ct, lRK) in
-  let ck = kStart(ss, s, idA, idB, pk0, ct, lCK) in
-  let hk = kStart(ss, s, idA, idB, pk0, ct, lHK) in
-  let nhks = kStart(ss, s, idA, idB, pk0, ct, lNHKa) in
-  let nhkr = kStart(ss, s, idA, idB, pk0, ct, lNHKb) in
+  let rk = kStart(ss, s, lRK) in
+  let ck = kStart(ss, s, lCK) in
+  let hk = kStart(ss, s, lHK) in
+  let nhks = kStart(ss, s, lNHKa) in
+  let nhkr = kStart(ss, s, lNHKb) in
   let name = aenc(kName(ss, s, ct), (pe, pm, h(pk2b(pkw))), i2b(idB)) in
   let hdr0 = aenc(hk, (pk2b(pk1), pk2b(pkw)), nil) in
   out(c, (ct, name, hdr0, aenc(MK(ck), m0, (i2b(idA), i2b(idB), ct, name, hdr0))));
@@ -97,39 +109,39 @@ let A(idB: id, hpk0: bitstring, s: key, p: channel) =
   in(c, (hdr1: bitstring, body1: bitstring));
   let (pk2b(pk2), ct1: bitstring, ctw: bitstring) = adec(nhkr, hdr1, nil) in
   let ss1 = decap(sk1, ct1) in
-  let ssw = decap(skw, ctw) in
-  let rk1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lRK) in
-  let ckr1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lCK) in
-  let nhkr1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lNHK) in
+  let ssw = decap(skwA, ctw) in
+  let rk1 = kCheck(rk, ss1, ssw, lRK) in
+  let ckr1 = kCheck(rk, ss1, ssw, lCK) in
+  let nhkr1 = kCheck(rk, ss1, ssw, lNHK) in
   let y1 = adec(MK(ckr1), body1, (i2b(idB), i2b(idA), hdr1)) in
   (* A turns *)
-  new r2: coins;
+  new r2[s]: coins;
   let ss2 = kemss(pk2, r2) in
   let ct2 = kemct(pk2, r2) in
-  new sk3: skey;
+  new sk3[s]: skey;
   let pk3 = kempk(sk3) in
-  let rk2 = kTurn(rk1, ss2, pk2, ct2, lRK) in
-  let cks2 = kTurn(rk1, ss2, pk2, ct2, lCK) in
-  let nhks2 = kTurn(rk1, ss2, pk2, ct2, lNHK) in
+  let rk2 = kTurn(rk1, ss2, lRK) in
+  let cks2 = kTurn(rk1, ss2, lCK) in
+  let nhks2 = kTurn(rk1, ss2, lNHK) in
   let hdr2 = aenc(nhks, (pk2b(pk3), ct2), nil) in
   event ASent2(idA, idB, m2);
   out(c, (hdr2, aenc(MK(cks2), m2, (i2b(idA), i2b(idB), hdr2))));
   (* A thief copies everything A still holds. Used keys are erased. *)
   phase 1;
-  out(c, (skw, s, sk3, rk2, nhks2, NEXT(cks2), NEXT(ckr1), nhkr, nhkr1));
+  out(c, (skwA, s, sk3, rk2, nhks2, NEXT(cks2), NEXT(ckr1), nhkr, nhkr1));
   (* From here the thief only listens. Packets go over p, which it cannot use,
      and each is also copied to it on c. *)
   in(p, (hdr3: bitstring, body3: bitstring));
   let (pk2b(pk4), ct3: bitstring) = adec(nhkr1, hdr3, nil) in
   let ss3 = decap(sk3, ct3) in
-  let rk3 = kTurn(rk2, ss3, pk3, ct3, lRK) in
-  let ckr3 = kTurn(rk2, ss3, pk3, ct3, lCK) in
+  let rk3 = kTurn(rk2, ss3, lRK) in
+  let ckr3 = kTurn(rk2, ss3, lCK) in
   let y3 = adec(MK(ckr3), body3, (i2b(idB), i2b(idA), hdr3)) in
-  new r4: coins;
+  new r4[s]: coins;
   let ss4 = kemss(pk4, r4) in
   let ct4 = kemct(pk4, r4) in
-  new sk5: skey;
-  let cks4 = kTurn(rk3, ss4, pk4, ct4, lCK) in
+  new sk5[s]: skey;
+  let cks4 = kTurn(rk3, ss4, lCK) in
   let hdr4 = aenc(nhks2, (pk2b(kempk(sk5)), ct4), nil) in
   let pkt4 = (hdr4, aenc(MK(cks4), m4, (i2b(idA), i2b(idB), hdr4))) in
   out(c, pkt4); out(p, pkt4).
@@ -140,44 +152,44 @@ let B(idB: id, sk0: skey, s: key, p: channel) =
   let ss = decap(sk0, ct) in
   let (pe: epk, pm: dpk, w: bitstring) = adec(kName(ss, s, ct), name, i2b(idB)) in
   let idA = mkid(pe, pm, w) in
-  let rk = kStart(ss, s, idA, idB, pk0, ct, lRK) in
-  let ck = kStart(ss, s, idA, idB, pk0, ct, lCK) in
-  let hk = kStart(ss, s, idA, idB, pk0, ct, lHK) in
-  let nhkr = kStart(ss, s, idA, idB, pk0, ct, lNHKa) in
-  let nhks = kStart(ss, s, idA, idB, pk0, ct, lNHKb) in
+  let rk = kStart(ss, s, lRK) in
+  let ck = kStart(ss, s, lCK) in
+  let hk = kStart(ss, s, lHK) in
+  let nhkr = kStart(ss, s, lNHKa) in
+  let nhks = kStart(ss, s, lNHKb) in
   let (pk2b(pk1), pk2b(pkw)) = adec(hk, hdr0, nil) in
   if w = h(pk2b(pkw)) then
   let y0 = adec(MK(ck), body0, (i2b(idA), i2b(idB), ct, name, hdr0)) in
-  new r1: coins;
+  new r1[s]: coins;
   let ss1 = kemss(pk1, r1) in
   let ct1 = kemct(pk1, r1) in
-  new rw: coins;
+  new rw[s]: coins;
   let ssw = kemss(pkw, rw) in
   let ctw = kemct(pkw, rw) in
-  new sk2: skey;
+  new sk2[s]: skey;
   let pk2 = kempk(sk2) in
-  let rk1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lRK) in
-  let cks1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lCK) in
-  let nhks1 = kCheck(rk, ss1, ssw, pk1, ct1, pkw, ctw, lNHK) in
+  let rk1 = kCheck(rk, ss1, ssw, lRK) in
+  let cks1 = kCheck(rk, ss1, ssw, lCK) in
+  let nhks1 = kCheck(rk, ss1, ssw, lNHK) in
   let hdr1 = aenc(nhks, (pk2b(pk2), ct1, ctw), nil) in
   out(c, (hdr1, aenc(MK(cks1), nil, (i2b(idB), i2b(idA), hdr1))));
   (* A has turned *)
   in(c, (hdr2: bitstring, body2: bitstring));
   let (pk2b(pk3), ct2: bitstring) = adec(nhkr, hdr2, nil) in
   let ss2 = decap(sk2, ct2) in
-  let rk2 = kTurn(rk1, ss2, pk2, ct2, lRK) in
-  let ckr2 = kTurn(rk1, ss2, pk2, ct2, lCK) in
-  let nhkr2 = kTurn(rk1, ss2, pk2, ct2, lNHK) in
+  let rk2 = kTurn(rk1, ss2, lRK) in
+  let ckr2 = kTurn(rk1, ss2, lCK) in
+  let nhkr2 = kTurn(rk1, ss2, lNHK) in
   let y2 = adec(MK(ckr2), body2, (i2b(idA), i2b(idB), hdr2)) in
   event BRecv2(idB, idA, y2);
   phase 1;
-  new r3: coins;
+  new r3[s]: coins;
   let ss3 = kemss(pk3, r3) in
   let ct3 = kemct(pk3, r3) in
-  new sk4: skey;
+  new sk4[s]: skey;
   let pk4 = kempk(sk4) in
-  let rk3 = kTurn(rk2, ss3, pk3, ct3, lRK) in
-  let cks3 = kTurn(rk2, ss3, pk3, ct3, lCK) in
+  let rk3 = kTurn(rk2, ss3, lRK) in
+  let cks3 = kTurn(rk2, ss3, lCK) in
   let hdr3 = aenc(nhks1, (pk2b(pk4), ct3), nil) in
   let pkt3 = (hdr3, aenc(MK(cks3), m3, (i2b(idB), i2b(idA), hdr3))) in
   out(c, pkt3); out(p, pkt3);
@@ -185,9 +197,27 @@ let B(idB: id, sk0: skey, s: key, p: channel) =
   in(p, (hdr4: bitstring, body4: bitstring));
   let (pk2b(pk5), ct4: bitstring) = adec(nhkr2, hdr4, nil) in
   let ss4 = decap(sk4, ct4) in
-  let ckr4 = kTurn(rk3, ss4, pk4, ct4, lCK) in
+  let ckr4 = kTurn(rk3, ss4, lCK) in
   let y4 = adec(MK(ckr4), body4, (i2b(idA), i2b(idB), hdr4)) in
   event BRecv4(idB, idA, y4).
+
+(* Keys that the thief never gets, and those it gets only with the copy.
+   ProVerif proves these first. *)
+not attacker(new sk0) phase 1.
+not attacker(new r0) phase 1.
+not attacker(new sk1) phase 1.
+not attacker(new r2) phase 1.
+not attacker(new r4) phase 1.
+not attacker(new sk5) phase 1.
+not attacker(new r1) phase 1.
+not attacker(new rw) phase 1.
+not attacker(new sk2) phase 1.
+not attacker(new r3) phase 1.
+not attacker(new sk4) phase 1.
+not attacker(new s) phase 0.
+not attacker(new skwA) phase 0.
+not attacker(new sk3) phase 0.
+not attacker(new skw) phase 0.
 
 process
   ! (
