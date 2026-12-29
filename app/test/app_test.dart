@@ -49,6 +49,7 @@ import 'package:nudge/chats/theme_art.dart';
 import 'package:nudge/chats/friend_page.dart';
 import 'package:nudge/chats/nudge_fight.dart';
 import 'package:nudge/chats/reactions.dart';
+import 'package:nudge/chats/reply.dart';
 import 'package:nudge/faces/face.dart';
 import 'package:nudge/faces/face_picker.dart';
 import 'package:nudge/faces/photo.dart';
@@ -1489,6 +1490,171 @@ void main() {
       expect(now.visibleChats, isEmpty);
     },
   );
+
+  test('individual blur survives restart and stays off the wire', () async {
+    final s = await makeStore(samples: false);
+    final c = s.addFriend(inviteOf(friendId))!;
+    final first = Message(MsgKind.sticker, 'mochi_4', mine: true);
+    final second = Message(MsgKind.sticker, first.body, mine: true);
+    c.messages.addAll([first, second]);
+    final before = Envelope.encode(first, 'Asha', firstFace);
+    s.toggleBlur(first);
+    expect(Envelope.encode(first, 'Asha', firstFace), before);
+    await s.settled();
+    final restored = await makeStore(fresh: false, samples: false);
+    final chat = restored.chatById(c.id)!;
+    expect(chat.message(first.id)!.blurred, isTrue);
+    expect(chat.message(second.id)!.blurred, isFalse);
+    restored.toggleBlur(chat.message(first.id)!);
+    await restored.settled();
+    final again = await makeStore(fresh: false, samples: false);
+    expect(again.chatById(c.id)!.message(first.id)!.blurred, isFalse);
+    again.dispose();
+    restored.dispose();
+    s.dispose();
+  });
+
+  testWidgets('blur a single sticker, keep its twin visible and undo', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(410, 950);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final s = await makeStore(samples: false);
+    final c = s.addFriend(inviteOf(friendId))!;
+    final first = Message(MsgKind.sticker, 'mochi_4', mine: false);
+    final second = Message(MsgKind.sticker, first.body, mine: true);
+    final reply = Message(MsgKind.text, 'hello', mine: true, reply: first.id);
+    c.messages.addAll([first, second, reply]);
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(s.skin), home: ChatScreen(c)),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    final blur = find.byTooltip('Blur this message');
+    final reveal = find.byTooltip('Unblur this message');
+    final received = find.byKey(ValueKey(first.id));
+    final button = find.descendant(of: received, matching: blur);
+    expect(blur, findsNWidgets(2));
+    expect(t.getSize(button).shortestSide, greaterThanOrEqualTo(44));
+    final quote = find.descendant(
+      of: find.byType(Quote),
+      matching: find.byType(StickerView),
+    );
+    expect(quote, findsOneWidget);
+    await t.tap(button);
+    await t.pump(const Duration(milliseconds: 350));
+    expect(first.blurred, isTrue);
+    expect(second.blurred, isFalse);
+    expect(reply.blurred, isFalse);
+    expect(reveal, findsOneWidget);
+    expect(blur, findsOneWidget);
+    expect(quote, findsNothing);
+    expect(
+      find.descendant(
+        of: received,
+        matching: find.byWidgetPredicate(
+          (w) => w is Opacity && w.opacity == 0 && w.child is StickerView,
+        ),
+      ),
+      findsOneWidget,
+    );
+    // The blurred art deliberately ignores touches, even at its centre.
+    await t.tapAt(
+      t.getCenter(
+        find.descendant(of: received, matching: find.byType(StickerView)),
+      ),
+    );
+    await t.pump(const Duration(milliseconds: 550));
+    expect(find.text('Save sticker'), findsNothing);
+    await t.tap(reveal);
+    await t.pump(const Duration(milliseconds: 350));
+    expect(first.blurred, isFalse);
+    expect(first.myReaction, isNull);
+    expect(quote, findsOneWidget);
+    expect(blur, findsNWidgets(2));
+    final count = c.messages.length;
+    await t.tap(button);
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tap(button);
+    await t.pump(const Duration(milliseconds: 350));
+    expect(c.messages, hasLength(count), reason: 'no nudge');
+    expect(first.myReaction, isNull);
+    expect(first.blurred, isTrue);
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
+
+  testWidgets(
+    'a covered sticker follows every chat theme without revealing it',
+    (t) async {
+      final s = await makeStore(samples: false);
+      final c = s.addFriend(inviteOf(friendId))!;
+      final m = Message(MsgKind.sticker, 'orbs_laugh', mine: false);
+      c.messages.add(m);
+      s.toggleBlur(m);
+      await t.pumpWidget(
+        StoreScope(
+          store: s,
+          child: MaterialApp(theme: buildTheme(s.skin), home: ChatScreen(c)),
+        ),
+      );
+      for (final (index, theme) in chatThemes.indexed) {
+        s.setTheme(c, index);
+        await t.pump();
+        final cover = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is MessageCover,
+        );
+        final painter = t.widget<CustomPaint>(cover).painter! as MessageCover;
+        expect(painter.art, theme.art, reason: theme.name);
+        expect(m.blurred, isTrue);
+        expect(find.byTooltip('Unblur this message'), findsOneWidget);
+        expect(t.takeException(), isNull, reason: theme.name);
+      }
+      await t.pumpWidget(const SizedBox());
+      s.dispose();
+    },
+  );
+
+  testWidgets('only visual messages offer individual blur', (t) async {
+    final s = await makeStore(samples: false);
+    final c = s.addFriend(inviteOf(friendId))!;
+    await t.pumpWidget(
+      StoreScope(
+        store: s,
+        child: MaterialApp(theme: buildTheme(s.skin), home: ChatScreen(c)),
+      ),
+    );
+    for (final (kind, body, visual) in [
+      (MsgKind.text, 'Hello', false),
+      (MsgKind.text, '😂', true),
+      (MsgKind.text, 'https://giphy.com/gifs/hello-abc123', true),
+      (MsgKind.text, 'https://youtu.be/dQw4w9WgXcQ', true),
+      (MsgKind.words, 'party|hello', true),
+      (MsgKind.nudge, '', false),
+    ]) {
+      final m = Message(kind, body, mine: true);
+      c.messages
+        ..clear()
+        ..add(m);
+      s.saveProfile((p) => p.name = 'Asha');
+      await t.pump();
+      expect(
+        find.byTooltip('Blur this message'),
+        visual ? findsOneWidget : findsNothing,
+        reason: body,
+      );
+      if (visual) {
+        await t.tap(find.byTooltip('Blur this message'));
+        await t.pump(const Duration(milliseconds: 350));
+        expect(m.blurred, isTrue);
+      }
+    }
+    await t.pumpWidget(const SizedBox());
+    s.dispose();
+  });
 
   testWidgets('chat sends a sticker, a nudge and text', (t) async {
     final s = await makeStore();

@@ -132,6 +132,11 @@ class Message {
   String? _doubt;
   set doubt(String? v) => _change(_doubt != v, _doubt = v);
 
+  /// Display choice for this copy only. Never included in a sent message.
+  bool get blurred => _blurred;
+  bool _blurred;
+  set blurred(bool value) => _change(_blurred != value, _blurred = value);
+
   /// Emojis of the others in a group, by who put them there.
   Map<String, String> get reactions => _reactions;
   Map<String, String> _reactions;
@@ -196,6 +201,7 @@ class Message {
     String? id,
     this.reply,
     this.from,
+    this._blurred = false,
     this._reactions = const {},
     this._myReaction,
     this._theirReaction,
@@ -242,6 +248,7 @@ class Message {
     'id': id,
     if (reply != null) 'q': reply,
     'fr': ?from,
+    if (blurred) 'blur': true,
     if (reactions.isNotEmpty) 'es': reactions,
     'e': ?myReaction,
     'f': ?theirReaction,
@@ -266,6 +273,7 @@ class Message {
     id: j['id'],
     reply: j['q'],
     from: j['fr'],
+    blurred: j['blur'] == true,
     reactions: Map<String, String>.from(j['es'] ?? const {}),
     myReaction: j['e'],
     theirReaction: j['f'],

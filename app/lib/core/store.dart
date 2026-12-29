@@ -1930,6 +1930,11 @@ class Store extends ChangeNotifier {
     _commit();
   }
 
+  void toggleBlur(Message message) {
+    message.blurred = !message.blurred;
+    _commit();
+  }
+
   /// Puts an emoji on a message, or takes it off when [emoji] is empty.
   void react(Chat c, Message m, String emoji) {
     m.myReaction = emoji.isEmpty ? null : emoji;

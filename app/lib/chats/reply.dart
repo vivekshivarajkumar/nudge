@@ -115,6 +115,7 @@ class Quote extends StatelessWidget {
                   TextSpan(
                     children: emojiSpans(switch (m?.kind) {
                       null => 'This message was deleted',
+                      _ when m?.blurred == true => 'Blurred message',
                       MsgKind.nudge => 'Heart nudge',
                       MsgKind.sticker => 'Sticker',
                       _ => Alerts.describe(m!),
@@ -127,13 +128,13 @@ class Quote extends StatelessWidget {
               ],
             ),
           ),
-          if (m?.kind == MsgKind.added) ...[
+          if (m?.kind == MsgKind.added && !m!.blurred) ...[
             const SizedBox(width: 10),
-            AddedSticker(m!.body, size: 40),
+            AddedSticker(m.body, size: 40),
           ],
-          if (m?.kind == MsgKind.sticker) ...[
+          if (m?.kind == MsgKind.sticker && !m!.blurred) ...[
             const SizedBox(width: 10),
-            StickerView(m!.body, size: 40),
+            StickerView(m.body, size: 40),
           ],
         ],
       ),

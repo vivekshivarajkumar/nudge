@@ -47,9 +47,9 @@ parts there are, add a part.
 
 ## Opposites
 
-People choose one of the families in the chooser. Whether they get it dark or
-light is a setting in Profile: light, dark, or as the phone is. `looksFor` in
-`all_looks.dart` gives the three looks for either.
+Tap a card or swipe up to choose a family. The app starts in light mode.
+The Dark mode switch in Profile applies to all families. `looksFor` in
+`all_looks.dart` gives the three looks for either setting.
 
 Every look comes twice. The opposite has the same shapes, icons, lettering and
 hearts with light and dark changed around, and nothing else. It is the same

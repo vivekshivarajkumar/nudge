@@ -234,6 +234,7 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   bool _canSave(Message m) =>
+      !m.blurred &&
       !chat.request &&
       !m.mine &&
       (m.kind == MsgKind.sticker ||
@@ -312,7 +313,7 @@ class _ChatScreenState extends State<ChatScreen>
       onReact: talk ? (e) => _store.react(chat, m, e) : null,
       actions: [
         if (talk) MessageAction(Icons.reply_rounded, 'Reply', () => _answer(m)),
-        if (m.kind == MsgKind.text)
+        if (m.kind == MsgKind.text && !m.blurred)
           MessageAction(Icons.copy_rounded, 'Copy', () {
             chat.hidden
                 ? Phone.copySecret(m.body)
@@ -749,6 +750,7 @@ class _MessageSearchState extends State<_MessageSearch> {
   String query = '';
 
   String content(Message m) => switch (m.kind) {
+    _ when m.blurred => '',
     MsgKind.text => m.body,
     MsgKind.words => wordsOf(m.body)?.$2 ?? '',
     _ => '',
@@ -1371,6 +1373,14 @@ class _Bubble extends StatelessWidget {
     final gif = text ? GiphyLink.find(m.body) : null;
     final video = text ? VideoLink.find(m.body) : null;
     final big = text && isBigEmoji(m.body);
+    final visual = switch (m.kind) {
+      MsgKind.sticker ||
+      MsgKind.named ||
+      MsgKind.added ||
+      MsgKind.words => true,
+      MsgKind.text => big || gif != null || video != null,
+      _ => false,
+    };
     final voice = m.kind == MsgKind.voice ? Voice.parse(m.body) : null;
     final bubble =
         m.kind == MsgKind.document ||
@@ -1410,15 +1420,22 @@ class _Bubble extends StatelessWidget {
           if (m.mine && !chat.isDemo) ...[
             const SizedBox(width: 4),
             if (identical(m, chat.lastRead)) ...[
-              Text(
-                chat.group == null ? 'Seen' : 'Seen by someone',
-                style: style.copyWith(color: seen, fontWeight: FontWeight.w700),
+              Flexible(
+                child: Text(
+                  chat.group == null ? 'Seen' : 'Seen by someone',
+                  style: style.copyWith(
+                    color: seen,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
               const SizedBox(width: 3),
             ] else if (!m.read && identical(m, chat.lastDelivered)) ...[
-              Text(
-                chat.group == null ? 'Delivered' : 'Delivered to someone',
-                style: style,
+              Flexible(
+                child: Text(
+                  chat.group == null ? 'Delivered' : 'Delivered to someone',
+                  style: style,
+                ),
               ),
               const SizedBox(width: 3),
             ],
@@ -1629,55 +1646,116 @@ class _Bubble extends StatelessWidget {
         : body;
     // On the corner that has no time on it.
     final chipLeft = bubble || m.mine;
+    final message = Builder(
+      builder: (here) => GestureDetector(
+        onTap: onSticker,
+        onDoubleTap: onLove,
+        onLongPress: () => onLongPress(() {
+          if (!here.mounted) return null;
+          final box = here.findRenderObject();
+          if (box is! RenderBox || !box.attached || !box.hasSize) {
+            return null;
+          }
+          return box.localToGlobal(Offset.zero) & box.size;
+        }),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            bubble
+                ? withName(body)
+                : Column(
+                    crossAxisAlignment: m.mine
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    children: [
+                      if (named) name,
+                      if (quote != null) quote,
+                      if (visual && m.blurred) _blurred(skin, body) else body,
+                      if (!visual) time(skin),
+                    ],
+                  ),
+            Positioned.fill(child: HeartBurst(m.id)),
+            if (reacted)
+              Positioned(
+                bottom: bubble ? -17 : -6,
+                left: chipLeft ? 10 : null,
+                right: chipLeft ? null : 4,
+                child: ReactionChip(
+                  m.myReaction,
+                  m.theirReaction,
+                  all: m.reactions.values,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    final side = m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     return Padding(
       padding: EdgeInsets.only(top: 4, bottom: reacted ? 20 : 4),
       child: Align(
         alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: Builder(
-          builder: (here) => GestureDetector(
-            onTap: onSticker,
-            onDoubleTap: onLove,
-            onLongPress: () => onLongPress(() {
-              if (!here.mounted) return null;
-              final box = here.findRenderObject();
-              if (box is! RenderBox || !box.attached || !box.hasSize) {
-                return null;
-              }
-              return box.localToGlobal(Offset.zero) & box.size;
-            }),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                bubble
-                    ? withName(body)
-                    : Column(
-                        crossAxisAlignment: m.mine
-                            ? CrossAxisAlignment.end
-                            : CrossAxisAlignment.start,
-                        children: [
-                          if (named) name,
-                          if (quote != null) quote,
-                          body,
-                          time(skin),
-                        ],
-                      ),
-                Positioned.fill(child: HeartBurst(m.id)),
-                if (reacted)
-                  Positioned(
-                    bottom: bubble ? -17 : -6,
-                    left: chipLeft ? 10 : null,
-                    right: chipLeft ? null : 4,
-                    child: ReactionChip(
-                      m.myReaction,
-                      m.theirReaction,
-                      all: m.reactions.values,
-                    ),
+        child: !visual
+            ? message
+            : Column(
+                crossAxisAlignment: side,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  message,
+                  // Keep the control outside the sticker's tap and reaction gestures.
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (m.mine) _blurButton(context),
+                      Flexible(child: time(skin)),
+                      if (!m.mine) _blurButton(context),
+                    ],
                   ),
-              ],
-            ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _blurButton(BuildContext context) {
+    void toggle() => StoreScope.read(context).toggleBlur(m);
+    return SizedBox.square(
+      dimension: 44,
+      // A quick second tap here must never send a nudge to the chat.
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        onDoubleTap: toggle,
+        child: IconButton(
+          tooltip: m.blurred ? 'Unblur this message' : 'Blur this message',
+          iconSize: 17,
+          color: m.blurred ? context.skin.accent : context.skin.muted,
+          icon: Icon(
+            m.blurred ? Icons.visibility_outlined : Icons.grid_view_rounded,
           ),
+          onPressed: toggle,
         ),
       ),
     );
   }
+
+  Widget _blurred(Skin skin, Widget body) => Semantics(
+    label: 'Blurred message',
+    excludeSemantics: true,
+    child: IgnorePointer(
+      child: TickerMode(
+        enabled: false,
+        child: ClipRRect(
+          borderRadius: skin.round(16),
+          child: CustomPaint(
+            painter: chatThemes[chat.theme % chatThemes.length].cover(
+              skin,
+              m.id,
+            ),
+            // Preserve the exact size without painting the original underneath.
+            child: Opacity(opacity: 0, child: body),
+          ),
+        ),
+      ),
+    ),
+  );
 }

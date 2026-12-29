@@ -461,6 +461,73 @@ final Map<ThemeArt, List<List<_Shape>>> _drawings = {
   ],
 };
 
+/// Opaque pattern derived from the wallpaper, independent of the hidden art.
+class MessageCover extends CustomPainter {
+  final ThemeArt? art;
+  final Color ink, paper;
+  final int seed;
+  const MessageCover(this.art, this.ink, this.paper, this.seed);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final random = Random(seed);
+    final colours = [
+      for (final amount in [.08, .18, .36, .58, .78])
+        Paint()..color = Color.lerp(paper, ink, amount)!,
+    ];
+    final theme = art;
+    final step = theme == null
+        ? 11
+        : theme.isHearts
+        ? 18
+        : 29;
+    final cols = max(1, (size.width / step).round());
+    final rows = max(1, (size.height / step).round());
+    final w = size.width / cols, h = size.height / rows;
+    final side = min(w, h);
+    canvas.drawRect(Offset.zero & size, colours.first);
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < cols; x++) {
+        final cell = Rect.fromLTWH(x * w, y * h, w, h);
+        if (theme == null) {
+          canvas.drawRect(cell, colours[random.nextInt(colours.length)]);
+          continue;
+        }
+        final level = 1 + random.nextInt(4);
+        final paint = colours[level];
+        if (theme.isHearts) {
+          final r = side * (.18 + level * .05);
+          if (theme == ThemeArt.dots) {
+            canvas.drawCircle(cell.center, r, paint);
+          } else {
+            canvas.drawPath(heartPath(cell.center, r), paint);
+          }
+          continue;
+        }
+        final drawings = _drawings[theme]!;
+        final symbol = drawings[(x + 2 * y) % drawings.length];
+        canvas.save();
+        canvas.translate(cell.center.dx, cell.center.dy);
+        canvas.scale(side / 40);
+        final line = _pen(paint.color, 1.8);
+        for (final (path, filled) in symbol) {
+          if (filled) canvas.drawPath(path, colours[1]);
+          canvas.drawPath(path, line);
+        }
+        canvas.restore();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(MessageCover old) =>
+      seed != old.seed ||
+      art != old.art ||
+      ink != old.ink ||
+      paper != old.paper;
+}
+
 /// Small drawings, faint enough to read over.
 class MotifPainter extends CustomPainter {
   final ThemeArt art;

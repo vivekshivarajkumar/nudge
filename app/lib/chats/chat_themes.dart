@@ -65,6 +65,10 @@ class ChatTheme {
          backdrop: header,
        );
 
+  /// Only the individual messages masked on this phone use this pattern.
+  MessageCover cover(Skin skin, String id) =>
+      MessageCover(art, skin.accent, page?.last ?? skin.card, id.hashCode);
+
   CustomPainter? painter(Skin skin) => switch (art) {
     null when page == null && skin.minimal => null,
     null => DoodlePainter(skin.ink.withValues(alpha: skin.isLight ? .06 : .08)),

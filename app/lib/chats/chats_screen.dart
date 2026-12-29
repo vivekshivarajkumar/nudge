@@ -613,8 +613,10 @@ class _ChatRow extends StatelessWidget {
         ? '${chat.author(m)}: '
         : '';
     final typing = StoreScope.of(context).isTyping(chat);
+    final preview = m?.blurred == true ? null : m;
     final text = switch (m?.kind) {
       _ when typing => 'typing…',
+      _ when m?.blurred == true => '${you}Blurred message',
       null => switch (chat.lastAt) {
         null => 'Say hi with a sticker',
         final at =>
@@ -675,17 +677,21 @@ class _ChatRow extends StatelessWidget {
               ),
             ),
             // Sticker first: the sticker itself is the preview.
-            if (m?.kind == MsgKind.added) ...[
+            if (preview?.kind == MsgKind.added) ...[
               const SizedBox(width: 8),
-              AddedSticker(m!.body, size: 40),
+              AddedSticker(preview!.body, size: 40),
             ],
-            if (m?.kind == MsgKind.named) ...[
+            if (preview?.kind == MsgKind.named) ...[
               const SizedBox(width: 8),
-              StickerView(m!.body.split('|').first, size: 40, caption: false),
+              StickerView(
+                preview!.body.split('|').first,
+                size: 40,
+                caption: false,
+              ),
             ],
-            if (m?.kind == MsgKind.sticker) ...[
+            if (preview?.kind == MsgKind.sticker) ...[
               const SizedBox(width: 8),
-              StickerView(m!.body, size: 40, caption: false),
+              StickerView(preview!.body, size: 40, caption: false),
             ],
             const SizedBox(width: 10),
             Column(
