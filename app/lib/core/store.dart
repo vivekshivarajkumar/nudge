@@ -21,6 +21,9 @@ import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart'
+    show ClearParameters, PreferencesFilter;
 
 import '../emoji/emoji_art.dart';
 import '../stickers/emoji_page.dart' show isOnlyEmoji;
@@ -55,6 +58,8 @@ import 'vault.dart';
 part 'store_groups.dart';
 part 'store_activity.dart';
 part 'store_messages.dart';
+
+enum FreshStep { artwork, keys, chats, files, finishing }
 
 class Store extends ChangeNotifier {
   final SharedPreferences _prefs;
@@ -332,8 +337,9 @@ class Store extends ChangeNotifier {
 
   /// Deletes the chats and friends from before. When the phone dies halfway,
   /// [mustBeginAgain] is still true and it can be done once more.
-  Future<void> beginAgain() => _move(() async {
+  Future<void> beginAgain({ValueChanged<FreshStep>? onStep}) => _move(() async {
     if (!_old) return;
+    onStep?.call(FreshStep.artwork);
     final gone = {
       ..._secretFiles,
       for (final c in _chats) ...[
@@ -342,11 +348,11 @@ class Store extends ChangeNotifier {
       ],
     };
     await _keepPersonalArt(gone);
+    onStep?.call(FreshStep.keys);
+    await _forgetOldKeys();
+    onStep?.call(FreshStep.chats);
     await _vault?.clear();
     await log.dropUnreadable();
-    for (final key in _prefs.getKeys().difference(_staying)) {
-      await _prefs.remove(key);
-    }
     // For everybody, whatever was there before. They read it on that screen.
     profile.activity.clear();
     profile.defaultHours = 24;
@@ -365,11 +371,44 @@ class Store extends ChangeNotifier {
       _old = true;
       rethrow;
     }
-    for (final file in gone) {
-      if (!_filesInUse.contains(file)) await files?.remove(file);
+    onStep?.call(FreshStep.files);
+    await files?.removeMany(gone.difference(_filesInUse));
+    onStep?.call(FreshStep.finishing);
+    // The chat log has already committed. A slow notification service must
+    // not leave the confirmation button disabled forever.
+    try {
+      await alerts?.clearAll().timeout(const Duration(seconds: 3));
+    } on Exception {
+      // A notification failure cannot undo a completed reset.
     }
-    await alerts?.clearAll();
   });
+
+  // Each individual remove on Android rewrites the preferences file. The
+  // legacy Flutter store can remove just these keys in one transaction.
+  Future<void> _forgetOldKeys() async {
+    final obsolete = _prefs.getKeys().difference(_staying);
+    if (obsolete.isEmpty) return;
+    const prefix = 'flutter.';
+    final filter = PreferencesFilter(
+      prefix: prefix,
+      allowList: {for (final key in obsolete) '$prefix$key'},
+    );
+    try {
+      final ok = await SharedPreferencesStorePlatform.instance
+          .clearWithParameters(ClearParameters(filter: filter));
+      if (!ok) throw StateError('Could not remove old keys');
+      await _prefs.reload();
+    } on UnimplementedError {
+      for (final key in obsolete) {
+        if (!await _prefs.remove(key)) {
+          throw StateError('Could not remove old key');
+        }
+      }
+    }
+    if (_prefs.getKeys().any(obsolete.contains)) {
+      throw StateError('Old keys remain');
+    }
+  }
 
   // The reset keeps the user's own art. Save it in fresh files when the
   // packet size changes. Retire originals only after the new profile commits.
@@ -626,8 +665,48 @@ class Store extends ChangeNotifier {
 
   /// For a link that works for one friend. Null when there is no connection to
   /// make one with.
-  Future<Invite?> newInvite({bool toShow = false, SeenAs? as}) async =>
-      (await transport?.freshInvite(toShow: toShow, as: as))?.on(server?.host);
+  Future<Invite?> newInvite({
+    bool toShow = false,
+    SeenAs? as,
+    bool Function()? cancelled,
+  }) async {
+    final hidden = profile.hideAddress;
+    if (hidden) {
+      // First use after setup can precede both the transport and Tor. Don't
+      // spend the invite's relay timeout waiting for the tunnel to start.
+      final clock = Stopwatch()..start();
+      var route = _road;
+      bool stale() =>
+          _over ||
+          _road != route ||
+          !profile.hideAddress ||
+          cancelled?.call() == true;
+      try {
+        await route.timeout(_torTime);
+        if (!stale() && Road.blocked) {
+          route = takeRoad();
+          await route.timeout(_torTime - clock.elapsed);
+        }
+      } on TimeoutException {
+        return null;
+      }
+      while (!Road.up) {
+        if (stale() ||
+            !Road.hidden ||
+            Road.blocked ||
+            clock.elapsed >= _torTime) {
+          return null;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (stale() || !Road.hidden) return null;
+    }
+    final line = transport;
+    if (line == null || cancelled?.call() == true) return null;
+    final made = await line.freshInvite(toShow: toShow, as: as);
+    if (line != transport || hidden != profile.hideAddress) return null;
+    return made?.on(server?.host);
+  }
 
   /// The name and picture you chose for this chat. Null when they get those in
   /// Profile.

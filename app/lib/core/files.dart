@@ -178,6 +178,17 @@ class Files {
     if (isId(id)) await _clean((name) => name.startsWith('$id.'));
   }
 
+  /// Reset can retire thousands of attachments. Scan the folder only once.
+  Future<void> removeMany(Set<String> ids) async {
+    if (ids.isEmpty) return;
+    await _clean((name) {
+      final dot = name.indexOf('.');
+      return dot == 32 &&
+          ids.contains(name.substring(0, dot)) &&
+          isId(name.substring(0, dot));
+    });
+  }
+
   /// Pieces of messages that are gone. New ones may still be waiting for the
   /// message itself.
   Future<void> tidy(Set<String> keep) => _clean(

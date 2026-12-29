@@ -10,7 +10,7 @@ import '../main.dart';
 import '../profile/log_out.dart' show warning;
 import '../widgets/common.dart';
 
-/// For phones with chats from before every ID stood for quantum-safe keys.
+/// For phones with chats from an incompatible version.
 /// Nothing is deleted, and nobody is contacted, until the button is tapped.
 class FreshStartScreen extends StatefulWidget {
   const FreshStartScreen({super.key});
@@ -19,25 +19,32 @@ class FreshStartScreen extends StatefulWidget {
 }
 
 class _FreshStartScreenState extends State<FreshStartScreen> {
-  var _busy = false, _failed = false;
+  FreshStep? _step;
+  bool get _busy => _step != null;
+  var _failed = false;
 
   Future<void> _begin() async {
+    if (_busy) return;
     final store = StoreScope.read(context);
     Haptics.play(Haptic.tap);
     setState(() {
-      _busy = true;
+      _step = FreshStep.artwork;
       _failed = false;
     });
     try {
-      await store.beginAgain();
+      await store.beginAgain(
+        onStep: (step) {
+          if (mounted) setState(() => _step = step);
+        },
+      );
+      store.goOnline();
     } catch (_) {
       if (!mounted) return;
       return setState(() {
-        _busy = false;
+        _step = null;
         _failed = true;
       });
     }
-    store.goOnline();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
@@ -52,6 +59,7 @@ class _FreshStartScreenState extends State<FreshStartScreen> {
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final storeReady = !StoreScope.of(context).mustBeginAgain;
     final text = TextStyle(color: skin.ink, fontSize: 16.5, height: 1.45);
     Widget line(IconData icon, String title, String about) => Padding(
       padding: const EdgeInsets.only(bottom: 18),
@@ -135,15 +143,39 @@ class _FreshStartScreenState extends State<FreshStartScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
-                          'That did not work. Is there room on your phone?',
+                          storeReady
+                              ? 'Setup finished. Reopen Nudge to continue.'
+                              : 'Setup paused. Check available space and try again.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: warning(context)),
                         ),
                       ),
-                    BigButton(
-                      _busy ? 'One moment…' : 'Delete old chats and start',
-                      onPressed: _busy ? null : _begin,
-                    ),
+                    if (_step case final step?) ...[
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          switch (step) {
+                            FreshStep.artwork =>
+                              'Keeping your picture and stickers…',
+                            FreshStep.keys => 'Removing old chat keys…',
+                            FreshStep.chats => 'Setting up new chats…',
+                            FreshStep.files => 'Removing old attachments…',
+                            FreshStep.finishing => 'Opening Nudge…',
+                          },
+                          textAlign: TextAlign.center,
+                          style: text,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(color: skin.accent),
+                      const SizedBox(height: 12),
+                    ] else
+                      BigButton(
+                        _failed && storeReady
+                            ? 'Open Nudge'
+                            : 'Delete old chats and start',
+                        onPressed: _begin,
+                      ),
                   ],
                 ),
               ),

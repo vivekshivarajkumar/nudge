@@ -59,7 +59,10 @@ class ScanFriendState extends State<ScanFriend> {
   Future<void> _make(Store store) async {
     if (_asking) return;
     _asking = true;
-    final made = await store.newInvite(toShow: true);
+    final made = await store.newInvite(
+      toShow: true,
+      cancelled: () => !mounted || _scanning,
+    );
     _asking = false;
     if (!mounted) return;
     if (made?.id != _mine?.id || _failed != (made == null)) {

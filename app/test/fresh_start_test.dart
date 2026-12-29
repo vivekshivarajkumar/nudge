@@ -18,12 +18,29 @@ import 'package:nudge/looks/all_looks.dart';
 import 'package:nudge/splash/fresh_start_screen.dart';
 import 'package:nudge/stickers/added.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart'
+    show ClearParameters;
 import 'package:sodium/sodium_sumo.dart';
 
 import 'store_kit.dart';
 
 final na = SodiumSumoInit.init() as SodiumSumo;
 const dots = [0, 1, 2, 5];
+
+class CountWrites extends InMemorySharedPreferencesStore {
+  CountWrites(super.data) : super.withData();
+  int batches = 0;
+  @override
+  Future<bool> clearWithParameters(ClearParameters parameters) {
+    batches++;
+    return super.clearWithParameters(parameters);
+  }
+
+  @override
+  Future<bool> remove(String key) =>
+      throw StateError('Unexpected individual removal');
+}
 
 class Line extends ChatTransport {
   @override
@@ -233,6 +250,45 @@ void main() {
       expect(await fresh.files!.part(sticker, 0), isNull);
     },
   );
+
+  test(
+    'one reset transaction removes 1000 keys and reports each stage',
+    () async {
+      await before();
+      final s = await start();
+      final backend = CountWrites({
+        ...await SharedPreferencesStorePlatform.instance.getAll(),
+        for (var i = 0; i < 1000; i++) 'flutter.mailbox.$i': 'old',
+      });
+      SharedPreferencesStorePlatform.instance = backend;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final steps = <FreshStep>[];
+      await s.beginAgain(onStep: steps.add);
+      expect(steps, FreshStep.values);
+      expect(backend.batches, 1);
+      expect(prefs.getKeys().where((k) => k.startsWith('mailbox.')), isEmpty);
+      expect(prefs.getString('server'), 'chat.example.com');
+      expect(prefs.containsKey(Vault.saved), isTrue);
+    },
+  );
+
+  test('bulk removal keeps other files, including shared artwork', () async {
+    final storage = Files(dir, me);
+    final gone = {for (var i = 0; i < 100; i++) newId()};
+    for (final id in gone) {
+      File('${dir.path}/$id.0').writeAsStringSync('part');
+      File('${dir.path}/$id.1.h').writeAsStringSync('part');
+    }
+    final keep = newId();
+    await storage.save(keep, Uint8List.fromList([1, 2, 3]));
+    final unrelated = File('${dir.path}/settings.txt')
+      ..writeAsStringSync('kept');
+    await storage.removeMany({...gone, 'settings'});
+    expect(dir.listSync(), hasLength(2));
+    expect(unrelated.existsSync(), isTrue);
+    expect(await storage.read(keep, 1), [1, 2, 3]);
+  });
 
   test('a phone that dies halfway is asked again', () async {
     await before();

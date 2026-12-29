@@ -282,6 +282,27 @@ void main() {
     await a.store.hideAddress(false);
   });
 
+  test('invites wait for Tor and cancellation creates no mailbox', () async {
+    final a = await person('Asha');
+    var percent = 30, cancelled = false;
+    Road.far = () => percent;
+    final route = a.store.hideAddress(true);
+    final invite = a.store.newInvite();
+    final abandoned = a.store.newInvite(cancelled: () => cancelled);
+    await route;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(a.boxes, isEmpty);
+    expect(came, isEmpty);
+    cancelled = true;
+    expect(await abandoned, isNull);
+    percent = 100;
+    expect(await invite, isNotNull);
+    expect(a.boxes, hasLength(1));
+    expect(came, isNotEmpty);
+    expect(came.toSet().difference(tunnel.out), isEmpty);
+    await a.store.hideAddress(false);
+  });
+
   test('Tor that cannot get through is said once, and it goes on', () async {
     final (far, enough) = (Road.far, Road.enough);
     addTearDown(() => (Road.far = far, Road.enough = enough));

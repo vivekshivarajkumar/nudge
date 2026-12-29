@@ -37,6 +37,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   audioplayers: ^6.8.1
   shared_preferences: ^2.5.6
+  shared_preferences_platform_interface: ^2.4.2
   path_provider: ^2.1.6
   crypto: ^3.0.8
   ffi: ^2.1.0 # for Tor, see lib/core/tor.dart

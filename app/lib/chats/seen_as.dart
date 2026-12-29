@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/haptics.dart';
 import '../core/identity.dart';
+import '../core/road.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 import '../faces/face.dart';
@@ -178,7 +179,11 @@ class _AskState extends State<_Ask> {
         _failed = false;
       });
       try {
-        invite = await StoreScope.read(context).newInvite(as: _as);
+        final route = ModalRoute.of(context);
+        invite = await StoreScope.read(context).newInvite(
+          as: _as,
+          cancelled: () => !mounted || route?.isCurrent != true,
+        );
       } on Exception {
         // Show the same retry action as an offline relay.
       }
@@ -223,12 +228,17 @@ class _AskState extends State<_Ask> {
           ),
           const SizedBox(height: 16),
           if (_failed)
-            const Text(
-              'Couldn’t create a link. Check your connection and try again.',
+            Text(
+              StoreScope.of(context).profile.hideAddress && !Road.up
+                  ? 'Tor couldn’t connect yet. Try again when it’s connected.'
+                  : 'Couldn’t create a link. Check your connection and try again.',
               textAlign: TextAlign.center,
             ),
           if (_creating)
-            const LinkProgress()
+            LinkProgress(
+              waitingForTor:
+                  StoreScope.of(context).profile.hideAddress && !Road.up,
+            )
           else
             BigButton(widget.button, onPressed: _confirm),
           TextButton(
@@ -242,7 +252,8 @@ class _AskState extends State<_Ask> {
 }
 
 class LinkProgress extends StatelessWidget {
-  const LinkProgress({super.key});
+  final bool waitingForTor;
+  const LinkProgress({super.key, this.waitingForTor = false});
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -257,7 +268,12 @@ class LinkProgress extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 2.5),
           ),
           const SizedBox(width: 12),
-          Flexible(child: Text('Creating link…', style: context.skin.rowTitle)),
+          Flexible(
+            child: Text(
+              waitingForTor ? 'Connecting through Tor…' : 'Creating link…',
+              style: context.skin.rowTitle,
+            ),
+          ),
         ],
       ),
     ),
