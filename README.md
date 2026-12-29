@@ -18,11 +18,11 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 4.0.3
+## Turning Keys 1.5 in Nudge 5.0.0
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/40) is Nudge 4.0.3, build 40. It requires a matching Turning Keys 1.5 relay. Updating from any earlier 4.0 release keeps your chats.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/41) is Nudge 5.0.0, build 41. It requires a matching Turning Keys 1.5 relay.
 
-**Upgrading from before 4.0?** Save anything you need before updating. You must confirm a fresh start on the phone, exchange new invitations and recreate groups. Old conversations, membership, verification and keys cannot be imported. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
+**Save anything important before updating, including from 4.x.** To continue in 5.0, you must confirm a fresh start on your phone. This permanently deletes old chats, including hidden chats, friends, groups and their keys. Your profile, theme and sticker packs stay. Everyone needs to update, exchange new invitations, recreate groups and verify contacts again. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
 ## What is Nudge?
 
@@ -76,6 +76,9 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 **Good to know**
 
+- Long-press your own sent text and choose **Edit**. You can edit up to 10 times within 24 hours. Tap **Edited** to see earlier versions. The history disappears with the message.
+- Tap the quote in a reply to jump to the original message.
+- Long-press a message and choose **Forward** to send a single copy. Check the destination and the name you will use before confirming.
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
 - Tap the down arrow beside Nudge to browse themes. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
@@ -89,7 +92,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 - **Contents:** messages, voice and pictures are encrypted on the phone with the [Nudge PQ Ratchet](#nudge-pq-ratchet), then sealed for the mailbox with libsodium. The server cannot read them.
 - **Quantum computers:** contents, IDs and the start of every chat use keys that are made against them, together with the ones used everywhere today. What still uses only today's keys is in [the known limits](docs/ratchet.md#known-limits).
-- **Your ID:** every friend and group knows you by a different ID, with a mailbox of its own. Two friends who compare them cannot tell that they know the same person.
+- **Your ID** changes with each direct chat and group. Within a group, each pair of members uses separate mailbox identities and keys at both ends. The group membership record lets members verify introductions and ownership changes.
 - **Who writes to whom:** phones hand in messages without signing in, so the server is not told the sender. It is not told either which mailboxes belong to one phone.
 - **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address only if that person turned off **Hide my IP address**, which sends everything through Tor. From that it can guess which mailboxes belong together and who is talking.
 - **Your link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
