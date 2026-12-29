@@ -28,12 +28,12 @@ List<GroupedChat> groupedChatRows(Store store, List<Chat> visible) {
       return bySize != 0 ? bySize : a.order.compareTo(b.order);
     });
   return [
-    for (final (index, section) in sections.indexed)
+    for (final section in sections)
       for (final (i, chat) in section.chats.indexed)
         (
           chat: chat,
           heading: i == 0
-              ? _Heading(section.person, section.chats.length, index)
+              ? _Heading(section.person, section.chats.length)
               : null,
           last: i == section.chats.length - 1,
         ),
@@ -42,66 +42,60 @@ List<GroupedChat> groupedChatRows(Store store, List<Chat> visible) {
 
 class _Heading extends StatelessWidget {
   final SeenAs? person;
-  final int count, index;
-  const _Heading(this.person, this.count, this.index);
+  final int count;
+  const _Heading(this.person, this.count);
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    const accents = [
-      Color(0xff8d76ed),
-      Color(0xff1ab69d),
-      Color(0xffef8b59),
-      Color(0xffd765a3),
-    ];
-    final color = skin.kit is BubbleKit
-        ? accents[index % accents.length]
-        : skin.accent;
+    final title = person?.name ?? 'Other chats';
+    final total = count == 1 ? '1 chat' : '$count chats';
     return Semantics(
       header: true,
+      label: '$title, $total',
+      excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 18, 6),
-        child: Row(
-          children: [
-            Container(
-              width: 4,
-              height: 20,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: skin.round(3),
-              ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Center(
+          child: Container(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              person == null ? 14 : 5,
+              5,
+              14,
+              5,
             ),
-            const SizedBox(width: 9),
-            if (person case final p?) ...[
-              skin.kit.picture(context, Person(p.face, p.name), 26),
-              const SizedBox(width: 8),
-            ],
-            Expanded(
-              child: Stack(
-                alignment: AlignmentDirectional.centerStart,
-                children: [
-                  Divider(color: color.withValues(alpha: .28), height: 1),
-                  ColoredBox(
-                    color: skin.page,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 10),
-                      child: Text(
-                        person?.name ?? 'Other chats',
-                        style: skin.rowTitle.copyWith(fontSize: 15),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
+            decoration: BoxDecoration(
+              color: skin.accent.withValues(alpha: skin.isLight ? .09 : .16),
+              borderRadius: skin.round(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (person case final p?) ...[
+                  skin.kit.picture(context, Person(p.face, p.name), 26),
+                  const SizedBox(width: 8),
                 ],
-              ),
+                Flexible(
+                  child: Text(
+                    title,
+                    style: skin.rowTitle.copyWith(fontSize: 15),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  width: 3,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: skin.accent.withValues(alpha: .60),
+                    borderRadius: skin.round(2),
+                  ),
+                ),
+                Text(total, style: skin.rowNote.copyWith(fontSize: 13)),
+              ],
             ),
-            const SizedBox(width: 10),
-            Text(
-              count == 1 ? '1 chat' : '$count chats',
-              style: skin.rowNote.copyWith(fontSize: 12, color: skin.muted),
-            ),
-          ],
+          ),
         ),
       ),
     );
