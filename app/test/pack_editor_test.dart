@@ -329,7 +329,11 @@ void main() {
     await show(t, s, const Scaffold(body: PacksScreen()));
     expect(find.byTooltip('Delete Pets'), findsNothing, reason: 'it is inside');
     expect(s.hiddenPacks, isEmpty);
-    await t.tap(find.byTooltip('Hide Pets'));
+    expect(find.byTooltip('Hide Pets'), findsNothing, reason: 'it is inside');
+    await t.tap(find.text('Pets'));
+    await settle(t);
+    expect(find.text('Stop hiding pack'), findsNothing);
+    await t.tap(find.text('Hide pack'));
     await settle(t);
     expect(s.hiddenPacks, isEmpty);
     await draw(dots);
@@ -357,7 +361,17 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.byTooltip('Stop hiding Pets'), findsOneWidget);
+    // The way back is inside the pack as well.
+    expect(find.byTooltip('Stop hiding Pets'), findsNothing);
+    await t.tap(find.text('Pets'));
+    await settle(t);
+    expect(find.text('Hide pack'), findsNothing);
+    await t.tap(find.text('Stop hiding pack'));
+    await settle(t);
+    expect(find.byType(PackEditor), findsNothing);
+    expect(s.hiddenPacks, isEmpty);
+    s.hidePack('local:pets', true);
+    await settle(t);
 
     // Unpinned as well, it is nowhere in a chat, not even in Recents.
     expect(s.tuckedAway, isEmpty);
@@ -467,7 +481,7 @@ void main() {
     await t.tap(find.byTooltip('Stop selecting'));
     await settle(t);
     expect(find.text('Merge 2 packs'), findsNothing);
-    expect(find.byTooltip('Hide Pets'), findsOneWidget);
+    expect(find.byTooltip('Unpin Pets'), findsOneWidget);
 
     // Not with a hidden one, or it would come into view.
     s.openPacks(true);

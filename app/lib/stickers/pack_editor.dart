@@ -395,6 +395,16 @@ class _PackEditorState extends State<PackEditor> {
                           icon: const Icon(Icons.visibility_off_rounded),
                           label: const Text('Hide pack'),
                         ),
+                      // The only way back out, now that the list has no eye.
+                      if (!loose && store.hiddenPacks.contains(pack.id))
+                        TextButton.icon(
+                          onPressed: () {
+                            store.hidePack(pack.id, false);
+                            Navigator.pop(context);
+                          },
+                          icon: const Icon(Icons.visibility_rounded),
+                          label: const Text('Stop hiding pack'),
+                        ),
                       if (away > 0)
                         TextButton(
                           onPressed: () => store.restoreClassics(classic!),

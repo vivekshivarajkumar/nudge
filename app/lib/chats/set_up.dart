@@ -19,7 +19,73 @@ String addressNote(Store store) => !store.profile.hideAddress
     ? 'On. The server does not see it'
     : 'Connecting through Tor';
 
-/// Always right above the invite, as a row of the list and lined up with it.
+/// One of the rows under the chats: Tor, identities, invite. The same mark,
+/// height and end for each, so that the three read as one set. Build it
+/// inside the look's row, with the row's own context.
+class UnderRow extends StatelessWidget {
+  /// Inside the mark. The look draws its own when there is none.
+  final Widget? icon;
+  final Widget title, end;
+  final VoidCallback onTap;
+  const UnderRow({
+    super.key,
+    this.icon,
+    required this.title,
+    required this.end,
+    required this.onTap,
+  });
+
+  /// As wide as a friend's picture, so that the titles line up with names.
+  static const lead = 54.0;
+
+  /// What is at the end is centred in this, whatever its size.
+  static const endWidth = 60.0;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      child: Row(
+        children: [
+          SizedBox(
+            width: lead,
+            child: Center(
+              child: context.skin.kit.inviteMark(context, 42, icon: icon),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(child: title),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: endWidth,
+              minHeight: 44,
+            ),
+            child: Center(widthFactor: 1, heightFactor: 1, child: end),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A thin line between the chats and the rows under them.
+class UnderLine extends StatelessWidget {
+  const UnderLine({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+    child: Divider(
+      height: 1,
+      thickness: 1,
+      color: context.skin.ink.withValues(alpha: .08),
+    ),
+  );
+}
+
+/// The first row under the chats, lined up with the two after it.
 class AddressRow extends StatelessWidget {
   const AddressRow({super.key});
 
@@ -39,45 +105,25 @@ class AddressRow extends StatelessWidget {
             child: Semantics(
               toggled: on,
               hint: addressNote(store),
-              child: InkWell(
+              child: UnderRow(
                 onTap: () => store.hideAddress(!on),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
+                icon: CuteIcon(
+                  Cute.shield,
+                  size: 23,
+                  color: on ? skin.guard : skin.accent,
+                  filled: on,
+                ),
+                title: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    'Hide my IP through Tor',
+                    style: skin.rowTitle,
+                    maxLines: 1,
                   ),
-                  child: Row(
-                    children: [
-                      skin.kit.inviteMark(
-                        row,
-                        54,
-                        icon: CuteIcon(
-                          Cute.shield,
-                          size: 26,
-                          color: on ? skin.guard : skin.accent,
-                          filled: on,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            'Hide my IP through Tor',
-                            style: skin.rowTitle,
-                            maxLines: 1,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ExcludeSemantics(
-                        child: IgnorePointer(
-                          child: skin.kit.toggle(row, on: on),
-                        ),
-                      ),
-                    ],
-                  ),
+                ),
+                end: ExcludeSemantics(
+                  child: IgnorePointer(child: skin.kit.toggle(row, on: on)),
                 ),
               ),
             ),

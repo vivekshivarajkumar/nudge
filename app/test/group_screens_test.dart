@@ -245,7 +245,7 @@ void main() {
   );
 
   testWidgets(
-    'chat badges follow the identity without changing chat order or revealing hidden chats',
+    'one identity at a time filters the chats, in place, without revealing hidden chats',
     (t) async {
       await start(t);
       final a = store.addFriend(inviteOf(made(21).id))!..name = 'Minty Bubble';
@@ -265,109 +265,169 @@ void main() {
       store.setHidden(hidden, true);
       final group = (await store.createGroup('Film Guys', as: known))!;
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
-      final badges = find.byType(ChatIdentityPicture);
-      List<String> shownIds() => t
-          .widgetList<ChatIdentityPicture>(badges)
-          .map((badge) => badge.me.localId)
-          .toList();
+      final order = [for (final c in store.visibleChats) c.title];
+      List<String> shown() =>
+          [
+            for (final title in order)
+              if (find.text(title).evaluate().isNotEmpty) title,
+          ]..sort(
+            (x, y) => t
+                .getCenter(find.text(x))
+                .dy
+                .compareTo(t.getCenter(find.text(y)).dy),
+          );
       expect(find.byTooltip('Group by identity'), findsNothing);
       expect(find.text('Secret'), findsNothing);
-      expect(shownIds(), [
-        for (final c in store.visibleChats) store.seenAs(c)?.localId ?? '',
-      ]);
-      expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
-      final filter = find.text('All identities');
-      await t.ensureVisible(filter);
+      // No small picture of ourselves on a friend's picture.
+      expect(find.byType(ChatIdentityPicture), findsNothing);
+      expect(shown(), order);
+
+      // Under the Tor row when there is one, and always over the invite.
+      final invite = find.text('Invite your people');
+      final tor = find.text('Hide my IP through Tor');
+      double y(Finder f) => t.getCenter(f).dy;
+      Future<void> press(Finder f) async {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      // A choice, and the bar over the chats once it is chosen.
+      Finder named(String name) =>
+          find.textContaining(RegExp('^$name  \\d chats?\$'));
+      final cross = find.byTooltip('Show all chats');
+      final all = find.text('All identities');
+      await t.ensureVisible(all);
       await t.pumpAndSettle();
-      expect(
-        t.getCenter(filter).dy,
-        greaterThan(t.getCenter(find.text('Invite your people')).dy),
-      );
-      await t.tap(filter);
-      await t.pumpAndSettle();
+      expect(cross, findsNothing);
+      expect(y(all), lessThan(y(invite)));
+      if (tor.evaluate().isNotEmpty) expect(y(all), greaterThan(y(tor)));
+      final closed = y(invite) - y(all);
+
+      // The choices open right under the row, between it and the invite.
+      await press(all);
+      expect(all, findsNWidgets(2));
       expect(find.text('Star Wolf'), findsNothing);
-      await t.tap(find.text('Groovy Bagel'));
+      expect(find.byType(MenuAnchor), findsNothing);
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.text('Show chats'), findsNothing);
+      for (final name in ['Asha', 'Groovy Bagel']) {
+        expect(named(name), findsOneWidget);
+        expect(y(named(name)), greaterThan(y(all.first)));
+        expect(y(named(name)), lessThan(y(invite)));
+      }
+      expect(t.getRect(named('Groovy Bagel')).bottom, lessThan(860));
+
+      // One tap chooses and closes. The row stays where and as it was.
+      await t.tap(named('Groovy Bagel'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Show chats'));
+      expect(shown(), [
+        for (final title in order)
+          if (title != 'Rahul') title,
+      ]);
+      expect(all, findsNothing);
+      final chosen = find.text('Groovy Bagel');
+      expect(chosen, findsOneWidget);
+      expect(y(invite) - y(chosen), closeTo(closed, .5));
+      expect(y(chosen), lessThan(y(invite)));
+      if (tor.evaluate().isNotEmpty) expect(y(chosen), greaterThan(y(tor)));
+
+      // Who is chosen is over the chats, with a cross.
+      expect(named('Groovy Bagel'), findsOneWidget);
+      expect(cross, findsOneWidget);
+      expect(y(named('Groovy Bagel')), lessThan(y(find.text(shown().first))));
+      expect(y(cross), closeTo(y(named('Groovy Bagel')), 2));
+
+      // Another choice replaces the first one.
+      await press(chosen);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      await t.tap(named('Asha'));
       await t.pumpAndSettle();
-      expect(find.text('Rahul'), findsNothing);
-      expect(find.text('Minty Bubble'), findsOneWidget);
-      expect(find.text('Film Guys'), findsOneWidget);
-      expect(shownIds(), ['bagel']);
-      await t.tap(find.text('Groovy Bagel'));
+      expect(shown(), ['Rahul']);
+      expect(find.text('Groovy Bagel'), findsNothing);
+      expect(named('Groovy Bagel'), findsNothing);
+      expect(named('Asha'), findsOneWidget);
+
+      // The cross shows them all again, and so does the first choice.
+      await press(cross);
+      expect(shown(), order);
+      expect(all, findsOneWidget);
+      expect(cross, findsNothing);
+      await press(all);
+      await t.tap(named('Asha'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Asha'));
+      expect(shown(), ['Rahul']);
+      await press(find.text('Asha'));
+      await t.tap(all);
       await t.pumpAndSettle();
-      await t.tap(find.text('Show chats'));
-      await t.pumpAndSettle();
-      expect(find.text('Rahul'), findsOneWidget);
-      expect(find.text('Asha, Groovy Bagel'), findsOneWidget);
-      expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
-      await t.tap(find.byTooltip('Show all chats'));
-      await t.pumpAndSettle();
-      expect(shownIds(), unorderedEquals(['', 'bagel', 'bagel']));
+      expect(shown(), order);
+      expect(all, findsOneWidget);
+      expect(cross, findsNothing);
+
       expect(store.seenAs(b), isNull);
       expect(store.seenAs(group)!.localId, known.localId);
       expect(store.seenAs(a)!.localId, known.localId);
       expect(await store.renameIdentity(known, 'Bagel'), isTrue);
       await t.pump();
-      expect(
-        t
-            .widgetList<ChatIdentityPicture>(badges)
-            .where((w) => w.me.name == 'Bagel'),
-        hasLength(2),
-      );
+      await press(all);
+      expect(named('Bagel'), findsOneWidget);
+      await t.tap(named('Bagel'));
+      await t.pumpAndSettle();
+      expect(cross, findsOneWidget);
+
+      // Hidden chats have no filter, and never appear in it afterwards.
       store.hiddenOpen = true;
       store.saveProfile((_) {});
       await t.pumpAndSettle();
-      expect(shownIds(), contains('hidden'));
       expect(find.text('Secret'), findsOneWidget);
+      expect(find.text('Bagel'), findsNothing);
+      expect(named('Bagel'), findsNothing);
+      expect(cross, findsNothing);
+      expect(all, findsNothing);
       store.hiddenOpen = false;
       store.saveProfile((_) {});
       await t.pumpAndSettle();
       expect(find.text('Secret'), findsNothing);
-      expect(shownIds(), isNot(contains('hidden')));
+      expect(shown(), order);
+      await press(all);
+      expect(find.text('Star Wolf'), findsNothing);
       await close(t);
     },
   );
 
-  testWidgets(
-    'bottom-right identity badge opens the same direct or group chat',
-    (t) async {
-      await start(t);
-      final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
-      final group = (await store.createGroup('Film Guys'))!;
-      await arrive(group, 'Ravi', 11);
-      await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
-      // With just one other member our own picture should appear only once.
-      expect(find.byType(MemberPicture), findsOneWidget);
-      for (final c in [friend, group]) {
-        final main = c.group == null
-            ? find.byType(ChatPicture)
-            : find.byType(MemberPicture);
-        final badge = find.byWidgetPredicate(
-          (w) => w is ChatIdentityPicture && w.group == (c.group != null),
-        );
-        final rect = t.getRect(badge);
-        expect(rect.contains(t.getBottomRight(main)), isTrue);
-        expect(rect.width, lessThan(t.getSize(main).width / 2));
-        await t.longPressAt(rect.center);
-        await t.pumpAndSettle();
-        expect(find.text('Pin to top'), findsOneWidget);
-        await t.tapAt(const Offset(10, 20));
-        await t.pumpAndSettle();
-        await t.tapAt(rect.center);
-        await t.pumpAndSettle();
-        expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chat, same(c));
-        expect(find.byType(InteractiveViewer), findsNothing);
-        await t.pageBack();
-        await t.pumpAndSettle();
-      }
-      await close(t);
-    },
-  );
+  testWidgets('a chat picture has no identity on it and opens its chat', (
+    t,
+  ) async {
+    await start(t);
+    final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Rahul';
+    final group = (await store.createGroup('Film Guys'))!;
+    await arrive(group, 'Ravi', 11);
+    await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
+    // With just one other member the group shows that member.
+    expect(find.byType(MemberPicture), findsOneWidget);
+    for (final c in [friend, group]) {
+      expect(find.byType(ChatIdentityPicture), findsNothing);
+      final main = c.group == null
+          ? find.byType(ChatPicture)
+          : find.byType(MemberPicture);
+      final corner = t.getBottomRight(main) - const Offset(4, 4);
+      await t.longPressAt(corner);
+      await t.pumpAndSettle();
+      expect(find.text('Pin to top'), findsOneWidget);
+      await t.tapAt(const Offset(10, 20));
+      await t.pumpAndSettle();
+      await t.tapAt(corner);
+      await t.pumpAndSettle();
+      expect(t.widget<ChatScreen>(find.byType(ChatScreen)).chat, same(c));
+      expect(find.byType(InteractiveViewer), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
+    await close(t);
+  });
 
-  testWidgets('same-name identities keep their own pictures in every look', (
+  testWidgets('same-name identities are separate choices in every look', (
     t,
   ) async {
     await start(t);
@@ -382,13 +442,47 @@ void main() {
       await show(t, Scaffold(body: ChatsScreen(dropped: ValueNotifier(false))));
       await t.binding.setSurfaceSize(const Size(320, 640));
       await t.pump();
-      final badges = t.widgetList<ChatIdentityPicture>(
-        find.byType(ChatIdentityPicture),
-      );
-      expect(badges.map((w) => w.me), store.visibleChats.map(store.seenAs));
+      expect(find.byType(ChatIdentityPicture), findsNothing);
       expect(find.text(kit.rowName('Rahul')), findsOneWidget);
       expect(find.text(kit.rowName('Radha')), findsOneWidget);
       expect(find.text('VK'), findsNothing);
+      final all = find.text('All identities');
+      await t.scrollUntilVisible(
+        all,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(all);
+      await t.pumpAndSettle();
+      final vk = find.textContaining(RegExp(r'^VK  1 chat$'));
+      expect(find.text('VK'), findsNothing);
+      expect(vk, findsNWidgets(2));
+      expect(
+        t
+            .widgetList<ChatIdentityPicture>(find.byType(ChatIdentityPicture))
+            .map((w) => w.me),
+        unorderedEquals([store.seenAs(a), store.seenAs(b)]),
+      );
+      // The last choice was brought into view.
+      expect(t.getRect(vk.last).bottom, lessThan(640));
+      await t.tap(vk.last);
+      await t.pumpAndSettle();
+      // The row, and the bar over the chats.
+      expect(find.text('VK', skipOffstage: false), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^VK  1 chat$'), skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(
+        // One of them may have scrolled out of view on this small screen.
+        [
+          for (final name in ['Rahul', 'Radha'])
+            ...find.text(kit.rowName(name), skipOffstage: false).evaluate(),
+        ].length,
+        1,
+      );
+      expect(t.takeException(), isNull);
       await close(t);
     }
   });

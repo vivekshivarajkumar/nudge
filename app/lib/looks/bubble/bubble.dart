@@ -276,19 +276,13 @@ class BubbleKit extends LookKit {
           isLabelVisible: tab.badge > 0,
           backgroundColor: skin.strong,
           textColor: skin.onStrong,
-          child: tab.icon == Cute.sticker
-              ? NudgeOrb(
-                  size: 26,
-                  orb: Orb.sunset,
-                  mood: on ? OrbMood.wink : OrbMood.happy,
-                )
-              : CuteIcon(
-                  tab.icon,
-                  size: 25,
-                  filled: on,
-                  color: color,
-                  accent: on ? skin.accent : null,
-                ),
+          child: CuteIcon(
+            tab.icon,
+            size: 25,
+            filled: on,
+            color: color,
+            accent: on ? skin.accent : null,
+          ),
         ),
         const SizedBox(height: 3),
         Text(

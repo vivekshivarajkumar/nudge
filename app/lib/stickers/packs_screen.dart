@@ -154,7 +154,6 @@ class _PacksScreenState extends State<PacksScreen> {
   }
 
   Widget _row(Store store, PackTab p, int index) {
-    final hidden = store.hiddenPacks.contains(p.id);
     final skin = context.skin;
     final pinned = !store.unpinned.contains(p.id);
     final picked = _picked.contains(p.id);
@@ -211,20 +210,7 @@ class _PacksScreenState extends State<PacksScreen> {
                       color: pinned ? skin.accent : skin.muted,
                     ),
                   ),
-                  // Delete is inside the pack.
-                  IconButton(
-                    tooltip: '${hidden ? "Stop hiding" : "Hide"} ${p.name}',
-                    onPressed: () => hidden
-                        ? store.hidePack(p.id, false)
-                        : hidePack(context, p),
-                    icon: Icon(
-                      hidden
-                          ? Icons.visibility_rounded
-                          : Icons.visibility_off_outlined,
-                      size: 21,
-                      color: skin.muted,
-                    ),
-                  ),
+                  // Hide and delete are inside the pack.
                   ReorderableDragStartListener(
                     index: index,
                     child: Semantics(
@@ -314,7 +300,7 @@ class _PacksScreenState extends State<PacksScreen> {
         const SizedBox(height: 8),
         if (store.packsOpen && count == 0)
           Text(
-            'No hidden packs. Tap the crossed eye on a pack to hide it.',
+            'No hidden packs. Open a pack and tap Hide pack.',
             textAlign: TextAlign.center,
             style: skin.rowNote,
           ),
