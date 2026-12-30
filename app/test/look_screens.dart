@@ -346,6 +346,7 @@ final lookScreens = <String, (List<String> classes, Steps go)>{
     },
   ),
   'blocked': (['BlockedPeople'], _push((s) => const BlockedPeople())),
+  'identities': (['IdentitiesPage'], _push((s) => const IdentitiesPage())),
   // On a phone it opens from Advanced settings, with what that phone used.
   'battery': (
     ['BatteryPage'],

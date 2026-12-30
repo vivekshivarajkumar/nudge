@@ -1359,6 +1359,137 @@ void main() {
     await close(t);
   });
 
+  /// A group that this phone came into with [link], as [me].
+  Chat joinedWith(Invite link, SeenAs me, {bool owner = false}) {
+    final self = made(40).card, other = made(41).card;
+    final c = Chat(
+      'g${newId()}',
+      'Film Guys',
+      'orb-mint~7',
+      group: Group(
+        me: self.id,
+        cameBy: link.id,
+        members: {
+          self.id: Member(
+            self.id,
+            card: self,
+            name: me.name,
+            role: owner ? Role.owner : Role.member,
+            at: 2,
+          ),
+          other.id: Member(
+            other.id,
+            card: other,
+            name: 'Raja',
+            role: owner ? Role.member : Role.owner,
+            at: 1,
+          ),
+        },
+      ),
+    );
+    line.aliases[c.id] = me;
+    store.addSample(c);
+    return c;
+  }
+
+  const fox = (localId: 'fox', name: 'Sunny Fox', face: 'orb-mint~7'),
+      owl = (localId: 'owl', name: 'Calm Owl', face: 'heart-love~4');
+
+  testWidgets(
+    'the same link in the chat of another identity says who joined already',
+    (t) async {
+      await start(t);
+      final friend = store.addFriend(inviteOf(made(21).id))!..name = 'Raja';
+      line.aliases[friend.id] = owl;
+      final link = inviteOf(made(22).id, group: true);
+      friend.messages.add(
+        Message(MsgKind.invited, '${link.link}|Film Guys', mine: false),
+      );
+      await show(t, ChatScreen(friend));
+      expect(find.text('Group invitation'), findsOneWidget);
+
+      final group = joinedWith(link, fox);
+      await t.pumpAndSettle();
+      expect(find.text('Already joined as Sunny Fox'), findsOneWidget);
+      expect(find.text('Group invitation'), findsNothing);
+      await tap(t, 'Open group');
+      await t.pumpAndSettle();
+      expect(find.text('Join Film Guys?'), findsNothing);
+      expect(t.widget<ChatScreen>(find.byType(ChatScreen).last).chat, group);
+      await t.pageBack();
+      await t.pumpAndSettle();
+
+      // Hidden, nothing says that it is there.
+      store.setHidden(group, true);
+      await t.pumpAndSettle();
+      expect(find.text('Group invitation'), findsOneWidget);
+      await tap(t, 'View invitation');
+      expect(
+        find.text('That invite link is not valid. Ask for a new one.'),
+        findsOneWidget,
+      );
+      expect(find.text('Join Film Guys?'), findsNothing);
+      await close(t);
+    },
+  );
+
+  testWidgets('every identity but the default can be deleted', (t) async {
+    await start(t);
+    final a = store.addFriend(inviteOf(made(21).id))!..name = 'Raja';
+    final b = store.addFriend(inviteOf(made(22).id))!..name = 'Rahul';
+    final plain = store.addFriend(inviteOf(made(23).id))!..name = 'Meena';
+    line.aliases[a.id] = fox;
+    line.aliases[b.id] = owl;
+    final group = joinedWith(
+      inviteOf(made(24).id, group: true),
+      fox,
+      owner: true,
+    );
+    await show(t, const ProfileScreen());
+    await tap(t, 'Advanced settings');
+    await t.pumpAndSettle();
+    final row = find.text('Identities');
+    expect(row, findsOneWidget);
+    // Over everything else on the page.
+    for (final other in ['Hide my IP address', 'Licenses']) {
+      if (find.text(other).evaluate().isEmpty) continue;
+      expect(
+        t.getCenter(row).dy,
+        lessThan(t.getCenter(find.text(other)).dy),
+        reason: other,
+      );
+    }
+    await tap(t, 'Identities');
+    await t.pumpAndSettle();
+    expect(find.text('Asha'), findsOneWidget);
+    expect(find.text('Default'), findsOneWidget);
+    expect(find.text('1 friend, 1 group'), findsOneWidget);
+    expect(find.text('Delete'), findsNWidgets(2));
+
+    final delete = find.bySemanticsLabel('Delete Sunny Fox');
+    await t.tap(delete);
+    await t.pumpAndSettle();
+    expect(find.text('Delete Sunny Fox?'), findsOneWidget);
+    expect(
+      find.textContaining('Nobody can manage “Film Guys”'),
+      findsOneWidget,
+    );
+    await tap(t, 'Cancel');
+    await t.pumpAndSettle();
+    expect(store.friends, containsAll([a, b, plain, group]));
+
+    await t.tap(delete);
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await t.pumpAndSettle();
+    expect(find.text('Sunny Fox is deleted'), findsOneWidget);
+    expect(find.text('Sunny Fox'), findsNothing);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(store.visibleChats, unorderedEquals([b, plain]));
+    expect(group.group!.isIn, isFalse);
+    await close(t);
+  });
+
   testWidgets('it holds in every look, and with large letters', (t) async {
     await start(t);
     final c = (await store.createGroup('A rather long name for a group'))!;

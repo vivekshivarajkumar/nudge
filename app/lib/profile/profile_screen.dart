@@ -14,7 +14,8 @@ import '../chats/add_friend.dart';
 import '../chats/pattern_lock.dart';
 import '../core/battery.dart';
 import '../core/haptics.dart';
-import '../core/identity.dart' show cleanName;
+import '../core/identity.dart' show SeenAs, cleanName;
+import '../core/models.dart' show Chat;
 import '../core/sound.dart';
 import '../core/store.dart';
 import '../core/phone.dart';
@@ -365,6 +366,123 @@ class BlockedPeople extends StatelessWidget {
   }
 }
 
+/// Your identities. All but the profile can be deleted.
+class IdentitiesPage extends StatelessWidget {
+  const IdentitiesPage({super.key});
+
+  static String _uses(List<Chat> chats) {
+    String count(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
+    final groups = chats.where((c) => c.group != null).length;
+    final friends = chats.length - groups;
+    return [
+      if (friends > 0) count(friends, 'friend'),
+      if (groups > 0) count(groups, 'group'),
+    ].join(', ');
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    SeenAs me,
+    List<Chat> chats,
+  ) async {
+    final store = StoreScope.read(context);
+    final owned = [
+      for (final c in chats)
+        if (c.group case final g? when g.isOwner && g.others.isNotEmpty)
+          '“${c.title}”',
+    ];
+    if (!await confirm(
+      context,
+      'Delete ${me.name}?',
+      [
+        'Its chats and messages are deleted from this phone for good, you '
+            'leave its groups, and its invite links stop working. Friends who '
+            'know you by this name can no longer reach you.',
+        if (owned.isNotEmpty)
+          'Nobody can manage ${owned.join(', ')} after that. Transfer '
+              'ownership first if somebody should.',
+        if (store.hasPattern && !store.hiddenOpen)
+          'Chats in hidden mode are not deleted.',
+      ].join('\n\n'),
+      'Delete',
+    )) {
+      return;
+    }
+    var done = false;
+    try {
+      done = await store.deleteIdentity(me);
+    } on Exception {
+      // Said below.
+    }
+    if (!context.mounted) return;
+    toast(
+      context,
+      done
+          ? '${me.name} is deleted'
+          : 'Couldn’t delete this identity. Try again.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context), skin = context.skin;
+    final all = store.identityChats;
+    final others = all.keys.where((p) => p.localId.isNotEmpty).toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final profile = (
+      localId: '',
+      name: store.profile.name,
+      face: store.profile.face,
+    );
+    Widget row(SeenAs me) {
+      final chats = all[me] ?? const <Chat>[], uses = _uses(chats);
+      final fixed = me.localId.isEmpty;
+      return ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+        leading: skin.kit.picture(context, Person(me.face, me.name), 42),
+        title: Text(me.name, style: skin.rowTitle),
+        subtitle: Text(
+          uses.isNotEmpty
+              ? uses
+              : fixed
+              ? 'Not used in a chat yet'
+              : 'Pending invitation',
+          style: skin.rowNote,
+        ),
+        trailing: fixed
+            ? Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text('Default', style: skin.rowNote),
+              )
+            : TextButton(
+                style: TextButton.styleFrom(foregroundColor: warning(context)),
+                onPressed: () => _delete(context, me, chats),
+                child: Text('Delete', semanticsLabel: 'Delete ${me.name}'),
+              ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Identities'),
+        foregroundColor: skin.onBackdrop,
+        backgroundColor: skin.kit is BubbleKit
+            ? skin.strong
+            : skin.backdrop.first,
+        systemOverlayStyle: skin.bars,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _Card(children: [row(profile)]),
+          if (others.isNotEmpty)
+            _Card(children: [for (final me in others) row(me)]),
+        ],
+      ),
+    );
+  }
+}
+
 class _AdvancedSettings extends StatelessWidget {
   const _AdvancedSettings();
 
@@ -394,6 +512,19 @@ class _AdvancedSettings extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            _Card(
+              children: [
+                _Row(
+                  Cute.profile,
+                  'Identities',
+                  note: 'See and delete your names',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const IdentitiesPage()),
+                  ),
+                ),
+              ],
+            ),
             _Card(
               children: [
                 if (store.server case final server?)

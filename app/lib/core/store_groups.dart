@@ -175,12 +175,19 @@ extension GroupStore on Store {
     await _commit();
   }
 
+  bool _cameBy(Chat c, Invite invite) => switch (c.group) {
+    final g? => g.cameBy == invite.id && (g.isIn || g.joining != null),
+    null => false,
+  };
+
+  /// The group you are in through this link already, or wait to be let into.
+  /// Null for one that is hidden right now.
+  Chat? joinedBy(Invite invite) => _groups
+      .where((c) => _cameBy(c, invite) && (hiddenOpen || !c.hidden || c.unhide))
+      .firstOrNull;
+
   /// Whether [joinGroup] only goes back to a group you know.
-  bool inBy(Invite invite) => _groups.any(
-    (c) =>
-        c.group!.cameBy == invite.id &&
-        (c.group!.isIn || c.group!.joining != null),
-  );
+  bool inBy(Invite invite) => joinedBy(invite) != null;
 
   /// The group this link was opened for before, or a new one that waits to be
   /// let in. Null when the server cannot do groups.

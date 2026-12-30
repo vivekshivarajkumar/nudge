@@ -49,7 +49,7 @@ Future<void> copyInvite(BuildContext context) async {
   }
 }
 
-const _broken = 'That invite link is not valid. Ask for a new one.';
+const brokenInvite = 'That invite link is not valid. Ask for a new one.';
 const _old =
     'That link is from before ${Brand.name} started fresh. Ask for a new one.';
 
@@ -58,7 +58,9 @@ Future<void> openInvite(BuildContext context, String text) async {
   final store = StoreScope.read(context);
   final invite = Invite.parse(text);
   if (invite == null && Invite.isOld(text)) return toast(context, _old);
-  if (invite == null || !store.takes(invite)) return toast(context, _broken);
+  if (invite == null || !store.takes(invite)) {
+    return toast(context, brokenInvite);
+  }
   final mine = store.server?.host, theirs = invite.host;
   if (mine != null && theirs != null && mine != theirs) {
     return toast(
@@ -85,7 +87,7 @@ Future<void> openInvite(BuildContext context, String text) async {
   );
   if (yes == null || !context.mounted) return;
   final chat = store.addFriend(invite, as: yes.as);
-  if (chat == null) return toast(context, _broken);
+  if (chat == null) return toast(context, brokenInvite);
   Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }
@@ -147,7 +149,8 @@ class _AddFriendSheetState extends State<_AddFriendSheet> {
     // Hidden ones are in here only while hidden chats are open.
     final gone = [
       for (final c in StoreScope.of(context).friends)
-        if (!c.listed) c,
+        // Not a group that was left and is only still saying goodbye.
+        if (!c.listed && (c.group == null || c.group!.isIn)) c,
     ];
     return SafeArea(
       child: SingleChildScrollView(

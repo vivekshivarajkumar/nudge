@@ -629,7 +629,12 @@ class Store extends ChangeNotifier {
   bool takes(Invite invite) =>
       Invite.isValidId(invite.id) &&
       (hiddenOpen ||
-          !_chats.any((c) => c.id == invite.id && c.hidden && !c.unhide));
+          !_chats.any(
+            (c) =>
+                (c.id == invite.id || _cameBy(c, invite)) &&
+                c.hidden &&
+                !c.unhide,
+          ));
 
   /// Somebody you know with the name of [c], who only asks to chat. Never a
   /// hidden friend while they are hidden.
@@ -799,6 +804,46 @@ class Store extends ChangeNotifier {
     ));
     return true;
   }
+
+  /// Deletes one of your identities with all that goes with it: its chats,
+  /// requests, invites and blocked people, and it leaves its groups. The
+  /// profile stays. So do chats that are hidden right now, as anything else
+  /// would have to say that they are there.
+  Future<bool> deleteIdentity(SeenAs me) => _alone(() async {
+    final line = transport;
+    if (line == null || me.localId.isEmpty || !identityChats.containsKey(me)) {
+      return false;
+    }
+    for (final c in _chats.toList()) {
+      if (c.isDemo ||
+          c.hidden && !hiddenOpen ||
+          seenAs(c)?.localId != me.localId) {
+        continue;
+      }
+      if (openChatId == c.id) closeChat();
+      if (c.group case final g?) {
+        leaveGroup(c);
+        // Only the goodbye still goes out, and then the group is gone as well.
+        g.outbox.removeWhere((o) => !o.isFarewell);
+        deleteChat(c);
+      } else {
+        alerts?.clear(c.id);
+        _remove(c);
+      }
+    }
+    for (final id in line.endIdentity(me.localId, {
+      for (final c in _chats) c.id,
+    })) {
+      _blocked.remove(id);
+      _blockedNames.remove(id);
+      _blockedHidden.remove(id);
+    }
+    // Nothing of it stays readable in the files.
+    log.tidyNext();
+    _secret?.tidyNext();
+    await _commit();
+    return true;
+  });
 
   Future<void> _identityRenamed(SeenAs identity) async {
     if (transport == null) return;
@@ -2656,13 +2701,18 @@ class Store extends ChangeNotifier {
   int get _requests => _chats.where((c) => c.request).length;
 
   Future<void> _take(Envelope e) async {
-    if (_blocked.contains(e.from) || isMine(e.from)) return;
+    final group = _groupAs(e.to);
+    // Another identity of this phone may be in the same group.
+    final self = group == null ? isMine(e.from) : e.from == group.group!.me;
+    if (_blocked.contains(e.from) || self) return;
     final m = e.message;
     // Not when it comes out of the vault: its time runs since it arrived.
     if (m.life != null && m.ends == null) m.lives(await _ageing.tick());
-    if (_groupAs(e.to) case final c?) return _takeGroup(c, e);
+    if (group != null) return _takeGroup(group, e);
     final known = _chats.where((c) => c.id == e.from).firstOrNull;
     if (known == null && _requests >= _mostRequests) return;
+    // It came while the identity it was for was deleted.
+    if (known == null && transport?.reaches(e.from) == false) return;
     final c = known ?? _newChat(e.from, e.name, request: true);
     if (known == null && m.kind == MsgKind.hello) {
       final hours = int.tryParse(m.body);
@@ -2703,7 +2753,10 @@ class Store extends ChangeNotifier {
     onScreen ? _tellSeen(c) : c.unread++;
     // Somebody new rings once. After that they wait for a yes.
     if (!c.request || c.messages.length == 1 && _requests <= _ringingRequests) {
-      _ring(c, m, onScreen: onScreen);
+      // You wrote it yourself, as somebody else in the same group. A hidden
+      // chat must not be known by its silence.
+      final self = m.from == null ? null : _groupAs(m.from!);
+      if (self == null || self.hidden) _ring(c, m, onScreen: onScreen);
     }
     await _commit();
   }

@@ -81,6 +81,14 @@ class XmppTransport extends ChatTransport {
   @override
   bool isUnused(String id) => boxes[id]?.unused ?? false;
 
+  /// Whether [id] is this phone and no peer in [chat]. Another identity of this
+  /// phone can be in the same group. It has a mailbox for each member there,
+  /// and is written to like anybody else.
+  bool _noPeer(String chat, String id) => switch (boxes[id]) {
+    null => false,
+    final b => b.member == null || b.request || b.link || b.group == chat,
+  };
+
   @override
   bool settled(String peer) {
     final box = boxes.of(peer);
@@ -380,6 +388,18 @@ class XmppTransport extends ChatTransport {
   void endChat(String peer) {
     final box = boxes.of(peer);
     if (box != null && box.group == null) unawaited(_end(box));
+  }
+
+  @override
+  Set<String> endIdentity(String localId, Set<String> keep) {
+    final gone = <String>{};
+    for (final box in boxes.all.toList()) {
+      if (box.group != null || box.over || box.as?.localId != localId) continue;
+      if (box.people.keys.any(keep.contains)) continue;
+      gone.addAll(box.people.keys);
+      unawaited(_end(box));
+    }
+    return gone;
   }
 
   /// The mailbox goes, here and on the server.
@@ -702,7 +722,10 @@ class XmppTransport extends ChatTransport {
         final got = Ratchet.accept(box.account, offer, inside, secret: secret);
         if (got == null) continue;
         final from = got.card.id;
-        if (isMine(from) || isBlocked(from)) return done();
+        final self = box.member == null
+            ? isMine(from)
+            : _noPeer(box.group!, from);
+        if (self || isBlocked(from)) return done();
         if (!_takes(box, from)) continue;
         final talk = ratchets.of(box, from);
         // It is an old packet, or both started and this is no longer needed.
@@ -1352,7 +1375,7 @@ class XmppTransport extends ChatTransport {
         card == null ||
         invite.id != card.id ||
         !account.reaches(card) ||
-        isMine(invite.id) ||
+        _noPeer(chat, invite.id) ||
         invite.id == slot ||
         invite.id == applicant ||
         invite.id == link ||

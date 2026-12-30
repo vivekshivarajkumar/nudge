@@ -13,7 +13,7 @@ Open a new group link or tap **View invitation** in a chat. Check the name and p
 | Copy group link | Nobody | Copies the same reusable link until it is turned off. |
 | Send link to chats | Only the chats selected when the owner taps Send link | The same group link is delivered. The recipient chooses to join and the owner reviews the request. |
 | Copy a one-use link | Nobody | Each copy creates a fresh link. The first person to use it can join without approval. |
-| Open the same link again on the same device while joining or already in the group | Nobody else | The app returns to the existing group. |
+| Open the same link again on the same device while joining or already in the group | Nobody else | The invitation says which of your identities joined already. The app returns to the existing group. |
 | Turn off reusable link | Nobody | The reusable link stops working. Current members stay in the group. |
 | Leave, then join via a fresh invitation | No private message is sent automatically | A new membership and new pairwise connections are created. |
 | Rename VK to Vivek | The app updates chats and groups using the saved identity | Membership is unchanged. Other identities, even another VK, keep their names. |
@@ -23,6 +23,14 @@ Open a new group link or tap **View invitation** in a chat. Check the name and p
 One saved identity on this phone controls which chats follow a rename. Its local reference stays on this phone. A group membership ID lets everyone in that group agree who sent a message or holds the owner role. A different pair of mailbox IDs and keys carries messages between each pair of members. The invitation has its own temporary address.
 
 In a group with VK, Rahul and Radha there are three pairs and six mailbox endpoints. Nobody needs to set up the mailboxes manually. Changing a name does not replace keys, alter ownership or verify anybody.
+
+## Several identities on one phone
+
+Two of your own identities can be in the same group. Each joins with a one-use link of its own, and they hear each other like any other two members. What you write as one of them counts as unread for the other, without a sound. One reusable link lets in one identity of a phone.
+
+## Deleting an identity
+
+Open **Profile → Advanced settings → Identities**. Your default identity stays. **Delete** beside any other one removes its chats, messages, requests, invite links and blocked people from this phone, and it leaves its groups. Group members see that it left. Friends are not told, and can no longer reach you by that name. Chats in hidden mode are only deleted while hidden mode is open.
 
 ## Convenience and privacy
 

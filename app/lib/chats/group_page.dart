@@ -1,4 +1,4 @@
-import 'add_friend.dart' show shortId;
+import 'add_friend.dart' show brokenInvite, shortId;
 import 'verify_contact.dart';
 import 'activity_settings.dart';
 
@@ -109,7 +109,8 @@ class GroupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = context.skin;
     final (invite, name) = groupInviteOf(m.body)!;
-    final known = !m.mine && StoreScope.of(context).inBy(invite);
+    final store = StoreScope.of(context);
+    final joined = m.mine ? null : store.joinedBy(invite);
     void open() => joinGroup(context, invite, name);
 
     return GestureDetector(
@@ -126,7 +127,11 @@ class GroupCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              m.mine ? 'You shared a group link' : 'Group invitation',
+              m.mine
+                  ? 'You shared a group link'
+                  : joined == null
+                  ? 'Group invitation'
+                  : _joinedText(store, joined),
               style: skin.rowNote,
             ),
             const SizedBox(height: 2),
@@ -141,7 +146,7 @@ class GroupCard extends StatelessWidget {
               FilledButton(
                 onPressed: open,
                 child: Text(
-                  known ? 'Open group' : 'View invitation',
+                  joined == null ? 'View invitation' : 'Open group',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -153,6 +158,14 @@ class GroupCard extends StatelessWidget {
   }
 }
 
+/// Which of your identities is in already. The same link may have come to
+/// several of them.
+String _joinedText(Store store, Chat group) {
+  if (!group.group!.isIn) return 'Waiting to be let in';
+  final me = store.displayedIdentity(group)?.person;
+  return me == null ? 'Already joined' : 'Already joined as ${me.name}';
+}
+
 /// Always choose an identity before a new join, regardless of how the link arrived.
 Future<void> joinGroup(
   BuildContext context,
@@ -160,8 +173,10 @@ Future<void> joinGroup(
   String? name,
 ]) async {
   final store = StoreScope.read(context);
+  if (!store.takes(invite)) return toast(context, brokenInvite);
+  final joined = store.joinedBy(invite);
   SeenAs? as;
-  if (!store.inBy(invite)) {
+  if (joined == null) {
     final yes = await askSeenAs(
       context,
       title: name == null ? 'Join this group?' : 'Join $name?',
@@ -179,6 +194,8 @@ Future<void> joinGroup(
   if (chat == null) {
     return toast(context, _whyNot(context));
   }
+  // An invitation in a chat says so itself.
+  if (joined != null && name == null) toast(context, _joinedText(store, chat));
   Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => ChatScreen(chat)));
 }

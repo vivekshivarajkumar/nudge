@@ -408,6 +408,11 @@ abstract class ChatTransport {
   /// The chat is over, and its mailbox goes. They cannot write here again.
   void endChat(String peer) {}
 
+  /// The same for everything outside of groups that goes by this identity:
+  /// friends, blocked people and invites nobody has opened. Whoever is in
+  /// [keep] stays. Answers who could write until now.
+  Set<String> endIdentity(String localId, Set<String> keep) => const {};
+
   // Groups, see groups.dart. A group is known by the ID of its chat, which
   // never leaves this phone.
 
