@@ -13,7 +13,7 @@ for abi in armeabi-v7a arm64-v8a; do
 done
 # Never reuse an old compile in a release.
 rm -rf .dart_tool/flutter_build build/app/intermediates/flutter/release
-HOST=${HOST:-nudge.fastapps.workers.dev}
+HOST=${HOST:-nudge.turningkeys.app}
 flutter build apk --release --target-platform android-arm,android-arm64 \
   --build-number="$1" --build-name="$2" \
   --dart-define=SERVER="wss://$HOST/ws" --dart-define=DOMAIN="$HOST" \

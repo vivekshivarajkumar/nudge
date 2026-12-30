@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://nudge.fastapps.workers.dev"><b>Download for Android</b></a> &nbsp;·&nbsp;
+  <a href="https://turningkeys.app/#download"><b>Download for Android</b></a> &nbsp;·&nbsp;
+  <a href="https://turningkeys.app/#film">Watch the film</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#run-your-own-server">Run your own server</a> &nbsp;·&nbsp;
   <a href="#build-the-app">Build it</a>
@@ -18,13 +19,13 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.10
+## Turning Keys 1.5 in Nudge 5.0.11
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/51) is Nudge 5.0.10, build 51. It uses [Turning Keys 1.5](docs/turning-keys-1.5.md) with a matching relay (wire value `15`).
+The [signed Android release](https://nudge.turningkeys.app/update/apk/52) is Nudge 5.0.11, build 52. It uses [Turning Keys 1.5](docs/turning-keys-1.5.md) with a matching relay (wire value `15`).
 
 Read the [Turning Keys 1.6 review draft and paper](https://github.com/vivekshivarajkumar/turning-keys) for the design, comparisons and [open recovery work](https://github.com/vivekshivarajkumar/turning-keys/blob/main/STATUS.md). The draft retains wire value `15`. Nudge implements part of its recovery rules.
 
-**Upgrading from an initialized 5.0.x installation keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Only checked contacts receive direct invitations.
+**Upgrading from an initialized 5.0.x installation keeps your chats and groups.** The default server now uses `nudge.turningkeys.app`. Older invitations still work, and you keep any server you chose yourself. You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Only checked contacts receive direct invitations.
 
 **From 4.x or earlier, save anything important before updating.** To continue in 5.0, you must confirm a fresh start on your phone. This permanently deletes old chats, including hidden chats, friends, groups and their keys. Your profile, theme and sticker packs stay. You will need to exchange new invitations, recreate groups and verify contacts again. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
@@ -68,13 +69,13 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 ## Get started
 
-**[Download Nudge](https://nudge.fastapps.workers.dev)** (Android 8 or newer)
+**[Download Nudge](https://turningkeys.app/#download)** (Android 8 or newer)
 
-1. Open the link on your phone and tap **Get Nudge for Android**.
+1. Open the link on your phone and tap **Download for Android**.
 2. Open the downloaded file. Android asks you to allow installs from your browser, because Nudge is not in the Play Store.
-3. Tap **Install**, open Nudge, type your name and tap **Continue**. You are on **nudge-main** unless you tap **Edit** and enter another server.
+3. Tap **Install**, open Nudge, type your name and tap **Continue**. You are on **nudge.turningkeys.app** unless you tap **Edit** and enter another server.
 
-**Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend and for 24 hours, so make a new one for each. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
+**Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend and for 24 hours, so make a new one for each. If a web page opens instead, choose **Open Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
 
 On **Chats**, tap the **New group** icon in the top right. Name the group and choose the identity members will see. Only that identity’s contacts appear. Check the people you want to invite or leave them all unchecked to create the group alone. Switching identities clears your selection. If you create a group alone, tap **Copy link** to share it yourself or **Not now** to skip.
 
@@ -169,7 +170,7 @@ DOMAIN=chat.example.com docker compose up -d --build
 
 One command starts two containers: the Nudge server, where messages wait in a Docker volume, and [Caddy](https://caddyserver.com), which gets the HTTPS certificate. The app only connects over HTTPS. If something in front already handles that, such as Cloudflare Tunnel or your own proxy, the server container is enough on its own. See [server/README.md](server/README.md).
 
-Then open Nudge, tap **Edit** beside **Using nudge-main** and enter the address. Friends must be on the same server, because servers do not talk to each other. More in [server/README.md](server/README.md).
+Then open Nudge, tap **Edit** beside **Using nudge.turningkeys.app** and enter the address. Friends must be on the same server, because servers do not talk to each other. More in [server/README.md](server/README.md).
 
 ## Build the app
 

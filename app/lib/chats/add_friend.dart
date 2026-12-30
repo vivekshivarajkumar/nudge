@@ -61,12 +61,12 @@ Future<void> openInvite(BuildContext context, String text) async {
   if (invite == null || !store.takes(invite)) {
     return toast(context, brokenInvite);
   }
-  final mine = store.server?.host, theirs = invite.host;
-  if (mine != null && theirs != null && mine != theirs) {
+  final mine = store.server, theirs = invite.host;
+  if (mine != null && theirs != null && !mine.acceptsInviteFrom(theirs)) {
     return toast(
       context,
       'That friend uses another server ($theirs). You can only add people on '
-      'yours ($mine).',
+      'yours (${mine.host}).',
     );
   }
   if (invite.group && !store.isMine(invite.id)) {

@@ -281,12 +281,12 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    // One quiet line: nearly everyone stays on nudge-main.
+                    // Show the actual default address before connecting.
                     Text.rich(
                       TextSpan(
                         text: _own
                             ? 'Using your own server'
-                            : 'Using nudge-main',
+                            : 'Using ${ChatServer.main?.label ?? "default server"}',
                         children: [
                           const TextSpan(text: '  ·  '),
                           WidgetSpan(
@@ -305,7 +305,7 @@ class _YourProfileScreenState extends State<YourProfileScreen> {
                                   vertical: 10,
                                 ),
                                 child: Text(
-                                  _own ? 'Use nudge-main' : 'Edit',
+                                  _own ? 'Use default server' : 'Edit',
                                   semanticsLabel: _own ? null : 'Edit server',
                                   style: TextStyle(
                                     color: skin.accent,

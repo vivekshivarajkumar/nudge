@@ -1,0 +1,11 @@
+{
+  "$schema": "../server/node_modules/wrangler/config-schema.json",
+  "name": "turningkeys-site",
+  "compatibility_date": "2026-12-30",
+  "main": "video.mjs",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/nudge.mp4"] },
+  "routes": [{ "pattern": "turningkeys.app", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}

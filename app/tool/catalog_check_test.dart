@@ -27,7 +27,7 @@ void main() {
       });
       final url = Uri.parse(
         live
-            ? 'https://nudge.fastapps.workers.dev'
+            ? 'https://nudge.turningkeys.app'
             : 'http://127.0.0.1:${server.port}/',
       );
       final key = File(

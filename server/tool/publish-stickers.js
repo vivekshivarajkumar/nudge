@@ -90,7 +90,7 @@ if (publish) {
   }
   const known = new Set();
   try {
-    const res = await fetch('https://nudge.fastapps.workers.dev/stickers/catalog.json',
+    const res = await fetch('https://nudge.turningkeys.app/stickers/catalog.json',
       {redirect:'error',signal:AbortSignal.timeout(10000)});
     if (res.ok) {
       const old = await res.json();

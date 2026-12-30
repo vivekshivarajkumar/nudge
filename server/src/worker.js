@@ -193,7 +193,17 @@ const say = (status) => new Response(null, { status });
 export default {
   async fetch(request, env) {
     const { pathname, protocol, hostname } = new URL(request.url);
-    if (protocol === 'http:' && hostname.endsWith('.workers.dev')) return say(403);
+    if (protocol === 'http:' && (hostname.endsWith('.workers.dev') || hostname === 'nudge.turningkeys.app')) return say(403);
+    if (request.method === 'GET' && pathname === '/download' && env.RELEASES) {
+      const latest = await env.RELEASES.get('latest.json');
+      if (!latest) return say(503);
+      const { code } = JSON.parse((await latest.json()).manifest);
+      if (!Number.isSafeInteger(code) || code <= 0 || code > 999999999) return say(503);
+      return new Response(null, {
+        status: 302,
+        headers: { location: '/update/apk/' + code, 'cache-control': 'no-store' },
+      });
+    }
     if (pathname === '/health') return say(200);
     if (pathname === '/.well-known/assetlinks.json') return env.APP_CERT ? appLinks(env.APP_CERT, env.APP_ID) : say(404);
     if (request.method === 'GET' && pathname.startsWith('/stickers/')) return stickers(pathname, env.RELEASES);

@@ -8,7 +8,7 @@ export function readConfig(env) {
   return {
     domain: env.DOMAIN ?? 'localhost',
     // Where the invite page sends people who do not have the app yet.
-    appSite: env.APP_SITE ?? 'https://nudge.fastapps.workers.dev/',
+    appSite: env.APP_SITE ?? 'https://nudge.turningkeys.app/',
     // Loopback only by default. In production a TLS proxy sits in front.
     host: env.HOST ?? '127.0.0.1',
     port: num('PORT', 5280),

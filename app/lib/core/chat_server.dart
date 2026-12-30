@@ -26,7 +26,15 @@ class ChatServer {
   /// one server can never pass a sign-in on to another.
   String get domain => host.split(':').first;
 
-  String get label => isMain ? 'nudge-main' : host;
+  String get label => host;
+
+  // The official relay kept its Worker and mailbox namespace. Compare only
+  // these exact invitation hosts. Socket sign-in still uses the actual host.
+  bool acceptsInviteFrom(String other) =>
+      host == other ||
+      host == 'nudge.turningkeys.app' &&
+          other == 'nudge.fastapps.workers.dev' ||
+      host == 'nudge.fastapps.workers.dev' && other == 'nudge.turningkeys.app';
 
   static final _host = RegExp(
     r'^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$',

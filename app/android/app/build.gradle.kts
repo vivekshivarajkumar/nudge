@@ -47,6 +47,9 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["inviteHost"] = inviteHost
+        // Custom builds only claim their own domain.
+        manifestPlaceholders["legacyInviteHost"] =
+            if (!testApp && inviteHost == "nudge.turningkeys.app") "nudge.fastapps.workers.dev" else inviteHost
         manifestPlaceholders["appName"] = if (testApp) "Nudge Test" else "Nudge"
     }
 

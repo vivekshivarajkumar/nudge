@@ -35,7 +35,7 @@ Run the matching client with a fresh Node database. The Worker uses a fresh `tk1
 The protocol code is shared. `npm test` checks the Node version; the same tests run against the Worker with `npx wrangler dev --port 8799 --var DOMAIN:chat.test --var RATE_PER_SEC:1000 --var RATE_BURST:2000`, then `WORKER_PORT=8799 npm test`.
 
 - **Node:** `src/server.js`, one SQLite file.
-- **Cloudflare:** `src/worker.js`, with `wrangler.jsonc` for your own server and `wrangler.main.jsonc` for nudge-main. `wrangler.trial.jsonc` is for trying a version out with a separate test app. Each mailbox has its own Durable Object holding its connection and its own SQLite queue. It is not D1.
+- **Cloudflare:** `src/worker.js`, with `wrangler.jsonc` for your own server and `wrangler.main.jsonc` for `nudge.turningkeys.app`. `wrangler.trial.jsonc` is for trying a version out with a separate test app. Each mailbox has its own Durable Object holding its connection and its own SQLite queue. It is not D1.
 
 ## Your own server
 The steps are in the [main README](../README.md#run-your-own-server). Good to know:
@@ -45,11 +45,11 @@ The steps are in the [main README](../README.md#run-your-own-server). Good to kn
 - **Without Docker:** `DOMAIN=chat.example.com TRUST_PROXY=1 npm start`, behind any proxy that adds HTTPS and `X-Forwarded-For`. The app refuses a server without HTTPS.
 - **One container:** `docker compose` starts two, this server and Caddy for HTTPS. If something in front already adds HTTPS, run only the server: `docker build -t nudge-server .` then `docker run -d --restart unless-stopped -e DOMAIN=chat.example.com -e TRUST_PROXY=1 -p 127.0.0.1:5280:5280 -v nudge-messages:/app/data nudge-server`, and point the proxy at port 5280.
 - **Check it:** `https://chat.example.com/health` answers 200.
-- **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to nudge-main for the app. Set `APP_SITE` to change that. `APP_CERT` (Worker) is the SHA-256 of the app's signing certificate; with it, Android opens the links in the app.
-- App updates always come from nudge-main.
+- **Invites:** `/add` is the page behind an invite link. Your server's page sends new people to `nudge.turningkeys.app` for the app. Set `APP_SITE` to change that. `APP_CERT` (Worker) is the SHA-256 of the app's signing certificate; with it, Android opens the links in the app.
+- App updates always come from `nudge.turningkeys.app`.
 
 ## App updates
-Only for nudge-main. `npm run deploy:main` puts the server online, and needs `CLOUDFLARE_ACCOUNT_ID` in `.env`. APKs live in the R2 bucket `nudge-releases`. `tool/publish-update.js` signs and uploads one. The app accepts only updates signed with the release key, and Android only accepts an APK signed like the installed one. Losing either key means nobody can be updated, so keep copies of both off this computer.
+Only for `nudge.turningkeys.app`. `npm run deploy:main` puts the server online, and needs `CLOUDFLARE_ACCOUNT_ID` in `.env`. APKs live in the R2 bucket `nudge-releases`. `tool/publish-update.js` signs and uploads one. The app accepts only updates signed with the release key, and Android only accepts an APK signed like the installed one. Losing either key means nobody can be updated, so keep copies of both off this computer.
 
 ## Not a full XMPP server
 It has its own sign-in mechanism and no rosters, presence, groups or federation, so ordinary Jabber apps cannot connect.
@@ -63,3 +63,8 @@ It has its own sign-in mechanism and no rosters, presence, groups or federation,
 - Mailbox IDs are stored hashed. Someone who knows an ID can still look for it. Beside each message is a short tag of the key it came with, so the server can tell one writer's messages in a mailbox from another's. Cloudflare uses the mailbox ID for routing. No IP addresses are stored.
 - Old clients cannot collect pending mail after cutover. They are deleted once they are too old. Mailboxes that no phone opens for six months are forgotten.
 - Acknowledgement deletes the row. Pending messages default to three days. Set `QUEUE_DAYS` to override. Timestamps round down to the hour, the phone is told that hour, and expiration runs on a schedule. The Worker sweeps daily, so delivery and deletion times can vary.
+
+
+The production Worker also serves `nudge.fastapps.workers.dev` for old invitations and updates. Keep both names on the same Worker and mailbox namespace. Each connection uses the actual hostname during sign-in. The `/download` route redirects to the APK named by the current release manifest.
+
+The [Turning Keys website](../site/) is a separate static deployment at [turningkeys.app](https://turningkeys.app). Its video handler supports seeking without a third-party embed.

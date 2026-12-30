@@ -220,19 +220,26 @@ test('the invite page hands on all of the link, on both kinds of server', async 
     [undefined, `#${code}?g=2`, '?g=2', /group/],
     ['https://app.example/', `#${code}?g=2`, '?g=2&s=me.example', /group/],
   ]) {
-    const js = (await invitePart(site)).body.match(/<script>([\s\S]*)<\/script>/)[1];
+    const { body } = await invitePart(site);
+    assert.ok(body.includes(`href="${site ?? '/download'}">Install for Android</a>`));
+    const js = body.match(/<script>([\s\S]*)<\/script>/)[1];
     const parts = {};
-    const document = { getElementById: (n) => (parts[n] ??= {}) };
+    const document = { getElementById: (n) => (parts[n] ??= {
+      removeAttribute(name) { delete this[name]; },
+    }) };
     new Function('document', 'location', 'fetch', js)(
       document, { hash, host: 'me.example' }, () => new Promise(() => {}),
     );
     assert.equal(parts.open.href, `nudge://add/${code}${want}`);
     assert.match(parts.title.textContent, title);
-    delete parts.open;
+    assert.equal(parts.open.hidden, false);
+    assert.equal(parts.server.textContent, 'me.example');
+
     new Function('document', 'location', 'fetch', js)(
       document, { hash: hash.replace('15.', ''), host: 'me.example' }, () => new Promise(() => {}),
     );
-    assert.equal(parts.open?.href, undefined);
+    assert.equal(parts.open.href, undefined);
+    assert.equal(parts.open.hidden, true);
   }
 });
 

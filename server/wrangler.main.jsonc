@@ -2,6 +2,9 @@
   // nudge-main only. For your own server use wrangler.jsonc.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nudge",
+  // Both names must reach the same Worker, mailboxes, and update bucket.
+  "workers_dev": true,
+  "routes": [{ "pattern": "nudge.turningkeys.app", "custom_domain": true }],
   "main": "src/worker.js",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],

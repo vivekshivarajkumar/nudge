@@ -174,6 +174,24 @@ void main() {
       }
     });
 
+    test('only the two official invite hosts share mailboxes', () {
+      final old = ChatServer.parse('nudge.fastapps.workers.dev')!;
+      final current = ChatServer.parse('nudge.turningkeys.app')!;
+      expect(current.acceptsInviteFrom(old.host), isTrue);
+      expect(old.acceptsInviteFrom(current.host), isTrue);
+      expect(current.acceptsInviteFrom(current.host), isTrue);
+      expect(old.domain, old.host);
+      expect(current.domain, current.host);
+      for (final other in [
+        'chat.example.com',
+        '${old.host}:8443',
+        '${current.host}.example.org',
+      ]) {
+        expect(current.acceptsInviteFrom(other), isFalse);
+        expect(ChatServer.parse(other)!.acceptsInviteFrom(old.host), isFalse);
+      }
+    });
+
     test('invites say which server they are for', () {
       final made = inviteOf(friendId, host: 'chat.example.com:8443');
       expect(made.link, 'https://chat.example.com:8443/add#${made.code}');
@@ -235,7 +253,10 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     await t.enterText(find.byType(TextField), 'Lini');
-    expect(find.textContaining('Using nudge-main'), findsOneWidget);
+    expect(
+      find.textContaining('Using ${ChatServer.main!.host}'),
+      findsOneWidget,
+    );
     await t.ensureVisible(find.text('Edit'));
     await t.tap(find.text('Edit'));
     await t.pump();
@@ -329,7 +350,11 @@ void main() {
   group('invites', () {
     test('a link has no name in it', () {
       final made = inviteOf(friendId);
-      expect(made.link, 'nudge://add/${made.code}');
+      const domain = String.fromEnvironment('DOMAIN');
+      final prefix = domain.isEmpty || domain == 'localhost'
+          ? 'nudge://add/'
+          : 'https://$domain/add#';
+      expect(made.link, '$prefix${made.code}');
       expect(made.code, hasLength(131));
       expect(Invite.parse(made.link)!.id, friendId);
     });
@@ -1463,7 +1488,7 @@ void main() {
     expect(find.text('Read receipts'), findsNothing);
     expect(find.text('Log out'), findsNothing);
     final server = t.getCenter(find.text('Server'));
-    final label = t.getCenter(find.text('nudge-main'));
+    final label = t.getCenter(find.text(ChatServer.main!.host));
     expect(label.dx, greaterThan(server.dx));
     expect(label.dy, closeTo(server.dy, 2));
     // Only Android tells an app what it uses.

@@ -63,6 +63,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="${inviteHost}" android:path="/add"/>
+                <data android:scheme="https" android:host="${legacyInviteHost}" android:path="/add"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>

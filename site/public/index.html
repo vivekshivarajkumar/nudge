@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turning Keys · Private messaging with Nudge</title>
+<meta name="description" content="Private conversations for small circles. Try Nudge for Android, run a relay or explore the open Turning Keys protocol.">
+<meta name="theme-color" content="#fffbf2">
+<meta property="og:title" content="Turning Keys · Private chat, on your terms">
+<meta property="og:image" content="https://turningkeys.app/nudge-banner.webp">
+<meta property="og:description" content="Meet Nudge, the free and open source Android messenger built on Turning Keys.">
+<link rel="icon" href="/key.svg">
+<link rel="preload" as="font" href="/bricolage-grotesque.woff2" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/site.js"></script>
+</head>
+<body>
+<header>
+ <div class="wrap bar">
+  <a href="/" class="brand"><img width="43" height="43" src="/key.svg" alt="">Turning Keys</a>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#protocol">Protocol</a><a href="#faq">FAQ</a></nav>
+  <a href="https://github.com/vivekshivarajkumar/turning-keys" class="repo">GitHub <span aria-hidden="true">↗</span></a>
+ </div>
+</header>
+<main>
+ <section class="wrap hero">
+  <div>
+   <p class="eyebrow"><span class="spark" aria-hidden="true">✳</span> Free &amp; open source</p>
+   <h1>Private chat.<br><em>On your terms.</em></h1>
+   <p class="lead">Use a different name with each friend. Nudge brings end-to-end encrypted chat to Android with Turning Keys. No phone number required.</p>
+   <div class="actions">
+    <a class="primary" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Get Nudge</a>
+    <a class="watch" href="#film" id="play"><span class="play" aria-hidden="true"></span>Watch the film</a>
+   </div>
+  </div>
+  <div class="example" aria-label="Two conversations on one phone">
+   <div class="switcher" role="group" aria-label="See what each friend sees">
+    <button type="button" aria-pressed="true" aria-controls="ravi">Ravi’s view</button>
+    <button type="button" aria-pressed="false" aria-controls="noor">Noor’s view</button>
+   </div>
+   <div class="scenes" aria-live="polite">
+    <div id="ravi" class="scene">
+     <div class="bubble theirs"><img src="/avatar3.png" alt=""><span><b>Ravi</b>Got us tickets for Friday!</span></div>
+     <div class="bubble ours"><img src="/avatar1.png" alt=""><span><b>Maya</b>Front row?</span></div>
+     <img class="sticker" src="/celebrate.webp" alt="An excited kitten cheering">
+     <p>Ravi knows you as <strong>Maya</strong>.</p>
+    </div>
+    <div id="noor" class="scene" hidden>
+     <div class="bubble theirs"><img src="/avatar0.png" alt=""><span><b>Noor</b>Same team tonight?</span></div>
+     <div class="bubble ours"><img src="/avatar2.png" alt=""><span><b>Moonbeam</b>Always.</span></div>
+     <img class="sticker" src="/together.webp" alt="Two friends huddled together">
+     <p>Noor knows you as <strong>Moonbeam</strong>.</p>
+    </div>
+   </div>
+  </div>
+ </section>
+ <section id="how">
+  <div class="wrap">
+   <p class="eyebrow"><span class="spark" aria-hidden="true">✳</span> How it works</p>
+   <h2>A different key for every conversation.</h2>
+   <div class="steps">
+    <article>
+     <svg viewBox="0 0 60 54" aria-hidden="true"><path d="M27 15l6-6a12 12 0 0 1 17 17l-8 8a12 12 0 0 1-17 0M33 39l-6 6a12 12 0 0 1-17-17l8-8a12 12 0 0 1 17 0"/><path class="flash" d="M6 6l5 5m-8 2 5 3m6-13 2 5"/></svg>
+     <h3>Start with a link</h3><p>Send a private invitation to a friend. Your phones create a pair of addresses just for that chat. Neither of you needs a phone number.</p>
+    </article>
+    <article>
+     <svg viewBox="0 0 60 54" aria-hidden="true"><circle cx="19" cy="15" r="9"/><path d="M3 46v-3a16 16 0 0 1 32 0v3H3ZM36 8a9 9 0 1 1 0 15m4 6q15 0 15 17H43"/><path class="flash" d="M11 40h4m8 0h4"/></svg>
+     <h3>Choose who sees you</h3><p>Be Maya with family and Moonbeam with friends. Joining a group creates fresh addresses, so members have no shared account ID to compare.</p>
+    </article>
+    <article>
+     <svg viewBox="0 0 60 54" aria-hidden="true"><rect x="11" y="22" width="37" height="28" rx="6"/><path d="M19 22v-7a11 11 0 0 1 22 0v7"/><path class="flash" d="M30 34v6"/><circle class="flash" cx="30" cy="34" r="2"/></svg>
+     <h3>Send it once</h3><p>Your phone encrypts a separate copy for each person. The relay can hold a copy for an offline friend without reading it or keeping a group list.</p>
+    </article>
+   </div>
+  </div>
+ </section>
+ <section id="film">
+  <div class="wrap split">
+   <div><p class="eyebrow"><span class="spark" aria-hidden="true">✳</span> The film &nbsp; / &nbsp; 00:56</p>
+    <h2>Keep Big <br>Brother out.</h2><p>No ads. No feed. Just the people you invite. See how Nudge puts you in charge of your conversations.</p>
+    <a class="more" href="/nudge.mp4" download>Download the film ↓</a>
+   </div>
+   <div>
+    <video controls playsinline preload="none" poster="/poster.webp" width="1920" height="1080" aria-label="Keep Big Brother out, Nudge launch film" src="/nudge.mp4"><a href="/nudge.mp4">Play the film</a></video>
+    <details><summary>Film transcript</summary><p>Music and notification sounds. A wall of eyes watches a crowd. “Big Brother wants in. Resist surveillance.” Nudge appears in color. Private chat for your people. Start with a link. No phone number. No sign-up. Different circles. Different names. You choose who sees which identity.</p><p>End-to-end encrypted. A fresh key for every message. Turning Keys. Classical and post-quantum key exchange. Even the server can’t read it. Use Tor to hide your IP address from the relay. Small groups. Separate keys. One encrypted copy for each person.</p><p>Your activity. Your call. Read receipts, typing, online status, last seen and delivery receipts are off by default. Here today. Gone tomorrow. Messages disappear after 24 hours by default.</p><p>No ads. No feed. Just friends. Say it with a sticker. Free and open source. Read the code. Make it yours. Anyone can host Nudge. Your server. Your rules. Nudge. Keep Big Brother out. Get it for Android at turningkeys.app.</p></details>
+   </div>
+  </div>
+ </section>
+ <section class="wrap split" id="protocol">
+  <div>
+   <p class="eyebrow"><span class="spark" aria-hidden="true">✳</span> The protocol</p>
+   <h2>Inside Turning Keys</h2>
+   <p>Turning Keys grew out of Nudge. Its design starts with a simple question. Why should joining a group tie your other conversations together?</p>
+   <p>Nudge uses the 1.5 wire profile. The 1.6 review draft explores how a member who was offline can verify a change of group owner. Some recovery work is still open.</p>
+  </div>
+  <div class="links">
+   <a href="https://github.com/vivekshivarajkumar/turning-keys/blob/main/Turning-Keys-1.6.pdf">Read the 1.6 paper <small>PDF</small></a>
+   <a href="https://github.com/vivekshivarajkumar/turning-keys/tree/main/verification">Run the simulations and proofs</a>
+   <a href="https://github.com/vivekshivarajkumar/turning-keys/blob/main/COMPARISON.md">Compare messaging protocols</a>
+   <a href="https://github.com/vivekshivarajkumar/turning-keys/blob/main/STATUS.md">Check implementation status</a>
+   <a href="https://github.com/vivekshivarajkumar/turning-keys/blob/main/PROFILES.md">Build your own client</a>
+  </div>
+ </section>
+ <section id="download">
+  <div class="wrap split">
+   <div><p class="eyebrow"><span class="spark" aria-hidden="true">✳</span> Android 8 and above</p>
+    <h2>Get Nudge</h2>
+    <p>Install the signed APK, choose a name and share a private link. If you’re upgrading from 4.x or earlier, save anything you need first. Starting fresh deletes your old chats and keys.</p>
+    <a class="primary" href="https://nudge.turningkeys.app/download" id="apk">Download for Android ↓</a>
+   </div>
+   <div><h3>Run your own relay</h3><p>Nudge connects to <strong>nudge.turningkeys.app</strong> by default. You can host your own server and select it during setup. Everyone in a conversation needs to use the same relay.</p>
+    <a class="more" href="https://github.com/vivekshivarajkumar/nudge#run-your-own-server">Self-hosting guide ↗</a>
+   </div>
+  </div>
+ </section>
+ <section id="faq" class="wrap split">
+  <h2>Common questions</h2>
+  <div>
+   <details><summary>What can the relay see?</summary><p>The relay sees destination mailboxes, timing and approximate sizes. That can reveal patterns. The relay normally sees your IP address too. You can route Nudge through Tor to hide it from the relay. People can still recognize names and pictures you reuse.</p></details>
+   <details><summary>Do conversations disappear?</summary><p>Messages disappear after 24 hours by default. You can choose seven days or keep them. Recipients can always save what they see. Nudge has no cloud backup, so losing your phone can mean losing your chats.</p></details>
+   <details><summary>Why small groups?</summary><p>A group of 32 needs 31 encrypted copies each time someone sends a message. Keeping keys separate costs bandwidth, so the protocol limits groups to 32 people.</p></details>
+   <details><summary>Has Turning Keys been audited?</summary><p>There has been no independent security audit. The published models test specific properties under assumptions. They cannot establish the security of the whole app. <a href="https://github.com/vivekshivarajkumar/turning-keys/blob/main/verification/RESULTS.md">Review the results and limits.</a></p></details>
+  </div>
+ </section>
+</main>
+<footer><div class="wrap bar"><a class="brand" href="/"><img width="34" height="34" src="/key.svg" alt="">Turning Keys</a><span>© Vivek Shivarajkumar</span><a href="https://github.com/vivekshivarajkumar/nudge">Nudge source ↗</a><a href="https://github.com/vivekshivarajkumar/turning-keys/blob/main/SECURITY.md">Security ↗</a></div></footer>
+</body></html>
