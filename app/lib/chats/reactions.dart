@@ -35,12 +35,8 @@ Widget reactionIcon(
       ),
     );
   }
-  return EmojiView(
-    emoji,
-    size: size,
-    play: play,
-    kylo: !love && kit is BubbleKit,
-  );
+  // In Bubble the character acts out every quick reaction, Love included.
+  return EmojiView(emoji, size: size, play: play, kylo: kit is BubbleKit);
 }
 
 /// Five, and yours in place of the last when it is another one.

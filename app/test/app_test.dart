@@ -2452,7 +2452,7 @@ void main() {
         ),
       );
       expect(icon.emoji, NudgeEmoji.love.text);
-      expect(icon.kylo, isFalse);
+      expect(icon.kylo, isTrue, reason: 'the character, not a plain heart');
       await t.pump(const Duration(seconds: 2));
     }
     expect(c.messages.length, before);

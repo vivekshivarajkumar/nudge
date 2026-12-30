@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../emoji/emoji_art.dart';
+import '../../emoji/kylo_reaction.dart';
 
 /// The Love reaction jumps out of a message, big and with little hearts.
 const _few = [
@@ -34,10 +35,9 @@ void bubbleBurst(Canvas c, Size size, double t) {
     const Rect.fromLTWH(-90, -90, 180, 180),
     Paint()..color = Color.fromRGBO(0, 0, 0, fade),
   );
-  c.translate(0, -22 * out);
-  c.scale(max(.01, s) * .86);
-  c.translate(-50, -50);
-  paintEmoji(c, NudgeEmoji.love, t);
+  c.scale(max(.01, s) * .9);
+  c.translate(-58, -62); // the middle of the character
+  KyloReaction.love.paint(c, t);
   c.restore();
   c.restore();
 }
