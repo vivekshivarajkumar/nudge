@@ -1,6 +1,6 @@
 # Turning Keys website
 
-[turningkeys.app](https://turningkeys.app) hosts the Nudge film, an interactive example of two identities, the Android download link and the protocol reading list. The two chats are fictional and run locally. The site serves its own video, stickers and fonts. The font licenses are in `public/`.
+[turningkeys.app](https://turningkeys.app) introduces the Turning Keys messaging protocol. Its group diagram shows the number of pairwise sessions and encrypted copies for groups of 2 to 32 people. Research and developer resources precede the Nudge implementation, example chats, film and download. The examples run locally. The site serves its own video, stickers and fonts. The font licenses are in `public/`.
 
 ## Preview and test
 
@@ -13,7 +13,9 @@ node --test ../site/video.test.mjs
 node node_modules/wrangler/bin/wrangler.js dev --local --config ../site/wrangler.jsonc
 ```
 
-Check both names in the example, start the film and seek to the final QR code. The code points to the download section on this site. The download button uses the relay's `/download` endpoint so an app update needs no website edit.
+Check the diagram at 2, 14 and 32 members, switch names in the Nudge example, start the film and seek to the final QR code. The code points to the download section on this site. The download button uses the relay's `/download` endpoint so an app update needs no website edit.
+
+The published PDF is a copy of the [1.6 review paper](https://github.com/vivekshivarajkumar/turning-keys/blob/main/Turning-Keys-1.6.pdf). Keep the paper and draft label in sync. The static diagram in `pairs.svg` provides the initial 14-member view when scripts are disabled.
 
 ## Deployment
 
