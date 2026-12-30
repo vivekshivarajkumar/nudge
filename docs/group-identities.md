@@ -28,7 +28,7 @@ In a group with VK, Rahul and Radha there are three pairs and six mailbox endpoi
 
 Rahul might know you as Raja and Radha as Maharaja. Sending a group link through those chats can help them recognize VK. Nudge never announces how those names relate. A forwarded link proves possession of the link, so it cannot verify a person's identity.
 
-On Chats, open **All identities** below **Invite your people**, choose one or more names and tap **Show chats**. The menu lists identities used in visible chats only. The filter matches local identities even when two names are identical. It leaves the chat order unchanged. A single selection shows your picture once above the list. Multiple selections keep each chat’s badge. Tap **×** to see all chats again. Opening hidden chats clears the filter.
+On Chats, open **All identities** above **Invite your people** and choose one name. The list opens under the row and shows identities used in visible chats only. The filter matches local identities even when two names are identical. It leaves the chat order unchanged. The chosen identity shows once above the chats. Tap **×** there, or choose **All identities**, to see all chats again. Opening hidden chats clears the filter.
 
 The badge below the chat header shows the name you use there. In a direct chat, open your friend’s profile and tap the pencil beside **They see you as**. In a group, open the member list and tap the pencil beside **You**. Renaming applies to all chats and groups using that identity. **Nickname** changes what you call your friend in that conversation. Both of you can see it. The pencil beside the group title edits the group name instead. Owners can open **Invite members** to compare the two links and see which name members will see.
 

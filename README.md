@@ -18,9 +18,9 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.4
+## Turning Keys 1.5 in Nudge 5.0.5
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/45) is Nudge 5.0.4, build 45. It requires a matching Turning Keys 1.5 relay.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/46) is Nudge 5.0.5, build 46. It requires a matching Turning Keys 1.5 relay.
 
 **Upgrading from an initialized 5.0.x installation keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
 
@@ -83,7 +83,7 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 - Long-press a message and choose **Forward** to send a single copy. Check the destination and the name you will use before confirming.
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- The small circle on the bottom right of a chat picture shows the identity you use in that conversation. Tap either picture to open the chat. Under **Invite your people**, open **All identities** to filter by one or more names. Tap **×** to clear the filter.
+- Tap a chat picture to open the chat. Above **Invite your people**, open **All identities** and choose a name to see only the chats where you use it. It then shows above the chats. Tap **×** to see all chats again.
 - To browse themes, tap the arrow beside **Nudge** or go to **Profile → App → Theme**. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
 - In Bubble, tap the multicoloured circle to choose a colour. Swipe up over the colours or the chat list to close the panel and keep your choice.
 - Tap the palette in a chat for a theme you both see.
