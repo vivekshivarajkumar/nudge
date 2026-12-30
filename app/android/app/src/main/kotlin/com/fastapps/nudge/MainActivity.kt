@@ -67,11 +67,13 @@ class MainActivity : FlutterActivity() {
         if (code == ChatDocument.PICK || code == ChatDocument.SAVE) {
             ChatDocument.finish(applicationContext, code, if (result == RESULT_OK) data else null)
         }
+        if (code == ChatGallery.CAPTURE) ChatGallery.captured(applicationContext, result == RESULT_OK)
         if (code == PhotoPick.PICK) PhotoPick.picked(applicationContext, data)
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, names, results)
+        ChatGallery.answered(this, code)
         if (code == VoiceRecorder.ASK) VoiceRecorder.answered(this)
     }
 

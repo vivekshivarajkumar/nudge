@@ -107,7 +107,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final store = StoreScope.read(context);
     if (state == AppLifecycleState.resumed) {
       _pickerTrip = null;
-      store.consumeStickerPicker();
+      store.consumeExternalPicker();
       store.cameBack();
       if (store.classics?.failed == true) store.syncPacks();
       store.updates?.cameBack();
@@ -129,7 +129,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // inactive → resumed. Only exempt the picker round trip, never detach.
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
-      if (store.consumeStickerPicker()) _pickerTrip = store.openChatId;
+      if (store.consumeExternalPicker()) _pickerTrip = store.openChatId;
       if (_pickerTrip != null && _pickerTrip == store.openChatId) return;
     }
     _pickerTrip = null;

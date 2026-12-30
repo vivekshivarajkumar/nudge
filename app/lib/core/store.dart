@@ -234,6 +234,7 @@ class Store extends ChangeNotifier {
       _secretFiles = Set<String>.from(j['secretFiles'] ?? []);
       trayHistory.restore(j['trayHistory'], profile.emojis);
       profile.emojis = [];
+      _identityOrder = List<String>.from(j['identityOrder'] ?? []);
       packOrder = List<String>.from(j['packOrder'] ?? []);
       favorites = Set<String>.from(j['favoritePacks'] ?? []);
       unpinned = Set<String>.from(j['unpinned'] ?? []);
@@ -314,6 +315,11 @@ class Store extends ChangeNotifier {
     server = to;
     transport = dial?.call(to);
     _listen();
+    // Only now can file cleanup see photos referenced by saved aliases.
+    if (transport != null && !_tidied) {
+      _tidied = true;
+      tidyFiles();
+    }
     // The phone died before the mailbox of a new friend was saved. Without
     // this the chat would wait for them for ever.
     for (final c in _chats.where((c) => c.direct && !c.request).toList()) {
@@ -605,20 +611,18 @@ class Store extends ChangeNotifier {
         if (c.shares(Activity.lastSeen, profile)) c,
     };
     edit(profile);
-    if (previousName.isNotEmpty && previousName != profile.name) {
-      _identityRenamed(_profileIdentity);
+    if (previousName.isNotEmpty &&
+        (previousName != profile.name || face != profile.face)) {
+      _identityChanged((
+        localId: '',
+        name: previousName,
+        face: face,
+      ), _profileIdentity);
     }
     for (final c in _chats) {
       _respectChoices(c, shared.contains(c));
     }
-    if (profile.face != face) {
-      _forgetPhoto(face);
-      // Friends who miss this learn it with your next message.
-      for (final c in _chats.where((c) => c.direct && !c.request)) {
-        if (seenAs(c) != null) continue; // not their business
-        _tellFace(c);
-      }
-    }
+    if (profile.face != face) _forgetPhoto(face);
     sounds.enabled = profile.sounds;
     Haptics.enabled = profile.vibration;
     _commit();
@@ -762,7 +766,28 @@ class Store extends ChangeNotifier {
     return result;
   }
 
+  // Local display order only. Never use this list to discover identities.
+  List<String> _identityOrder = [];
+
+  List<SeenAs> orderedIdentities(Iterable<SeenAs> visible) {
+    final rank = {for (final (i, id) in _identityOrder.indexed) id: i};
+    return visible.toList()..sort((a, b) {
+      final order = (rank[a.localId] ?? rank.length).compareTo(
+        rank[b.localId] ?? rank.length,
+      );
+      if (order != 0) return order;
+      final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return name != 0 ? name : a.localId.compareTo(b.localId);
+    });
+  }
+
+  void arrangeIdentities(List<String> ids) {
+    _identityOrder = {...ids, ..._identityOrder}.toList();
+    _commit();
+  }
+
   final _recentNames = <String>{};
+  final _recentFaces = <String>[];
 
   /// A roll always starts a new identity. Reserve hidden names without listing
   /// them in the picker, and avoid repeats while trying different suggestions.
@@ -780,30 +805,55 @@ class Store extends ChangeNotifier {
     );
     _recentNames.add(name);
     if (_recentNames.length > 1024) _recentNames.remove(_recentNames.first);
-    return (localId: newId(), name: name, face: randomFace(random));
+    final face = randomFace(
+      random,
+      recent: [
+        ?current?.face,
+        ..._recentFaces,
+        profile.face,
+        ...?transport?.savedFaces,
+      ],
+    );
+    _recentFaces.insert(0, face);
+    if (_recentFaces.length == 10) _recentFaces.removeRange(1, 10);
+    return (localId: newId(), name: name, face: face);
   }
 
-  Future<bool> renameIdentity(SeenAs current, String raw) async {
+  Future<bool> renameIdentity(SeenAs current, String raw) =>
+      editIdentity(current, raw, current.face);
+
+  Future<bool> editIdentity(SeenAs current, String raw, String face) async {
     final name = cleanName(raw);
-    if (raw.trim().isEmpty || !identityChats.containsKey(current)) return false;
-    if (name == current.name) return true;
-    if (current.localId.isEmpty) {
-      saveProfile((p) => p.name = name);
+    if (raw.trim().isEmpty || !isFace(face)) return false;
+    final profileEdit = current.localId.isEmpty;
+    if (profileEdit
+        ? current != _profileIdentity
+        : !identityChats.containsKey(current)) {
+      return false;
+    }
+    final updated = (localId: current.localId, name: name, face: face);
+    if (updated == current) return true;
+    if (profileEdit) {
+      saveProfile(
+        (p) => p
+          ..name = name
+          ..face = face,
+      );
       return true;
     }
     final line = transport;
     if (line == null ||
-        !await line.renameAlias(current, name) ||
+        !await line.updateAlias(current, updated) ||
         line != transport) {
       return false;
     }
-    await _identityRenamed((
-      localId: current.localId,
-      name: name,
-      face: current.face,
-    ));
+    await _identityChanged(current, updated);
+    if (face != current.face) _forgetPhoto(current.face);
     return true;
   }
+
+  /// A cropped photo may have been replaced or cancelled before Save.
+  void discardUnusedPhoto(String face) => _forgetPhoto(face);
 
   /// Deletes one of your identities with all that goes with it: its chats,
   /// requests, invites and blocked people, and it leaves its groups. The
@@ -831,6 +881,7 @@ class Store extends ChangeNotifier {
         _remove(c);
       }
     }
+    _identityOrder.remove(me.localId);
     for (final id in line.endIdentity(me.localId, {
       for (final c in _chats) c.id,
     })) {
@@ -838,6 +889,7 @@ class Store extends ChangeNotifier {
       _blockedNames.remove(id);
       _blockedHidden.remove(id);
     }
+    _forgetPhoto(me.face);
     // Nothing of it stays readable in the files.
     log.tidyNext();
     _secret?.tidyNext();
@@ -845,7 +897,7 @@ class Store extends ChangeNotifier {
     return true;
   });
 
-  Future<void> _identityRenamed(SeenAs identity) async {
+  Future<void> _identityChanged(SeenAs before, SeenAs identity) async {
     if (transport == null) return;
     final changed = <Chat>[];
     for (final c in _chats) {
@@ -857,12 +909,19 @@ class Store extends ChangeNotifier {
       }
       final g = c.group;
       if (g != null && !g.isIn && g.joining == null) continue;
+      if (g == null && before.face != identity.face) _tellFace(c);
+      if (before.name == identity.name &&
+          (g == null || GroupStore._drawnOnly(before.face) == _drawn(c))) {
+        continue;
+      }
       c.myNameVersion++;
       c.nameChange = newId();
       if (g == null) {
         c.namePending.add(c.id);
       } else {
         g.myself?.name = identity.name;
+        g.myself?.face = _drawn(c);
+        g.myself?.faceUpdated = true;
         c.namePending.addAll(g.others.map((m) => m.id));
       }
       changed.add(c);
@@ -895,6 +954,35 @@ class Store extends ChangeNotifier {
     if (version == c.myNameVersion && c.namePending.remove(peer)) {
       await _commit(notify: false);
     }
+  }
+
+  // Derive notices on receipt. Retries do not generate new messages or
+  // reveal the other chats that use the same identity.
+  void _identityNotice(
+    Chat c,
+    String previous,
+    String name, {
+    bool picture = false,
+  }) {
+    if (previous == newFriend ||
+        c.request ||
+        !c.listed ||
+        _blocked.contains(c.id)) {
+      return;
+    }
+    final renamed = previous != name;
+    if (!renamed && !picture) return;
+    final line = renamed
+        ? '$previous changed their name to $name${picture ? ' and updated their picture' : ''}'
+        : '$name changed their profile picture';
+    final event = Message(
+      MsgKind.event,
+      line,
+      mine: true,
+      sent: true,
+      life: c.life > 0 ? c.life : null,
+    )..lives(_ageing.now);
+    _put(c, event);
   }
 
   /// The same for an invite nobody has used.
@@ -1003,6 +1091,17 @@ class Store extends ChangeNotifier {
 
   void _remove(Chat c) {
     _chats.remove(c);
+    if (c.direct) {
+      // A deleted or blocked conversation cannot redeem a pending invitation.
+      for (final chat in _groups) {
+        final g = chat.group!;
+        if (g.invitees.isEmpty) continue;
+        g.requests.removeWhere(
+          (_, m) => g.invitees[m.admission?['ticket']] == c.id,
+        );
+        g.invitees.removeWhere((_, peer) => peer == c.id);
+      }
+    }
     _forgetPhoto(c.face);
     c.messages.forEach(_forgetFile);
   }
@@ -1219,6 +1318,8 @@ class Store extends ChangeNotifier {
 
   Set<String> get _filesInUse => {
     ?PhotoRef.parse(profile.face)?.file,
+    for (final face in transport?.savedFaces ?? const <String>[])
+      ?PhotoRef.parse(face)?.file,
     for (final c in _chats) ?PhotoRef.parse(c.face)?.file,
     for (final c in _chats)
       for (final m in c.messages) ?m.file?.$1,
@@ -1226,6 +1327,8 @@ class Store extends ChangeNotifier {
       for (final s in p.stickers) ?AddedRef.parse(s)?.file,
     if (_chats.any((c) => c.sealed)) ..._secretFiles,
   };
+
+  bool _tidied = false;
 
   /// Throws out files of messages that are long gone.
   void tidyFiles() => files?.tidy(_filesInUse);
@@ -1239,20 +1342,27 @@ class Store extends ChangeNotifier {
   Object? _pickerToken;
   String? _pickerChat;
 
-  Future<List<(String, List<Uint8List>)>?> chooseStickers() async {
+  Future<List<(String, List<Uint8List>)>?> chooseStickers() =>
+      _externalPicker(Phone.pickStickers);
+
+  Future<Object?> pickChatFile() => _externalPicker(Phone.pickDocument);
+  Future<Object?> takeChatPhoto() => _externalPicker(Phone.chatCamera);
+  Future<Uint8List?> pickIdentityPhoto() => _externalPicker(Phone.pickPhoto);
+
+  Future<T?> _externalPicker<T>(Future<T?> Function() pick) async {
     final chat = chatById(openChatId ?? '');
-    if (chat?.hidden != true) return Phone.pickStickers();
+    if (chat?.hidden != true) return pick();
     if (_pickerToken != null) return null;
     final token = _pickerToken = Object();
     _pickerChat = chat!.id;
     try {
-      return await Phone.pickStickers();
+      return await pick();
     } finally {
       if (identical(token, _pickerToken)) _pickerToken = null;
     }
   }
 
-  bool consumeStickerPicker() {
+  bool consumeExternalPicker() {
     final picking = _pickerToken != null && _pickerChat == openChatId;
     _pickerToken = null;
     _pickerChat = null;
@@ -1939,13 +2049,13 @@ class Store extends ChangeNotifier {
     String name,
     Uint8List bytes, {
     int views = 0,
+    int seconds = 0,
   }) async {
     final storage = files;
     if (storage == null ||
         bytes.isEmpty ||
         bytes.length > DocumentRef.limit ||
-        views < 0 ||
-        views > DocumentRef.maxViews ||
+        !DocumentRef.validLimit(views, seconds) ||
         !c.open ||
         c.sealed ||
         c.isDemo ||
@@ -1960,7 +2070,12 @@ class Store extends ChangeNotifier {
           c,
           Message(
             MsgKind.document,
-            DocumentRef.of(name, bytes, views: views).toString(),
+            DocumentRef.of(
+              name,
+              bytes,
+              views: views,
+              seconds: seconds,
+            ).toString(),
             mine: true,
             id: id,
           ),
@@ -2390,6 +2505,9 @@ class Store extends ChangeNotifier {
   }
 
   void _sayFace(Chat c, String face, [String? transfer]) {
+    if (!_chats.contains(c) || _blocked.contains(c.id) || _me(c).face != face) {
+      return;
+    }
     final id = transfer ?? newId();
     _faceNotes[id] = (c, face);
     transport?.sendNote(c.id, Note(NoteKind.face, id, face));
@@ -2421,6 +2539,9 @@ class Store extends ChangeNotifier {
       return _askFace(c, face);
     }
     final old = c.face;
+    if (old != friendFace(c.id)) {
+      _identityNotice(c, c.name, c.name, picture: true);
+    }
     c.face = face;
     _forgetPhoto(old);
   }
@@ -2497,6 +2618,7 @@ class Store extends ChangeNotifier {
       final name = n.body.substring(split + 1);
       if (version < 1 || name != cleanName(name)) return;
       if (version > c.theirNameVersion) {
+        _identityNotice(c, c.name, name);
         c.theirNameVersion = version;
         c.name = name;
         await _commit();
@@ -3190,7 +3312,7 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> lock() {
-    consumeStickerPicker();
+    consumeExternalPicker();
     _exits++;
     if (hiddenOpen) {
       hiddenOpen = packsOpen = false;
@@ -3253,6 +3375,7 @@ class Store extends ChangeNotifier {
     },
     'blockedHidden': _blockedHidden.toList(),
     'trayHistory': trayHistory.toJson(),
+    if (_identityOrder.isNotEmpty) 'identityOrder': _identityOrder,
     'packOrder': packOrder,
     'favoritePacks': favorites.toList(),
     'unpinned': unpinned.toList(),

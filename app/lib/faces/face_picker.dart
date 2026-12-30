@@ -48,14 +48,16 @@ class _Picker extends StatefulWidget {
 }
 
 class _PickerState extends State<_Picker> {
-  static final _random = Random();
+  static final _random = Random.secure();
+  final _recent = <String>[];
   late final _avatars = [
-    if (widget.drawn) ...{
+    if (!widget.drawn) ...orbFaces.keys,
+    ...{
       if (Creature.parse(faceBase(widget.now)) != null) faceBase(widget.now),
       for (var i = 0; i < 3; i++)
         for (final creature in Creature.choices(_random)) creature.id,
     },
-    ...orbFaces.keys,
+    if (widget.drawn) ...orbFaces.keys,
     for (final e in NudgeEmoji.values) 'heart-${e.name}',
   ];
   late final _photo = widget.drawn || PhotoRef.parse(widget.now) == null
@@ -78,6 +80,16 @@ class _PickerState extends State<_Picker> {
       ? _base!
       : '$_base~$_color';
 
+  void _shuffle() {
+    _recent.insert(0, _id);
+    if (_recent.length > 10) _recent.removeRange(1, _recent.length);
+    final next = randomFace(_random, recent: _recent);
+    setState(() {
+      _base = faceBase(next);
+      _color = int.parse(next.split('~').last);
+    });
+  }
+
   Future<void> _upload() async {
     final id = await pickPhoto(context);
     if (id != null && mounted) Navigator.pop(context, id);
@@ -89,7 +101,20 @@ class _PickerState extends State<_Picker> {
     return SafeArea(
       child: Column(
         children: [
-          Face(_id, size: 116),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Center(heightFactor: 1, child: Face(_id, size: 116)),
+              Positioned(
+                right: 16,
+                child: IconButton.filledTonal(
+                  tooltip: 'Random picture',
+                  onPressed: _shuffle,
+                  icon: const Icon(Icons.casino_rounded),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           if (!widget.drawn)
             FilledButton.tonalIcon(

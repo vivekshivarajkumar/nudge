@@ -434,7 +434,7 @@ void main() {
       },
     );
 
-    test('three private names share one group invitation and each guest chooses independently', () async {
+    test('copied links can cross identities manually', () async {
       final host = await person('Vivek');
       final guests = [
         await person('Rahul'),
@@ -462,27 +462,16 @@ void main() {
         'Film Guys',
         as: (localId: 'group-only', name: 'Star Wolf', face: 'heart-love~4'),
       ))!;
-      expect(
-        await host.store.sendGroupLink(group, [
-          for (final guest in guests)
-            host.store.groupLinkTarget(group, host.chat(guest)!)!,
-        ], stillOpen: () => true),
-        isTrue,
-      );
+      final copied = (await host.store.groupLink(group))!;
       final fresh = guests.last.store.randomIdentity(Random(9));
       final choices = <SeenAs?>[null, yeti, fresh];
       final views = [group];
       for (final (i, guest) in guests.indexed) {
+        expect(host.store.groupLinkTarget(group, host.chat(guest)!), isNull);
+        await talk(host, guest, copied);
         final chat = guest.chat(host)!;
-        await until(
-          () => chat.messages.any((m) => m.kind == MsgKind.invited),
-          'invite delivered',
-        );
-        final message = chat.messages.singleWhere(
-          (m) => m.kind == MsgKind.invited,
-        );
-        final url = message.body.split('|').first;
-        expect(url, group.group!.link);
+        expect(chat.messages.where((m) => m.kind == MsgKind.invited), isEmpty);
+        final url = chat.messages.singleWhere((m) => m.body == copied).body;
         final joined = (await guest.store.joinGroup(
           Invite.parse(url)!,
           'Film Guys',

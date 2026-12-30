@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/nudge_orb.dart';
 
-/// A little creature put together from a colour, a head, eyes, a mouth and
-/// something on top. For people who want another picture for one friend.
+/// A layered character shared by profile and invitation pictures.
 ///
 /// Phones write them as `mix-` and one digit for each part, so a part keeps its
 /// number and new ones go last.
@@ -28,22 +27,42 @@ class Creature {
   ];
   static const _eyes = 8, _mouths = 7, _tops = 10;
 
-  /// The picker asks for every accessory once before repeating one.
+  // Prefer unused traits, falling back to the least recent when all were used.
+  static int pick(Random random, List<int> options, Iterable<int> recent) {
+    for (final value in recent) {
+      if (options.length == 1) break;
+      options.remove(value);
+    }
+    return options[random.nextInt(options.length)];
+  }
+
+  /// Every set of ten choices covers all ten colours and accessories.
   static Iterable<Creature> choices(Random random) sync* {
-    final tops = List.generate(_tops, (i) => i)..shuffle(random);
-    for (final top in tops) {
-      yield Creature.random(random, top: top);
+    final recent = <Creature>[];
+    for (var i = 0; i < _tops; i++) {
+      final next = Creature.random(random, recent: recent.reversed);
+      recent.add(next);
+      yield next;
     }
   }
 
-  factory Creature.random(Random random, {int? top}) => Creature(
-    random.nextInt(_coats.length),
-    random.nextInt(_shapes.length),
-    // Let the glossy eyes and smiles show up more often than disguises.
-    random.nextInt(4) == 0 ? 0 : random.nextInt(_eyes),
-    random.nextInt(4) == 0 ? 0 : random.nextInt(_mouths),
-    top ?? random.nextInt(_tops),
-  );
+  factory Creature.random(
+    Random random, {
+    Iterable<Creature> recent = const [],
+  }) {
+    int part(int count, int Function(Creature) read, {int window = 2}) => pick(
+      random,
+      List.generate(count, (i) => i),
+      recent.take(window).map(read),
+    );
+    return Creature(
+      part(_coats.length, (c) => c.coat, window: 10),
+      part(_shapes.length, (c) => c.head),
+      part(_eyes, (c) => c.eyes),
+      part(_mouths, (c) => c.mouth),
+      part(_tops, (c) => c.top, window: 10),
+    );
+  }
 
   /// Null for anything this app cannot draw, as it may come from a friend.
   static Creature? parse(String id) {
@@ -151,6 +170,7 @@ class Creature {
       );
     }
     _paintEyes(canvas);
+    _paintNose(canvas);
     canvas.save();
     canvas.translate(0, -4);
     _paintMouth(canvas);
@@ -454,6 +474,50 @@ class Creature {
           canvas.restore();
         }
     }
+  }
+
+  // Keep five-digit IDs readable on older phones. The nose is its own
+  // drawing layer, chosen deterministically without another digit.
+  void _paintNose(Canvas canvas) {
+    if (eyes == 5) return; // The single eye fills the bridge.
+    canvas.save();
+    canvas.translate(0, 11);
+    switch ((head + 3 * coat + top) % 4) {
+      case 0: // glossy button
+        canvas
+          ..drawOval(const Rect.fromLTRB(-4, -3, 4, 3), _fill)
+          ..drawCircle(
+            const Offset(-1.2, -1),
+            1,
+            Paint()..color = Colors.white,
+          );
+      case 1: // cat
+        canvas.drawPath(
+          Path()
+            ..moveTo(-4, -1)
+            ..quadraticBezierTo(0, -3.5, 4, -1)
+            ..quadraticBezierTo(0, 7, -4, -1),
+          Paint()..color = const Color(0xff8c214d),
+        );
+      case 2: // beak
+        final beak = Path()
+          ..moveTo(-4.5, 0)
+          ..quadraticBezierTo(0, -5, 4.5, 0)
+          ..lineTo(0, 4)
+          ..close();
+        canvas
+          ..drawPath(beak, Paint()..color = const Color(0xffffbd34))
+          ..drawPath(beak, _line(1.3)..color = const Color(0xff813310));
+      case 3: // snout
+        canvas.drawOval(
+          const Rect.fromLTRB(-5.5, -3.5, 5.5, 3.5),
+          Paint()..color = const Color(0xffffadc5),
+        );
+        for (final x in [-2.0, 2.0]) {
+          canvas.drawCircle(Offset(x, 0), 1.2, _fill);
+        }
+    }
+    canvas.restore();
   }
 
   void _paintMouth(Canvas canvas) {

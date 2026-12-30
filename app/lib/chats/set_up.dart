@@ -19,9 +19,7 @@ String addressNote(Store store) => !store.profile.hideAddress
     ? 'On. The server does not see it'
     : 'Connecting through Tor';
 
-/// One of the rows under the chats: Tor, identities, invite. The same mark,
-/// height and end for each, so that the three read as one set. Build it
-/// inside the look's row, with the row's own context.
+/// The Tor and invite rows align with the chats above them.
 class UnderRow extends StatelessWidget {
   /// Inside the mark. The look draws its own when there is none.
   final Widget? icon;

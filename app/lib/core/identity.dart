@@ -75,6 +75,9 @@ class Invite {
 
   /// It leads into a group, not to a friend.
   final bool group;
+
+  /// Opaque reference to an invitation for one authenticated direct chat.
+  final String? ticket;
   const Invite(
     this.id,
     this.door,
@@ -82,9 +85,13 @@ class Invite {
     this.secret, {
     this.host,
     this.group = false,
+    this.ticket,
   });
   Invite on(String? host) =>
-      Invite(id, door, print, secret, host: host, group: group);
+      Invite(id, door, print, secret, host: host, group: group, ticket: ticket);
+
+  Invite forChat(String token) =>
+      Invite(id, door, print, secret, host: host, group: true, ticket: token);
 
   static final _main = const String.fromEnvironment('DOMAIN').isEmpty
       ? null
@@ -96,7 +103,9 @@ class Invite {
   String get code =>
       '15.${base64UrlEncode([...hashInId(id)!, ...keyBytes(door), ...print, ...secret])}';
   String get link {
-    final end = '$code${group ? '?g=2' : ''}';
+    final end = ticket != null
+        ? '$code?g=3.$ticket'
+        : '$code${group ? '?g=2' : ''}';
     return switch (host ?? _main) {
       null || 'localhost' => 'nudge://add/$end',
       final h => 'https://$h/add#$end',
@@ -106,7 +115,7 @@ class Invite {
   static bool isValidId(String id) => isId(id);
 
   static final _link = RegExp(
-    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)15\.([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=2(?![0-9]))?(?!\?g=)(?:[?&]s=([a-z0-9.:-]+))?',
+    r'(?:nudge://add/|https://([a-z0-9.-]+(?::\d+)?)/add#)15\.([A-Za-z0-9_-]{128})(?![A-Za-z0-9_-])(\?g=(?:2(?![0-9])|3\.[a-f0-9]{32}(?![A-Za-z0-9_-])))?(?!\?g=)(?:[?&]s=([a-z0-9.:-]+))?',
   );
 
   /// Accepts a full link, or text containing one.
@@ -127,6 +136,7 @@ class Invite {
       all.sublist(80),
       host: m[1] ?? m[4] ?? _main,
       group: m[3] != null,
+      ticket: m[3]?.startsWith('?g=3.') == true ? m[3]!.substring(5) : null,
     );
   }
 

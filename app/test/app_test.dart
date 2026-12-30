@@ -1092,7 +1092,7 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('sticker picker preserves the hidden chat for one trip only', (
+  testWidgets('external pickers preserve a hidden chat for one trip only', (
     t,
   ) async {
     const events = MethodChannel('com.llfbandit.app_links/events');
@@ -1129,6 +1129,7 @@ void main() {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(android, (
       call,
     ) async {
+      if (call.method == 'pickPhoto') return reply.future;
       if (call.method == 'pickStickers') {
         calls++;
         return reply.future;
@@ -1159,6 +1160,16 @@ void main() {
       await lifecycle(AppLifecycleState.resumed);
     }
 
+    final photo = s.pickIdentityPhoto();
+    await t.pump();
+    await leave();
+    reply.complete(null);
+    await t.pump();
+    await resume();
+    expect(await photo, isNull);
+    expect(s.hiddenOpen, isTrue);
+    expect(s.openChatId, c.id);
+    reply = Completer<Object?>();
     await t.tap(find.text('Add stickers'));
     await t.pump();
     expect(calls, 1);
@@ -1408,13 +1419,16 @@ void main() {
           )
           .first,
     );
-    expect(frame().decoration, isNull);
-    expect(frame().padding, isNull);
+    expect(creatureOf(s.profile.face), isNotNull);
+    expect(Profile.fromJson(s.profile.toJson()).face, s.profile.face);
+    expect(frame().decoration, isA<BoxDecoration>());
     s.saveProfile((p) => p.face = 'orb-mint~2');
     await t.pump();
     expect(frame().decoration, isA<BoxDecoration>());
     s.saveProfile((p) => p.face = firstFace);
     await t.pump();
+    expect(frame().decoration, isNull);
+    expect(frame().padding, isNull);
     await t.tap(find.byType(ProfilePicture).first);
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
@@ -3066,6 +3080,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(ColourDrop), findsNothing);
     expect(find.byTooltip('New group'), findsOneWidget);
+    expect(find.text('Create new group'), findsNothing);
     await t.tap(find.byTooltip('Colours'));
     await t.pumpAndSettle();
     expect(find.byType(ColourDrop), findsOneWidget);
@@ -3587,7 +3602,16 @@ void main() {
     await t.tap(find.bySemanticsLabel('Picture orb-mint'));
     await t.pump();
     expect(t.widget<NudgeOrb>(find.byType(NudgeOrb).first).orb, Orb.mint);
-    await t.tap(find.bySemanticsLabel('Picture heart-cool'));
+    final heart = find.bySemanticsLabel('Picture heart-cool');
+    await t.scrollUntilVisible(
+      heart,
+      200,
+      scrollable: find.descendant(
+        of: find.byType(GridView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.tap(heart);
     await t.tap(find.bySemanticsLabel('Background 3'));
     await t.pumpAndSettle();
     await t.tap(find.text('Use this picture'));

@@ -35,7 +35,7 @@ extension GroupStore on Store {
 
   // Making, joining and leaving ----------------------------------------------
 
-  /// Creating a group never contacts anyone. The owner copies a link separately.
+  /// Creating a group never contacts anyone. Invitations are a separate step.
   Future<Chat?> createGroup(String title, {SeenAs? as}) async {
     final name = Group.cleanTitle(title);
     if (name.isEmpty) return null;
@@ -71,33 +71,44 @@ extension GroupStore on Store {
     return c;
   }
 
+  // Use the same eligibility check before and after the group exists.
+  SeenAs? groupInviteSender(SeenAs? identity, Chat friend) {
+    if (!friend.direct ||
+        !friend.listed ||
+        _blocked.contains(friend.id) ||
+        chatById(friend.id) != friend) {
+      return null;
+    }
+    final sender = displayedIdentity(friend)?.person;
+    return sender?.localId == (identity?.localId ?? '') ? sender : null;
+  }
+
   GroupLinkTarget? groupLinkTarget(Chat group, Chat friend) {
     final g = group.group;
     if (g == null ||
         !g.isOwner ||
         g.full ||
-        group.sealed ||
         chatById(group.id) != group ||
-        transport?.groupIdentity(group.id)?.id != g.me ||
-        !friend.direct ||
-        !friend.open ||
-        friend.sealed ||
-        !friend.listed ||
-        _blocked.contains(friend.id) ||
-        chatById(friend.id) != friend ||
-        transport?.reaches(friend.id) != true) {
+        transport?.groupIdentity(group.id)?.id != g.me) {
       return null;
     }
+    // Match the saved identity even after a rename. Names and pictures can
+    // be identical across unrelated chats. Manual link copies stay separate.
+    final member = displayedIdentity(group)?.person;
+    if (member == null) return null;
+    final sender = groupInviteSender(member, friend);
+    if (sender == null) return null;
     return (
       friend: friend,
       contact: friend.title,
       title: group.title,
-      sender: _me(friend),
-      member: _me(group),
+      sender: sender,
+      member: member,
     );
   }
 
-  /// Send the same reviewed link the owner can copy. This never adds a member.
+  /// Direct invitations use a different mailbox from any copyable link.
+  /// The owner keeps the ticket-to-chat mapping, never the server or group.
   Future<bool> sendGroupLink(
     Chat group,
     List<GroupLinkTarget> selection, {
@@ -114,17 +125,42 @@ extension GroupStore on Store {
         !valid()) {
       return false;
     }
-    final link = await groupLink(group);
+    final g = group.group!, line = transport;
+    if (line == null) return false;
+    if (g.directLink == null) {
+      final made = await line.groupLink(group.id, once: false);
+      if (made == null) return false;
+      if (line != transport || !valid() || g.directLink != null) {
+        await line.dropLinks(group.id, only: made.id);
+        return false;
+      }
+      g.directLink = made.on(server?.host).link;
+    }
+    final address = g.directLink!;
+    final link = Invite.parse(address);
     if (link == null ||
+        !link.group ||
+        link.id == Invite.parse(g.link ?? '')?.id) {
+      return false;
+    }
+    // Re-sending to the same chat reuses its outstanding invitation.
+    final tickets = {for (final e in g.invitees.entries) e.value: e.key};
+    for (final t in targets) {
+      final peer = t.friend.id;
+      g.invitees[tickets[peer] ??= newId()] = peer;
+    }
+    await _commit(notify: false);
+    if (line != transport ||
         !valid() ||
-        group.group!.link != link ||
-        !group.group!.review) {
+        g.directLink != address ||
+        targets.any((t) => g.invitees[tickets[t.friend.id]] != t.friend.id)) {
       return false;
     }
     for (final target in targets) {
+      final direct = link.forChat(tickets[target.friend.id]!);
       _send(
         target.friend,
-        Message(MsgKind.invited, '$link|${group.name}', mine: true),
+        Message(MsgKind.invited, '${direct.link}|${group.name}', mine: true),
       );
     }
     return true;
@@ -170,13 +206,16 @@ extension GroupStore on Store {
   Future<void> resetGroupLink(Chat c) async {
     if (c.group?.isOwner != true) return;
     final old = Invite.parse(c.group?.link ?? '');
-    c.group?.clearLink();
+    c.group?.clearPublicLink();
     if (old != null) await transport?.dropLinks(c.id, only: old.id);
     await _commit();
   }
 
   bool _cameBy(Chat c, Invite invite) => switch (c.group) {
-    final g? => g.cameBy == invite.id && (g.isIn || g.joining != null),
+    final g? =>
+      g.cameBy == invite.id &&
+          g.ticket == invite.ticket &&
+          (g.isIn || g.joining != null),
     null => false,
   };
 
@@ -191,16 +230,37 @@ extension GroupStore on Store {
 
   /// The group this link was opened for before, or a new one that waits to be
   /// let in. Null when the server cannot do groups.
-  Future<Chat?> joinGroup(Invite invite, [String? title, SeenAs? as]) async {
+  Future<Chat?> joinGroup(
+    Invite invite, [
+    String? title,
+    SeenAs? as,
+    Chat? source,
+  ]) async {
     if (!invite.group || !Invite.isValidId(invite.id) || isMine(invite.id)) {
       return null;
     }
     for (final c in _groups) {
-      if (c.group!.cameBy != invite.id) continue;
-      if (!c.group!.isIn && c.group!.joining == null) break; // left since then
+      if (c.group!.cameBy != invite.id || c.group!.ticket != invite.ticket) {
+        continue;
+      }
+      if (!c.group!.isIn && c.group!.joining == null) {
+        continue; // left since then
+      }
       _relist(c);
       await _commit();
       return c;
+    }
+    if (invite.ticket != null) {
+      if (source == null ||
+          !source.direct ||
+          chatById(source.id) != source ||
+          _blocked.contains(source.id) ||
+          transport?.mine(source.id) == null) {
+        return null;
+      }
+      final bound = displayedIdentity(source)?.person;
+      if (bound == null || as != null && as != bound) return null;
+      as = bound.localId.isEmpty ? null : bound;
     }
     final id = 'g${newId()}';
     final me = await transport?.enterGroup(id, as: as);
@@ -210,7 +270,9 @@ extension GroupStore on Store {
       id,
       name.isEmpty ? newGroup : name,
       friendFace(id),
-      group: Group(me: me.id, joining: invite.id, cameBy: invite.id),
+      group: Group(me: me.id, joining: invite.id, cameBy: invite.id)
+        ..ticket = invite.ticket
+        ..invitedBy = invite.ticket == null ? null : source!.id,
     );
     _chats.add(c);
     await _commit();
@@ -246,6 +308,7 @@ extension GroupStore on Store {
     }
     g
       ..joining = null
+      ..invitedBy = null
       ..clearLink();
     transport?.dropLinks(c.id);
     _settleGroup(c);
@@ -461,6 +524,7 @@ extension GroupStore on Store {
     if (g.name.isNotEmpty) c.name = g.name;
     if (g.isIn && c.myNameVersion > 0) {
       g.myself!.name = _me(c).name;
+      g.myself!.face = _drawn(c);
       for (final m in g.others) {
         if (before[m.id] == null) c.namePending.add(m.id);
       }
@@ -685,6 +749,74 @@ extension GroupStore on Store {
     });
   }
 
+  // A separate signature by the direct conversation key authorizes exactly
+  // this fresh group identity and pair offer. Never include it in the roster.
+  String _directEntry(
+    String owner,
+    String link,
+    String ticket,
+    String requester,
+    String member,
+    String name,
+    String? face,
+    Map<String, dynamic> pair,
+  ) => jsonEncode([
+    'direct-group-entry-v1',
+    owner,
+    link,
+    ticket,
+    requester,
+    member,
+    name,
+    face,
+    pair['code'],
+    pair['epoch'],
+  ]);
+
+  Chat? _invitedChat(Chat group, String ticket) {
+    final peer = group.group!.invitees[ticket];
+    final friend = peer == null ? null : chatById(peer);
+    return friend != null && groupLinkTarget(group, friend) != null
+        ? friend
+        : null;
+  }
+
+  bool _directProof(
+    Chat group,
+    String ticket,
+    String link,
+    String from,
+    Member incoming,
+    Map<String, dynamic> data,
+    Object? proof,
+  ) {
+    final friend = _invitedChat(group, ticket);
+    if (friend == null || proof is! String || incoming.name != friend.name) {
+      return false;
+    }
+    final peer = transport?.card(friend.id), owner = transport?.mine(friend.id);
+    if (peer == null || peer.id != friend.id || owner == null) return false;
+    try {
+      return account.validDecision(
+        peer,
+        0,
+        _directEntry(
+          owner.id,
+          link,
+          ticket,
+          from,
+          incoming.id,
+          incoming.name,
+          incoming.face,
+          data,
+        ),
+        proof,
+      );
+    } on FormatException {
+      return false;
+    }
+  }
+
   /// Somebody opened a link into the group. The answer goes back the same way.
   Future<Map<String, dynamic>> _knocks(
     String chat,
@@ -696,8 +828,18 @@ extension GroupStore on Store {
     if (c == null || g == null || !g.isOwner || words['o'] != 'knock') {
       return no;
     }
-    if (words['once'] == false &&
-        Invite.parse(g.link ?? '')?.id != words['link']) {
+    // link and once come from the receiving mailbox, overriding the packet.
+    final direct =
+        g.directLink != null &&
+        Invite.parse(g.directLink!)?.id == words['link'];
+    final token = words['ticket'];
+    if (direct) {
+      if (token is! String || token.length != 32) return no;
+    } else if (token != null ||
+        words['directProof'] != null ||
+        words['once'] != true &&
+            (words['once'] != false ||
+                Invite.parse(g.link ?? '')?.id != words['link'])) {
       return no;
     }
     final card = IdCard.read(words['c']),
@@ -713,7 +855,10 @@ extension GroupStore on Store {
       return no;
     }
     final known = g.members[card.id];
-    if (known != null) return known.isIn ? await _welcome(c, known) : no;
+    if (known != null) {
+      if (direct && known.entryTicket != token) return no;
+      return known.isIn ? await _welcome(c, known) : no;
+    }
     if (g.full) return {'o': 'full'};
     final incoming = Member(
       card.id,
@@ -723,18 +868,39 @@ extension GroupStore on Store {
 
       face: _facePart(words['f'] is String ? words['f'] as String : null),
     );
-    incoming.admission = {'from': from, 'pair': data};
-    if (words['once'] == false) {
-      if (g.review) {
-        if (g.declined.contains(card.id) ||
-            g.requests.length >= Group.most &&
-                !g.requests.containsKey(card.id)) {
-          return no;
-        }
-        g.requests[card.id] = incoming;
-        await _commit();
-        return {'o': 'wait'};
+    if (direct) {
+      if (!_directProof(
+            c,
+            token,
+            link,
+            from,
+            incoming,
+            data,
+            words['directProof'],
+          ) ||
+          g.requests.values.any(
+            (m) => m.id != card.id && m.admission?['ticket'] == token,
+          )) {
+        return no;
       }
+      // Only the avatar from this relationship may appear in the group.
+      incoming.face = _facePart(_invitedChat(c, token)!.face);
+    }
+    incoming.admission = {
+      'from': from,
+      'pair': data,
+      if (direct) 'ticket': token,
+    };
+    if (direct || words['once'] == false && g.review) {
+      final prior = g.requests[card.id];
+      if (g.declined.contains(card.id) ||
+          prior != null && prior.admission?['ticket'] != token ||
+          g.requests.length >= Group.most && prior == null) {
+        return no;
+      }
+      g.requests[card.id] = incoming;
+      await _commit();
+      return {'o': 'wait'};
     }
     return await _admit(c, incoming) ? await _welcome(c, incoming) : no;
   });
@@ -762,6 +928,12 @@ extension GroupStore on Store {
     } finally {
       c.group!.admitting = null;
     }
+    if (request['ticket'] case final String ticket) {
+      final friend = _invitedChat(c, ticket);
+      if (friend == null || friend.name != m.name) return false;
+      c.group!.invitees.remove(ticket);
+      m.entryTicket = ticket;
+    }
     m.admission = null;
     final before = _rolesOf(c), g = c.group!;
     g.members[m.id] = m;
@@ -770,34 +942,37 @@ extension GroupStore on Store {
     return true;
   }
 
-  Future<void> reviewRequest(Chat c, Member m, {required bool allow}) =>
-      _alone(() async {
-        final g = c.group;
-        if (g == null ||
-            !g.isOwner ||
-            !g.review ||
-            !identical(g.requests[m.id], m)) {
-          return;
-        }
-        final link = Invite.parse(g.link ?? '');
-        if (link == null || allow && g.full) return;
-        final peer = m.admission!['from'] as String;
-        g.requests.remove(m.id);
-        if (allow) {
-          if (g.members.containsKey(m.id)) return;
-          if (!await _admit(c, m)) return;
-        } else {
-          g.declined.add(m.id);
-          await _commit();
-        }
-        if (g.isOwner && g.link != null) {
-          transport?.answerRequest(
-            link.id,
-            peer,
-            allow ? await _welcome(c, m) : {'o': 'no'},
-          );
-        }
-      });
+  Future<void> reviewRequest(Chat c, Member m, {required bool allow}) => _alone(
+    () async {
+      final g = c.group;
+      if (g == null || !g.isOwner || !identical(g.requests[m.id], m)) return;
+      final ticket = m.admission?['ticket'] as String?;
+      if (ticket == null && !g.review) return;
+      final address = ticket == null ? g.link : g.directLink;
+      final link = Invite.parse(address ?? '');
+      if (link == null || allow && g.full) return;
+      if (ticket != null && allow && _invitedChat(c, ticket)?.name != m.name) {
+        allow = false;
+      }
+      final peer = m.admission!['from'] as String;
+      g.requests.remove(m.id);
+      if (allow) {
+        if (g.members.containsKey(m.id)) return;
+        if (!await _admit(c, m)) return;
+      } else {
+        if (ticket != null) g.invitees.remove(ticket);
+        g.declined.add(m.id);
+        await _commit();
+      }
+      if (g.isOwner && (ticket == null ? g.link : g.directLink) == address) {
+        transport?.answerRequest(
+          link.id,
+          peer,
+          allow ? await _welcome(c, m) : {'o': 'no'},
+        );
+      }
+    },
+  );
 
   /// Asks to be let in. Again with every connection, until there is an answer.
   Future<void> _knock(Chat c) async {
@@ -808,8 +983,37 @@ extension GroupStore on Store {
     if (requester == null) return;
     final offer = await _offer(c, link, requester: requester);
     if (offer == null || g.joining != link) return;
+    final ticket = g.ticket;
+    String? proof;
+    if (ticket != null) {
+      final id = g.invitedBy;
+      final source = id == null ? null : chatById(id);
+      if (source == null ||
+          _blocked.contains(source.id) ||
+          !source.direct ||
+          displayedIdentity(source)?.person != _me(c)) {
+        return;
+      }
+      final signer = transport?.mine(source.id);
+      if (signer == null) return;
+      proof = signer.groupDecision(
+        0,
+        _directEntry(
+          source.id,
+          link,
+          ticket,
+          requester,
+          me.id,
+          _me(c).name,
+          _drawn(c),
+          offer,
+        ),
+      );
+    }
     final words = {
       'o': 'knock',
+      'ticket': ?ticket,
+      'directProof': ?proof,
       'pair': offer,
       'n': _me(c).name,
       'f': ?_drawn(c),
@@ -820,7 +1024,9 @@ extension GroupStore on Store {
 
   /// The link that was opened does not work.
   void _noWay(Chat c, String why) {
-    c.group!.joining = null;
+    c.group!
+      ..joining = null
+      ..invitedBy = null;
     _line(c, why);
     transport?.leaveGroup(c.id);
     _commit();
@@ -920,7 +1126,11 @@ extension GroupStore on Store {
         }
       }
       if (!g.take(from, words)) return;
-      if (first) g.joining = null;
+      if (first) {
+        g
+          ..joining = null
+          ..invitedBy = null;
+      }
 
       if (removals != g.removals) {
         _differ.clear();
@@ -955,9 +1165,24 @@ extension GroupStore on Store {
       if (what == 'nameApplied') return _nameApplied(c, from, version);
       final name = words['name'];
       if (name is! String || name != cleanName(name)) return;
+      final face = words['face'];
+      if (face != null &&
+          (face is! String || face != '' && _facePart(face) == null)) {
+        return;
+      }
       if (version > m.nameVersion) {
+        final nextFace = face == null
+            ? m.face
+            : face == ''
+            ? null
+            : face as String;
+        _identityNotice(c, m.name, name, picture: nextFace != m.face);
         m.nameVersion = version;
         m.name = name;
+        if (face != null) {
+          m.face = nextFace;
+          m.faceUpdated = true;
+        }
         await _commit();
       }
       _groupNameNote(c, from, version, null);
@@ -1177,6 +1402,8 @@ extension GroupStore on Store {
         'o': name == null ? 'nameApplied' : 'name',
         'version': version,
         'name': ?name,
+        // An absent field is a legacy rename. An empty one clears the avatar.
+        if (name != null) 'face': _drawn(c) ?? '',
       }),
     );
   }
@@ -1423,7 +1650,7 @@ extension GroupStore on Store {
       g.heard(e.message.id, print, byAll: e.stamp == g.stamp);
     }
     if (who.nameVersion == 0 && who.name == newFriend) who.name = e.name;
-    who.face = _facePart(e.face) ?? who.face;
+    if (!who.faceUpdated) who.face = _facePart(e.face) ?? who.face;
   }
 
   /// [who] says what they got from the others. Whoever is lying, the two phones

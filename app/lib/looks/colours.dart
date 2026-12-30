@@ -9,7 +9,7 @@ import '../core/haptics.dart';
 import '../core/store.dart';
 import '../core/theme.dart';
 
-/// The button beside "New group": a dot of many colours. It lowers the chats
+/// The multicolour button in the Chats header. It lowers the chats
 /// to show [ColourDrop]. Tap the up arrow or swipe up to close it.
 class ColourButton extends StatelessWidget {
   final List<Look> all;

@@ -394,7 +394,10 @@ abstract class ChatTransport {
   Iterable<SeenAs> get pendingIdentities => const [];
 
   /// Local display data only. Never send this reference to another phone.
-  Future<bool> renameAlias(SeenAs current, String name) async => false;
+  Future<bool> updateAlias(SeenAs current, SeenAs updated) async => false;
+
+  /// Retain encrypted pictures for saved identities, even on unused links.
+  Iterable<String> get savedFaces => pendingIdentities.map((p) => p.face);
 
   /// Another choice for an invite nobody has opened.
   Future<void> inviteAs(String invite, SeenAs? as) async {}

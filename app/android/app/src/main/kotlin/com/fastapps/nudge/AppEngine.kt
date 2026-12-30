@@ -32,6 +32,7 @@ object AppEngine {
 
     private fun start(app: Context): FlutterEngine {
         VoiceRecorder.forget(app)
+        ChatGallery.forget(app)
         val loader = FlutterInjector.instance().flutterLoader()
         loader.startInitialization(app)
         loader.ensureInitializationComplete(app, null)
@@ -82,6 +83,19 @@ object AppEngine {
                     "videoControl" -> result.success(ChatVideo.control(
                         call.argument<Number>("id")!!.toLong(), call.argument<String>("action")!!,
                         call.argument<Int>("position") ?: 0))
+                    "galleryAccess" -> ChatGallery.permission(VoiceRecorder.screen.get(), call.arguments as String, result)
+                    "galleryPage" -> ChatGallery.recent(app, call.arguments as Int, result)
+                    "galleryThumb", "galleryPick" -> {
+                        val id = call.argument<Number>("id")!!.toLong()
+                        val video = call.argument<Boolean>("video")!!
+                        if (call.method == "galleryThumb") ChatGallery.thumbnail(app, id, video, result)
+                        else ChatGallery.pick(app, id, video, result)
+                    }
+                    "chatCamera" -> ChatGallery.take(VoiceRecorder.screen.get(), result)
+                    "appSettings" -> {
+                        runCatching { open(app, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))) }
+                        result.success(null)
+                    }
                     "pickDocument" -> ChatDocument.choose(VoiceRecorder.screen.get(), result, null, null)
                     "saveDocument" -> ChatDocument.choose(VoiceRecorder.screen.get(), result,
                         call.argument<String>("name"), call.argument<ByteArray>("bytes")!!)

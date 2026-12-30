@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import '../faces/face.dart';
 import '../widgets/dusk_sky.dart';
 
 import 'package:flutter/material.dart';
@@ -43,7 +46,7 @@ class YourProfileScreen extends StatefulWidget {
 class _YourProfileScreenState extends State<YourProfileScreen> {
   final _name = TextEditingController();
   final _faceKey = GlobalKey();
-  var _face = Brand.avatar;
+  var _face = randomFace(Random.secure());
   var _leaving = false;
 
   final _address = TextEditingController();

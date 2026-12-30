@@ -14,7 +14,7 @@ import kotlin.concurrent.thread
 object ChatDocument {
     const val PICK = 44
     const val SAVE = 45
-    private const val LIMIT = 600_000
+    const val LIMIT = 600_000
     private var pending: MethodChannel.Result? = null
     private var content: ByteArray? = null
 

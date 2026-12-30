@@ -1,3 +1,4 @@
+import '../chats/edit_identity.dart';
 import '../chats/activity_settings.dart';
 
 import 'dart:convert';
@@ -14,7 +15,7 @@ import '../chats/add_friend.dart';
 import '../chats/pattern_lock.dart';
 import '../core/battery.dart';
 import '../core/haptics.dart';
-import '../core/identity.dart' show SeenAs, cleanName;
+import '../core/identity.dart' show SeenAs;
 import '../core/models.dart' show Chat;
 import '../core/sound.dart';
 import '../core/store.dart';
@@ -40,6 +41,7 @@ class ProfileScreen extends StatelessWidget {
     final store = StoreScope.of(context);
     final p = store.profile;
     final defaultFace = p.face == Brand.avatar;
+    final identity = (localId: '', name: p.name, face: p.face);
     final skin = context.skin;
     return Material(
       type: MaterialType.transparency,
@@ -74,7 +76,8 @@ class ProfileScreen extends StatelessWidget {
                       face: p.face,
                       previewName: p.name,
                       size: defaultFace ? 92 : 84,
-                      onChanged: (f) => store.saveProfile((p) => p.face = f),
+                      onChanged: (f) =>
+                          editIdentity(context, identity, picture: f),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -82,14 +85,29 @@ class ProfileScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _Editable(
-                          p.name,
-                          title:
-                              'Your name in all chats and groups using Profile',
-                          max: 24,
-                          style: skin.kit.heading(skin, 25),
-                          onSaved: (v) =>
-                              store.saveProfile((p) => p.name = cleanName(v)),
+                        InkWell(
+                          onTap: () => editIdentity(context, identity),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    p.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: skin.kit.heading(skin, 25),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                CuteIcon(
+                                  Cute.edit,
+                                  size: 16,
+                                  color: skin.onBackdrop,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                         Text(
                           'Every friend and group knows\nyou by another ID',
@@ -440,7 +458,14 @@ class IdentitiesPage extends StatelessWidget {
       return ListTile(
         contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
         leading: skin.kit.picture(context, Person(me.face, me.name), 42),
-        title: Text(me.name, style: skin.rowTitle),
+        onTap: () => editIdentity(context, me),
+        title: Row(
+          children: [
+            Flexible(child: Text(me.name, style: skin.rowTitle)),
+            const SizedBox(width: 6),
+            Icon(Icons.edit_outlined, size: 16, color: skin.muted),
+          ],
+        ),
         subtitle: Text(
           uses.isNotEmpty
               ? uses
@@ -638,45 +663,6 @@ Future<void> _shareBattery(Store store, BatteryLog battery) async {
     ShareParams(
       files: [XFile.fromData(utf8.encode(text), mimeType: 'text/csv')],
       fileNameOverrides: ['nudge-battery.csv'],
-    ),
-  );
-}
-
-class _Editable extends StatelessWidget {
-  final String text, title;
-  final int max;
-  final TextStyle style;
-  final ValueChanged<String> onSaved;
-  const _Editable(
-    this.text, {
-    required this.title,
-    required this.max,
-    required this.style,
-    required this.onSaved,
-  });
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: () async {
-      final v = await askText(context, title, initial: text, max: max);
-      if (v != null) onSaved(v);
-    },
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
-          ),
-          const SizedBox(width: 6),
-          CuteIcon(Cute.edit, size: 16, color: style.color!),
-        ],
-      ),
     ),
   );
 }

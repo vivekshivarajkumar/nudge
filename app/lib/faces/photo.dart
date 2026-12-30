@@ -103,18 +103,26 @@ class _PhotoViewState extends State<PhotoView> {
 /// Picks a photo and lets you move it into the circle. Null when closed.
 Future<String?> pickPhoto(BuildContext context) async {
   final store = StoreScope.read(context), pages = Navigator.of(context);
-  final bytes = await Phone.pickPhoto();
-  if (bytes == null) return null;
+  final route = ModalRoute.of(context);
+  final bytes = await store.pickIdentityPhoto();
+  if (bytes == null || !context.mounted || route?.isCurrent != true) {
+    return null;
+  }
   final image = await readPhoto(bytes);
+  if (!context.mounted || route?.isCurrent != true) {
+    image?.dispose();
+    return null;
+  }
   if (image == null) {
-    if (context.mounted) toast(context, 'That picture could not be opened');
+    toast(context, 'That picture could not be opened');
     return null;
   }
   final cut = await pages.push<Uint8List>(
     MaterialPageRoute(fullscreenDialog: true, builder: (_) => CropPage(image)),
   );
   image.dispose();
-  return cut == null ? null : store.savePhoto(cut);
+  if (cut == null || !context.mounted || route?.isCurrent != true) return null;
+  return store.savePhoto(cut);
 }
 
 /// The right way up, and no bigger than it needs to be.

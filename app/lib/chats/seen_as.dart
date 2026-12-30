@@ -13,6 +13,7 @@ import '../faces/face_picker.dart';
 import '../looks/look_kit.dart';
 import '../widgets/common.dart';
 import '../widgets/cute_icons.dart';
+import 'edit_identity.dart';
 
 /// Preview what the other person will see. The choices are local to this phone.
 class SeenAsCard extends StatefulWidget {
@@ -47,13 +48,20 @@ class _SeenAsCardState extends State<SeenAsCard> {
     widget.onChanged(person);
   }
 
+  Future<void> _edit(SeenAs person) async {
+    final updated = await editIdentity(context, person);
+    if (updated != null && mounted) {
+      _select(updated.localId.isEmpty ? null : updated);
+    }
+  }
+
   void _roll() {
     Haptics.play(Haptic.tick);
     final store = StoreScope.read(context);
     _select(store.randomIdentity(_random, current: widget.value), rolled: true);
   }
 
-  // Changing either part creates a separate identity for this invitation.
+  // Unsaved choices start a new identity for this invitation.
   // Never carry a personal photo over to a new identity.
   String _drawing(SeenAs person) =>
       person.face.contains('|') ? randomFace(_random) : person.face;
@@ -77,6 +85,7 @@ class _SeenAsCardState extends State<SeenAsCard> {
 
   Widget _preview(SeenAs now) {
     final skin = context.skin;
+    final saved = StoreScope.read(context).identityChats.containsKey(now);
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(14, 5, 7, 5),
       child: Row(
@@ -86,7 +95,7 @@ class _SeenAsCardState extends State<SeenAsCard> {
             label: 'Change the picture for this link',
             excludeSemantics: true,
             child: GestureDetector(
-              onTap: () => _picture(now),
+              onTap: () => saved ? _edit(now) : _picture(now),
               child: skin.kit.picture(context, Person(now.face, now.name), 42),
             ),
           ),
@@ -97,7 +106,7 @@ class _SeenAsCardState extends State<SeenAsCard> {
               label: '${now.name}. Change the name for this link',
               excludeSemantics: true,
               child: InkWell(
-                onTap: () => _name(now),
+                onTap: () => saved ? _edit(now) : _name(now),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Text(
@@ -108,6 +117,8 @@ class _SeenAsCardState extends State<SeenAsCard> {
               ),
             ),
           ),
+          if (saved)
+            TextButton(onPressed: () => _edit(now), child: const Text('Edit')),
           if (_rolledId == now.localId)
             IconButton(
               tooltip: 'Roll again',
@@ -128,7 +139,9 @@ class _SeenAsCardState extends State<SeenAsCard> {
                 shape: BoxShape.circle,
                 color: skin.accent.withValues(alpha: .10),
               ),
-              child: CuteIcon(Cute.edit, size: 18, color: skin.accent),
+              child: saved
+                  ? Icon(Icons.expand_more_rounded, color: skin.accent)
+                  : CuteIcon(Cute.edit, size: 18, color: skin.accent),
             ),
           ),
         ],
@@ -200,6 +213,12 @@ class _SeenAsCardState extends State<SeenAsCard> {
                     ],
                   ),
                 ),
+                if (selected && (uses != null || person.localId.isEmpty))
+                  IconButton(
+                    tooltip: 'Edit identity',
+                    icon: Icon(Icons.edit_outlined, color: skin.accent),
+                    onPressed: () => _edit(person),
+                  ),
                 if (selected)
                   Icon(Icons.check_circle_rounded, color: skin.accent),
               ],

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../core/files.dart';
 import '../core/models.dart';
 import '../core/phone.dart';
 import '../core/store.dart';
@@ -11,7 +13,81 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'attachment_video.dart';
 
-const _viewLabels = ['Regular', 'View once', 'View twice', '3 views'];
+const _viewLabels = ['Keep in chat', 'View once', 'View twice', '3 views'];
+typedef MediaLimit = ({int views, int seconds});
+
+String _label(MediaLimit limit) =>
+    limit.seconds > 0 ? '${limit.seconds} seconds' : _viewLabels[limit.views];
+
+Future<MediaLimit?> _chooseLimit(BuildContext context, MediaLimit current) =>
+    showModalBottomSheet<MediaLimit>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) {
+        final skin = context.skin;
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Viewing options',
+                  style: skin.rowTitle.copyWith(fontSize: 21),
+                ),
+                const SizedBox(height: 8),
+                for (final (i, label) in _viewLabels.indexed)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      [
+                        Icons.all_inclusive,
+                        Icons.looks_one_outlined,
+                        Icons.looks_two_outlined,
+                        Icons.looks_3_outlined,
+                      ][i],
+                      color: skin.accent,
+                    ),
+                    title: Text(label, style: skin.rowTitle),
+                    trailing: current == (views: i, seconds: 0)
+                        ? Icon(Icons.check_rounded, color: skin.accent)
+                        : null,
+                    onTap: () => Navigator.pop(context, (views: i, seconds: 0)),
+                  ),
+                const Divider(),
+                const SizedBox(height: 8),
+                Text('One timed view', style: skin.rowTitle),
+                const SizedBox(height: 4),
+                Text(
+                  'The timer starts when each person opens it. Closing early ends the view.',
+                  style: skin.rowNote,
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: [
+                    for (final seconds in DocumentRef.timers)
+                      ChoiceChip(
+                        label: Text('${seconds}s'),
+                        selected: current.seconds == seconds,
+                        onSelected: (_) => Navigator.pop(context, (
+                          views: 1,
+                          seconds: seconds,
+                        )),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
 
 String fileSize(int n) =>
     n < 1000 ? '$n B' : '${(n / 1000).toStringAsFixed(1)} KB';
@@ -134,7 +210,7 @@ class _AttachmentTileState extends State<AttachmentTile> {
         ? 'Opened'
         : m.opened > 0
         ? '${doc.views - m.opened} ${doc.views - m.opened == 1 ? 'view' : 'views'} left'
-        : _viewLabels[doc.views];
+        : _label((views: doc.views, seconds: doc.seconds));
     final poster = _poster;
     final enabled = !limited || !m.mine && !m.exhausted;
     return InkWell(
@@ -279,7 +355,61 @@ class _AttachmentViewerState extends State<AttachmentViewer>
   late final String _name = widget.name ?? _message!.document!.name;
   Uint8List? _bytes;
   _Preview? _preview;
-  int _views = 0;
+  MediaLimit _limit = (views: 0, seconds: 0);
+  Timer? _timer;
+  int _remaining = 0;
+
+  Future<void> _options() async {
+    final choice = await _chooseLimit(context, _limit);
+    if (choice != null && mounted) setState(() => _limit = choice);
+  }
+
+  void _startTimer() {
+    final seconds = _message?.document?.seconds ?? 0;
+    if (seconds == 0 || _timer != null || !_valid) return;
+    setState(() => _remaining = seconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (timer.tick >= seconds) {
+        _close();
+      } else {
+        setState(() => _remaining = seconds - timer.tick);
+      }
+    });
+  }
+
+  Widget _timed(Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [
+      child,
+      if (_remaining > 0)
+        Positioned(
+          right: 16,
+          top: 10,
+          child: SafeArea(
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: Colors.black87,
+                shape: context.skin.pill(32),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 6,
+                  horizontal: 12,
+                ),
+                child: Text(
+                  '${_remaining}s',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
   bool _failed = false, _closed = false, _protected = false;
   bool get _valid =>
       mounted &&
@@ -302,6 +432,7 @@ class _AttachmentViewerState extends State<AttachmentViewer>
 
   void _close() {
     if (_closed) return;
+    _timer?.cancel();
     setState(() => _closed = true);
     final route = ModalRoute.of(context);
     if (route != null && route.isActive) {
@@ -317,6 +448,7 @@ class _AttachmentViewerState extends State<AttachmentViewer>
 
   @override
   void dispose() {
+    _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _store.removeListener(_check);
     _preview?.image?.dispose();
@@ -351,6 +483,11 @@ class _AttachmentViewerState extends State<AttachmentViewer>
         _preview = preview;
         if (!_limited || preview?.video == true) _bytes = bytes;
       });
+      if (_limited && preview?.video == false) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _startTimer();
+        });
+      }
       if (!_limited && widget.autoplay && preview?.video == true) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_valid && ModalRoute.of(context)?.isCurrent == true) _play();
@@ -388,11 +525,14 @@ class _AttachmentViewerState extends State<AttachmentViewer>
     final p = _preview, data = _bytes;
     final sending = _message == null;
     if (!_closed && _limited && p != null && p.video) {
-      return AttachmentVideo(
-        data!,
-        p.width / p.height,
-        p.duration!,
-        onFinished: _close,
+      return _timed(
+        AttachmentVideo(
+          data!,
+          p.width / p.height,
+          p.duration!,
+          onFinished: _close,
+          onReady: _startTimer,
+        ),
       );
     }
     final picture = p == null
@@ -427,7 +567,7 @@ class _AttachmentViewerState extends State<AttachmentViewer>
                 ),
               )
             : _limited && picture != null
-            ? picture
+            ? _timed(picture)
             : data == null
             ? const Center(child: CircularProgressIndicator())
             : Column(
@@ -466,39 +606,84 @@ class _AttachmentViewerState extends State<AttachmentViewer>
                             ].join(' · '),
                             style: skin.rowNote,
                           ),
+                          const SizedBox(height: 12),
                           if (sending && p != null) ...[
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 7,
-                              runSpacing: 4,
-                              alignment: WrapAlignment.center,
+                            Row(
                               children: [
-                                for (final (i, label) in _viewLabels.indexed)
-                                  ChoiceChip(
-                                    label: Text(label),
-                                    showCheckmark: false,
-                                    selected: _views == i,
-                                    onSelected: (_) =>
-                                        setState(() => _views = i),
+                                Expanded(
+                                  flex: 3,
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 54),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      foregroundColor: _limit.views == 0
+                                          ? skin.ink
+                                          : skin.accent,
+                                      backgroundColor: _limit.views == 0
+                                          ? null
+                                          : skin.accent.withValues(alpha: .1),
+                                    ),
+                                    onPressed: _options,
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(
+                                          Icons.timer_outlined,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            _label(_limit),
+                                            textAlign: TextAlign.center,
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.expand_more_rounded,
+                                          size: 18,
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  flex: 2,
+                                  child: BigButton(
+                                    'Send',
+                                    onPressed: () =>
+                                        Navigator.pop(context, _limit),
+                                  ),
+                                ),
                               ],
                             ),
+                            const SizedBox(height: 10),
+                            Text(
+                              _limit.views == 0
+                                  ? 'Saved copies can outlast the chat.'
+                                  : _limit.seconds > 0
+                                  ? 'One view for up to ${_limit.seconds} seconds. Requires an updated app.'
+                                  : 'Each person can open this ${p.video ? 'video' : 'photo'} ${['', 'once', 'twice', 'three times'][_limit.views]}. Another camera can still record the screen.',
+                              textAlign: TextAlign.center,
+                              style: skin.rowNote,
+                            ),
+                          ] else ...[
+                            Text(
+                              'Saved copies can outlast the chat.',
+                              textAlign: TextAlign.center,
+                              style: skin.rowNote,
+                            ),
+                            const SizedBox(height: 14),
+                            BigButton(
+                              sending ? 'Send' : 'Save file',
+                              onPressed: sending
+                                  ? () => Navigator.pop(context, _limit)
+                                  : _save,
+                            ),
                           ],
-                          const SizedBox(height: 10),
-                          Text(
-                            _views == 0
-                                ? 'Saved copies can outlast the chat.'
-                                : 'Each person can open this ${p?.video == true ? 'video' : 'photo'} ${['', 'once', 'twice', 'three times'][_views]} in updated Nudge. Another camera can still record the screen.',
-                            textAlign: TextAlign.center,
-                            style: skin.rowNote,
-                          ),
-                          const SizedBox(height: 14),
-                          BigButton(
-                            sending ? 'Send' : 'Save file',
-                            onPressed: sending
-                                ? () => Navigator.pop(context, _views)
-                                : _save,
-                          ),
                         ],
                       ),
                     ),

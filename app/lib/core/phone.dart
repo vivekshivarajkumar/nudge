@@ -137,6 +137,17 @@ class Phone {
     'position': position,
   });
 
+  static Future<String> galleryAccess(String mode) async =>
+      await _ask<String>('galleryAccess', mode) ?? 'denied';
+  static Future<List?> galleryPage(int offset) =>
+      _ask<List>('galleryPage', offset);
+  static Future<Uint8List?> galleryThumb(int id, bool video) =>
+      _ask<Uint8List>('galleryThumb', {'id': id, 'video': video});
+  static Future<Object?> galleryPick(int id, bool video) =>
+      _ask<Object>('galleryPick', {'id': id, 'video': video});
+  static Future<Object?> chatCamera() => _ask<Object>('chatCamera');
+  static Future<void> appSettings() => _ask('appSettings');
+
   /// One file, false when it could not be read, null when none was chosen.
   static Future<Object?> pickDocument() => _ask<Object>('pickDocument');
   static Future<bool?> saveDocument(String name, Uint8List bytes) =>

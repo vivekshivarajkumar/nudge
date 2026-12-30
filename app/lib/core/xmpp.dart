@@ -345,13 +345,21 @@ class XmppTransport extends ChatTransport {
   }
 
   @override
-  Future<bool> renameAlias(SeenAs current, String name) async {
-    if (current.localId.isEmpty) return false;
+  Iterable<String> get savedFaces sync* {
+    for (final box in boxes.all) {
+      if (!box.over && box.as != null) yield box.as!.face;
+    }
+  }
+
+  @override
+  Future<bool> updateAlias(SeenAs current, SeenAs updated) async {
+    if (current.localId.isEmpty || current.localId != updated.localId) {
+      return false;
+    }
     final matching = boxes.all
         .where((b) => !b.over && b.as?.localId == current.localId)
         .toList();
     if (matching.isEmpty || matching.any((b) => b.as != current)) return false;
-    final updated = (localId: current.localId, name: name, face: current.face);
     for (final box in matching) {
       box.as = updated;
     }

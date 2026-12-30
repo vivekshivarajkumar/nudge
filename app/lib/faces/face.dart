@@ -47,13 +47,21 @@ const orbFaces = {
 };
 
 /// A little creature on one of the colours that it stands out from.
-String randomFace(Random random) {
-  final creature = Creature.random(random);
+String randomFace(Random random, {Iterable<String> recent = const []}) {
+  final previous = recent.toSet().take(12).map(_read).toList();
+  final creature = Creature.random(
+    random,
+    recent: previous.map((p) => Creature.parse(p.$1)).whereType<Creature>(),
+  );
   final colors = [
     for (final (i, color) in faceColors.indexed)
       if (creature.standsOutOn(color)) i,
   ];
-  return '${creature.id}~${colors[random.nextInt(colors.length)]}';
+  final background = Creature.pick(random, colors, [
+    for (final (_, color) in previous)
+      if (color != null) faceColors.indexOf(color),
+  ]);
+  return '${creature.id}~$background';
 }
 
 /// False for anything this app cannot draw, as it may come from a friend.
@@ -64,7 +72,7 @@ bool isFace(String id) {
   return isAvatar(base) || isSticker(base);
 }
 
-/// What new people start with, until they choose.
+/// Fallback for older profiles and empty picker selections.
 const firstFace = Brand.avatar;
 
 /// For somebody new, until their own picture is here.

@@ -18,17 +18,19 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.7
+## Turning Keys 1.5 in Nudge 5.0.10
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/48) is Nudge 5.0.7, build 48. It requires a matching Turning Keys 1.5 relay.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/51) is Nudge 5.0.10, build 51. It uses [Turning Keys 1.5](docs/turning-keys-1.5.md) with a matching relay (wire value `15`).
 
-**Upgrading from an initialized 5.0.x installation keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
+Read the [Turning Keys 1.6 review draft and paper](https://github.com/vivekshivarajkumar/turning-keys) for the design, comparisons and [open recovery work](https://github.com/vivekshivarajkumar/turning-keys/blob/main/STATUS.md). The draft retains wire value `15`. Nudge implements part of its recovery rules.
+
+**Upgrading from an initialized 5.0.x installation keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Only checked contacts receive direct invitations.
 
 **From 4.x or earlier, save anything important before updating.** To continue in 5.0, you must confirm a fresh start on your phone. This permanently deletes old chats, including hidden chats, friends, groups and their keys. Your profile, theme and sticker packs stay. You will need to exchange new invitations, recreate groups and verify contacts again. See the [wire specification and verification limits](docs/turning-keys-1.5.md).
 
 ## What is Nudge?
 
-Nudge is for quick, warm messages. Tap a sticker to answer, double-tap to send a heart, or type a few words and send them as lettering. Your messages are locked on your phone before they leave it, and only your friend's phone can open them.
+Nudge is for quick, warm messages. Tap a sticker to answer, double-tap to send a heart, or type a few words and send them as lettering. Your phone encrypts each message separately for each recipient.
 
 There is nothing to sign up for. Type a name and send a friend your link.
 
@@ -53,7 +55,7 @@ flowchart LR
     S -- "locked" --> B["Your friend's phone<br/>unlocks it"]
 ```
 
-1. **You share a link.** Your phone makes a new ID for it, a public key instead of a phone number. The secret half stays on your phone.
+1. **You share a link.** Your phone makes a new ID for it from public keys. The secret half stays on your phone.
 2. **Your friend opens it.** Their phone makes an ID too, and the two phones agree on keys only they have.
 3. **Every message is locked with a new key.** Stickers, voice and pictures too.
 4. **The server passes it on.** It holds locked messages until your friend's phone is online, and is not told who sent them.
@@ -74,16 +76,26 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 
 **Add a friend:** tap **Invite your people** on Chats and send the link. They install Nudge, tap the same link again and choose **Add friend**. A link works for one friend and for 24 hours, so make a new one for each. If a web page opens instead, choose **Open in Nudge** there. Next to each other? Show your code from Profile, and your friend taps **Scan a code or paste a link**.
 
-**Make a group:** tap the people icon at the top of Chats. The creator owns the group. Only the owner can invite, approve requests from a shared link, remove members, change group settings or transfer ownership. Groups hold up to 32 people. Transfer before leaving to keep administration available.
+On **Chats**, tap the **New group** icon in the top right. Name the group and choose the identity members will see. Only that identity’s contacts appear. Check the people you want to invite or leave them all unchecked to create the group alone. Switching identities clears your selection. If you create a group alone, tap **Copy link** to share it yourself or **Not now** to skip.
 
-**Good to know**
+The creator owns the group. Only the owner can invite, approve requests from a shared link, remove members, change group settings or transfer ownership. Groups hold up to 32 people. Transfer before leaving to keep administration available.
+
+### Names, pictures and groups
+
+- **Choose who you are.** When sharing a friend link, showing a QR code or joining through a copied group link, tap the pencil to pick a saved identity or make a random one. Matching names and pictures can still belong to separate identities.
+- **Edit an identity.** Tap your name under the chat header or go to **Profile → Advanced settings → Identities**. [Change the name or picture](docs/edit-identity.png) and tap **Save**. Chats and groups using that identity see the update. Uploaded photos stay in direct chats. Choose a drawn avatar for groups.
+- **Filter Chats.** When visible chats use two or more identities, tap the picture beside **New group**. Hold and drag to reorder your identities. Pull down at the top of Chats to check the active filter. **All** shows every visible chat.
+- **Check the invitation.** A direct group card uses the identity the owner knows in that chat and needs approval. Both people need 5.0.9 or later for these cards. A copied reusable link lets you choose an identity and request approval. A copied one-use link admits its first valid user. See [who sees which name](docs/group-identities.md).
+- **Leave a group.** After leaving, the chat shows a notice. You can keep the messages on this phone or tap **Delete chat** and confirm permanent deletion.
+
+### Good to know
 
 - Long-press your own sent text and choose **Edit**. You can edit up to 10 times within 24 hours. Tap **Edited** to see earlier versions. The history disappears with the message.
 - Tap the quote in a reply to jump to the original message.
 - Long-press a message and choose **Forward** to send a single copy. Check the destination and the name you will use before confirming.
 - Tap a friend's name, then **Disappearing messages**, to choose how long messages stay. It counts for both of you. In a group, the owner chooses.
 - Double-tap a message to react with a heart, or the background to send a heart nudge.
-- Tap a chat picture to open the chat. Above **Invite your people**, open **All identities** and choose a name to see only the chats where you use it. It then shows above the chats. Tap **×** to see all chats again.
+- Tap a chat picture to open the conversation. Group pictures show up to four members. Larger groups show three faces and a count.
 - To browse themes, tap the arrow beside **Nudge** or go to **Profile → App → Theme**. Swipe sideways to browse, then tap the centre card to apply a theme. The app starts in light mode. Turn on **Dark mode** in Profile to change it.
 - In Bubble, tap the multicoloured circle to choose a colour. Swipe up over the colours or the chat list to close the panel and keep your choice.
 - Tap the palette in a chat for a theme you both see.
@@ -94,19 +106,20 @@ There is no backup. Logging out, uninstalling or losing the phone means starting
 ## How messages are protected
 
 - **Contents:** messages, voice and pictures are encrypted on the phone with the [Nudge PQ Ratchet](#nudge-pq-ratchet), then sealed for the mailbox with libsodium. The server cannot read them.
-- **Quantum computers:** contents, IDs and the start of every chat use keys that are made against them, together with the ones used everywhere today. What still uses only today's keys is in [the known limits](docs/ratchet.md#known-limits).
+- **Hybrid keys.** The app combines X25519 and ML-KEM-768 for session key exchange. Identity checks and group decisions use Ed25519 and ML-DSA-65. The outer mailbox seal uses classical cryptography. See [the protocol and its assumptions](docs/turning-keys-1.5.md#evidence-and-limits).
 - **Your ID** changes with each direct chat and group. Within a group, each pair of members uses separate mailbox identities and keys at both ends. The group membership record lets members verify introductions and ownership changes.
-- **Who writes to whom:** phones hand in messages without signing in, so the server is not told the sender. It is not told either which mailboxes belong to one phone.
-- **What the server sees:** which mailbox gets mail, when, roughly how much, and each phone's network address only if that person turned off **Hide my IP address**, which sends everything through Tor. From that it can guess which mailboxes belong together and who is talking.
-- **Your link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
+- **Who writes to whom.** The relay accepts sealed messages without a sender login. It can still infer connections from traffic patterns.
+- **What the relay sees.** The destination mailbox, timing, size class and retries are visible. **Hide my IP address** routes relay traffic through Tor where supported. A direct connection exposes your network address to the relay.
+- **Your friend link is a key.** Whoever opens it first can use it. Send it over something you trust, or show it as a code.
 - **Verify identity:** scan each other's code in person and a blue tick appears beside your friend's name. Only your own scan can add it.
-- **Strangers:** nobody can write to you without one of your links, and each works once. **Block** deletes the chat and its mailbox and does not tell them.
+- **Strangers:** a new direct connection needs a single-use friend invitation. Group members can also exchange messages within that group. **Block** deletes the chat and its mailbox and does not tell them.
 - **Disappearing messages:** for your friend the time starts when a message arrives, for you when it has left your phone. One that could not be sent yet waits. Phones delete their own copies, so a friend can still take a screenshot or use a changed app.
 - **Hidden chats:** locked with your pattern (Argon2id) and a secret from the phone's secure storage. Which IDs are hidden stays readable, and photos and stickers are only out of sight. A longer pattern holds longer.
 - **On the phone:** chats and media are stored encrypted. Nothing protects what is on screen or in the memory of a hacked phone.
 - **Dates:** a friend can shift a message's time by up to about an hour, and further if they also control the server.
 - **Privacy defaults** in Profile control online status, last seen, typing, read and delivery receipts. All five start off. Open **Chat privacy** from a friend or group to inherit or override each one. Internal acknowledgements and automatic key renewal stay on.
-- **Files** up to 600,000 bytes can be sent in chats and groups. Tap the paperclip beside the message field to preview before sending. Tap a video to play it. A copy you save outside Nudge stays there when the original disappears.
+- **Attachments.** Tap the paperclip to [browse recent media, preview and choose a viewing limit](docs/attachment-flow.png). The Android gallery shows only media you allow. Camera opens your phone’s camera for a photo. Gallery photos and camera shots become JPEGs up to 600 KB. Use Files to send an original file up to 600 KB. Videos have the same size limit.
+- **Timed media** allow a single opening for up to 5, 10 or 30 seconds. Tap **Keep in chat** beside **Send** to choose. The timer starts when the photo displays or video playback is ready. Each recipient needs 5.0.8 or later. Earlier clients reject the extra field. This does not change the chat’s disappearing message setting.
 - **Limited photos and videos** can be opened one, two or three times per recipient in updated Nudge. Closing the viewer or leaving the app ends a view. In the Android viewer, screenshots, saving and forwarding are disabled. Another camera or a modified client can still make a copy. Send regular files if the recipient uses an older app.
 
 Nudge's own parts, including the ratchet and groups, have not been reviewed by anybody outside, so avoid high-risk use.
@@ -128,13 +141,11 @@ sequenceDiagram
     B->>A: reply + a new secret + their new public key
 ```
 
-- **Every message has its own key,** deleted after use. Stolen keys do not open old messages.
-- **Every turn brings new keys.** After one back-and-forth, stolen keys are worth nothing.
-- **Both locks have to break:** the one used everywhere today, and the one made against quantum computers.
-- **Every start is checked,** so nobody can begin a chat under somebody else's ID.
-- **No name on the envelope.** No message is signed, and only the friend can read who a message is from.
+- **Each message has its own key.** The app retires used keys. It keeps a limited set of skipped keys for messages that arrive out of order.
+- **A change of direction brings in fresh key material.** Recovery after exposure depends on clean phones, authentic identities and a fresh exchange. A reply alone cannot establish that a phone is safe.
+- **Group membership has its own history.** If the owner changes while you are offline, peers can forward signed transfers. Your phone checks the chain from the owner it last trusted. It pauses on verified conflicts. Missing records can prevent recovery. Expired messages stay expired.
 
-How it works, what it costs and how it compares: [docs/ratchet.md](docs/ratchet.md).
+See the [wire format](docs/turning-keys-1.5.md#session-state-machine-and-packet-layout), [1.6 recovery rules](https://github.com/vivekshivarajkumar/turning-keys/blob/main/docs/turning-keys-1.6.md#recovery-rules) and [comparison with other messengers](https://github.com/vivekshivarajkumar/turning-keys/blob/main/COMPARISON.md).
 
 ## Run your own server
 

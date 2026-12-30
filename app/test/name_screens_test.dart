@@ -17,6 +17,8 @@ import 'package:nudge/core/models.dart';
 import 'package:nudge/core/store.dart';
 import 'package:nudge/core/theme.dart';
 import 'package:nudge/core/transport.dart';
+import 'package:nudge/core/xmpp.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import 'store_kit.dart';
@@ -31,6 +33,36 @@ const otter = (
 );
 
 void main() {
+  test(
+    'a saved photo and name persist across chats, groups and invites',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      XmppTransport local() => XmppTransport(
+        account,
+        Uri.parse('ws://localhost/ws'),
+        'localhost',
+        prefs,
+      );
+      final line = local();
+      await line.boxes.make(peer: friendId, as: otter);
+      await line.boxes.make(group: account.id, as: otter);
+      final invite = await line.boxes.make(as: otter);
+      final updated = (
+        localId: otter.localId,
+        name: 'Baby Raindrop',
+        face: 'photo|${"a" * 32}|1',
+      );
+      expect(await line.updateAlias(otter, updated), isTrue);
+      expect(await line.updateAlias(otter, otter), isFalse);
+      final restored = local();
+      expect(restored.seenAs(friendId), updated);
+      expect(restored.seenAs(account.id), updated);
+      expect(restored.seenAs(invite.id), updated);
+      expect(restored.savedFaces, contains(updated.face));
+    },
+  );
+
   group('on the screen', () {
     late Store store;
     late Books line;
@@ -302,7 +334,7 @@ void main() {
       store.saveProfile((_) {});
       await t.pump();
       expect(find.text('They see you as Asha'), findsOneWidget);
-      expect(find.byTooltip('Rename identity'), findsOneWidget);
+      expect(find.byTooltip('Edit identity'), findsOneWidget);
       await close(t);
     });
   });

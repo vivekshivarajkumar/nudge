@@ -104,8 +104,8 @@ void main() {
     return p;
   }
 
-  Future<void> befriend(Person a, Person b) async {
-    b.store.addFriend((await a.store.newInvite())!);
+  Future<void> befriend(Person a, Person b, {SeenAs? as}) async {
+    b.store.addFriend((await a.store.newInvite(as: as))!);
     await until(() => a.chat(b) != null, 'request');
     a.store.accept(a.chat(b)!);
     await until(() => b.chat(a)!.name != newFriend, 'accepted');
@@ -435,15 +435,15 @@ void main() {
   });
 
   test(
-    'A B and C see VK through one reusable link with distinct mailboxes',
+    'A B and C see VK through a direct invitation and a separate reusable link',
     () async {
+      // A direct knock carries both the pair offer and the direct-chat proof.
+      largeControl = true;
       final vk = await person('Vivek');
       final a = await person('A'), b = await person('B'), c = await person('C');
-      await befriend(vk, a);
-      await vk.store.createGroup(
-        'Trip',
-        as: (localId: 'vk-local', name: 'VK', face: 'orb-mint~7'),
-      );
+      const identity = (localId: 'vk-local', name: 'VK', face: 'orb-mint~7');
+      await befriend(vk, a, as: identity);
+      await vk.store.createGroup('Trip', as: identity);
       final copied = (await vk.store.groupLink(vk.g))!;
       expect(
         await vk.store.sendGroupLink(vk.g, [
@@ -456,10 +456,15 @@ void main() {
         'A received group card',
       );
       final (inChat, _) = groupInviteOf(a.chat(vk)!.last!.body)!;
-      expect(inChat.id, Invite.parse(copied)!.id);
+      expect(inChat.id, isNot(Invite.parse(copied)!.id));
+      expect(inChat.ticket, isNotNull);
+      expect(await b.store.joinGroup(inChat), isNull);
       for (final p in [a, b, c]) {
         final invite = p == a ? inChat : Invite.parse(copied)!;
-        final joining = await p.store.joinGroup(invite);
+        final joining = await p.store.joinGroup(
+          invite, null, null, p == a ? a.chat(vk) : null,
+        );
+        expect(joining, isNotNull);
         expect(await p.store.joinGroup(invite), same(joining));
         await until(() => vk.g.group!.requests.length == 1, 'request');
         await vk.store.reviewRequest(
@@ -472,7 +477,7 @@ void main() {
       }
       await all(people, 4);
       await say(vk, [a, b, c], 'Hello everyone', as: 'VK');
-      expect(a.chat(vk)!.name, 'Vivek');
+      expect(a.chat(vk)!.name, 'VK');
       expect(b.chat(vk), isNull);
       expect(c.chat(vk), isNull);
       expect(
@@ -492,6 +497,7 @@ void main() {
   );
 
   test('friends are asked, come in, and everybody hears everybody', () async {
+    largeControl = true;
     final a = await person('Asha');
     final b = await person('Ravi'), c = await person('Meena');
     await befriend(a, b);
@@ -512,8 +518,11 @@ void main() {
       );
       expect(p.groups, isEmpty, reason: 'nobody is put in without asking');
       final (invite, name) = groupInviteOf(p.chat(a)!.last!.body)!;
-      expect(invite.id, Invite.parse(shared!)!.id);
-      await p.store.joinGroup(invite, name);
+      expect(invite.id, isNot(Invite.parse(shared!)!.id));
+      expect(invite.ticket, isNotNull);
+      final wrong = (localId: 'wrong', name: 'Random identity', face: 'orb-mint~7');
+      expect(await p.store.joinGroup(invite, name, wrong, p.chat(a)), isNull);
+      await p.store.joinGroup(invite, name, null, p.chat(a));
       expect(p.g.title, 'Trip to Goa');
       await until(
         () => a.g.group!.requests.length == 1,
@@ -526,6 +535,7 @@ void main() {
         allow: true,
       );
     }
+    expect(Wire.sizes, contains(45056), reason: 'signed direct admission');
     final everyone = [a, b, c];
     await all(everyone, 3);
     // Ravi and Meena are no friends and never swapped anything themselves.

@@ -36,7 +36,6 @@ Future<void> _begin() async {
     ..restart = _begin;
   await store.moveToLog();
   store.files = Files(Directory(folder), account);
-  store.tidyFiles();
   store.updates = Updates.fromBuild(account);
   store.alerts = Alerts()..start();
   store.battery = BatteryLog(File('$folder/power/log'), account);

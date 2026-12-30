@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nudge/chats/attachments.dart';
+import 'package:nudge/chats/chat_screen.dart';
 import 'package:nudge/core/files.dart';
 import 'package:nudge/core/models.dart';
 import 'package:nudge/core/phone.dart';
@@ -24,6 +25,8 @@ void main() {
   late Store store;
   late Chat chat;
   bool secure = true;
+  String access = 'limited';
+  final calls = <String>[];
 
   Future<void> start(WidgetTester t, {bool video = false}) async {
     final me = made(7);
@@ -31,10 +34,24 @@ void main() {
     store.files = Files(Directory('/memory/preview'), me);
     chat = store.addFriend(inviteOf(made(21).id))!..name = 'Minty Bubble';
     protection.clear();
+    calls.clear();
+    access = "limited";
     secure = true;
     Phone.android = true;
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'galleryAccess') return access;
+      if (call.method == 'galleryPage') {
+        return [
+          [12, false, 100],
+          [11, true, 750000],
+        ];
+      }
+      if (call.method == 'galleryThumb') return png;
+      if (call.method == 'galleryPick' || call.method == 'chatCamera') {
+        return ['Photo.jpg', png];
+      }
       if (call.method == 'protectMedia') {
         protection.add(call.arguments as bool);
         return secure;
@@ -116,10 +133,127 @@ void main() {
       ['1'],
       [null],
       [1, 2],
+      [1.0, 5],
+      [1, 5.0],
+      [2, 10],
+      [1, 0],
+      [1, 30, 30],
     ]) {
       expect(DocumentRef.parse(jsonEncode([...fields, ...invalid])), isNull);
     }
   });
+
+  Future<void> openSheet(WidgetTester t) async {
+    await t.binding.setSurfaceSize(const Size(372, 780));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await show(t, ChatScreen(chat));
+    await t.pumpAndSettle();
+    expect(calls, isNot(contains('galleryAccess')));
+    await t.tap(find.byTooltip('Attach photos or files'));
+    await load(t);
+    expect(calls, contains('galleryAccess'));
+    expect(calls, isNot(contains('pickDocument')));
+    expect(calls, isNot(contains('chatCamera')));
+  }
+
+  testWidgets(
+    'inline recents show selected media beside Camera and send only after preview',
+    (t) async {
+      await start(t);
+      await openSheet(t);
+      expect(find.text('Manage selected photos'), findsOneWidget);
+      expect(calls.where((c) => c == 'galleryThumb'), hasLength(2));
+      final camera = t.getCenter(find.text('Camera'));
+      final photo = t.getCenter(find.bySemanticsLabel('Photo 1'));
+      expect(camera.dx, lessThan(photo.dx));
+      await t.tap(find.bySemanticsLabel(RegExp('^Video 2')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('up to 600 KB'), findsOneWidget);
+      expect(calls, isNot(contains('galleryPick')));
+      await t.tap(find.bySemanticsLabel('Photo 1'));
+      await load(t);
+      await t.tap(find.text('Keep in chat'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('10s'));
+      await t.pumpAndSettle();
+      expect(find.text('10 seconds'), findsOneWidget);
+      expect(chat.messages.where((m) => m.document != null), isEmpty);
+      await t.tap(find.text('Send'));
+      await t.pumpAndSettle();
+      final doc = chat.messages
+          .singleWhere((m) => m.document != null)
+          .document!;
+      expect(doc.views, 1);
+      expect(doc.seconds, 10);
+      expect(find.text('Recents'), findsNothing);
+      await close(t);
+    },
+  );
+
+  testWidgets('denied gallery still supports files and camera, back cancels', (
+    t,
+  ) async {
+    await start(t);
+    access = 'denied';
+    await openSheet(t);
+    expect(calls, isNot(contains('galleryPage')));
+    expect(find.text('Allow access'), findsOneWidget);
+    await t.tap(find.text('Files'));
+    await t.pumpAndSettle();
+    expect(calls, contains('pickDocument'));
+    await t.tap(find.text('Camera'));
+    await load(t);
+    expect(find.text('Photo.jpg'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('Recents'), findsOneWidget);
+    access = 'full';
+    await t.tap(find.text('Allow access'));
+    await load(t);
+    expect(calls, contains('galleryPage'));
+    expect(find.text('Manage selected photos'), findsNothing);
+    expect(chat.messages.where((m) => m.document != null), isEmpty);
+    await close(t);
+  });
+
+  for (final video in [false, true]) {
+    testWidgets(
+      'timed ${video ? "video" : "photo"} closes after one protected opening',
+      (t) async {
+        await start(t, video: video);
+        final data = video ? Uint8List(35) : png;
+        final m = Message(
+          MsgKind.document,
+          DocumentRef.of('private', data, views: 1, seconds: 5).toString(),
+          mine: false,
+          id: '0123456789abcdef0123456789abcdee',
+        );
+        chat.messages.add(m);
+        await store.files!.save(m.id, data);
+        await show(
+          t,
+          ListenableBuilder(
+            listenable: store,
+            builder: (_, _) => AttachmentTile(chat, m),
+          ),
+        );
+        expect(store.canForward(chat, m), isFalse);
+        await t.tap(find.text('5 seconds'));
+        await load(t);
+        expect(find.text('5s'), findsOneWidget);
+        expect(find.text('Save file'), findsNothing);
+        await t.pump(const Duration(seconds: 4));
+        expect(find.text('1s'), findsOneWidget);
+        await t.pump(const Duration(seconds: 1));
+        await t.pumpAndSettle();
+        expect(find.byType(AttachmentViewer), findsNothing);
+        expect(find.text('Opened'), findsOneWidget);
+        expect(m.exhausted, isTrue);
+        expect(protection, [true, false]);
+        await close(t);
+      },
+    );
+  }
 
   testWidgets('photo preview shows dimensions and an explicit replay choice', (
     t,
@@ -130,12 +264,11 @@ void main() {
     expect(find.text('cake.png'), findsOneWidget);
     expect(find.textContaining('1 × 1'), findsOneWidget);
     expect(find.byType(RawImage), findsOneWidget);
-    expect(
-      t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Regular')).selected,
-      isTrue,
-    );
+    expect(find.text('View twice'), findsNothing);
+    await t.tap(find.text('Keep in chat'));
+    await t.pumpAndSettle();
     await t.tap(find.text('View twice'));
-    await t.pump();
+    await t.pumpAndSettle();
     expect(find.textContaining('photo twice'), findsOneWidget);
     await close(t);
   });
@@ -156,8 +289,8 @@ void main() {
         await load(t);
         expect(find.textContaining('35 B'), findsOneWidget);
         expect(
-          find.byType(ChoiceChip),
-          video ? findsNWidgets(4) : findsNothing,
+          find.text('Keep in chat'),
+          video ? findsOneWidget : findsNothing,
         );
         if (video) {
           expect(find.textContaining('320 × 240 · 0:03'), findsOneWidget);

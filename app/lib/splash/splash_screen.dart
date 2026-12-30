@@ -1,5 +1,3 @@
-import '../widgets/dusk_sky.dart';
-
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -12,6 +10,7 @@ import '../core/store.dart';
 import '../core/theme.dart';
 import '../looks/all_looks.dart';
 import '../looks/bubble/bubble.dart';
+import '../looks/bubble/bubble_page.dart';
 import 'theme_opening.dart';
 import '../widgets/wordmark.dart';
 import '../home.dart';
@@ -21,24 +20,48 @@ import '../stickers/sticker_view.dart';
 import 'fresh_start_screen.dart';
 import 'welcome_screen.dart';
 
-/// The colours of the first page, the same for everybody.
+/// Bubble opens in its saved colour and brightness.
 class SplashPage extends StatelessWidget {
-  /// 0 is the plain colour Android shows while it opens the app.
+  /// Fade the artwork in over the plain page.
   final double reveal;
   final Widget child;
   const SplashPage({super.key, this.reveal = 1, required this.child});
 
   @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: SystemUiOverlayStyle.light.clear,
-    child: ColoredBox(
-      color: DuskSky.launch,
-      child: CustomPaint(
-        painter: DuskSky(reveal: reveal, planet: false),
-        child: child,
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: skin.pageBars.clear,
+      child: ColoredBox(
+        color: skin.page,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: reveal,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: BubblePage(skin.backdrop, skin.colour),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        radius: 1.25,
+                        colors: [
+                          skin.page.withValues(alpha: skin.isLight ? .96 : .16),
+                          skin.page.withValues(alpha: skin.isLight ? .48 : 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            child,
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class SplashScreen extends StatefulWidget {
@@ -123,11 +146,13 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) =>
-      _friends ? _opening() : Theme(data: _theme, child: ThemeOpening(_c));
+      Theme(data: _theme, child: _friends ? _opening() : ThemeOpening(_c));
 
   Widget _opening() => AnimatedBuilder(
     animation: _c,
     builder: (context, _) {
+      final skin = context.skin;
+      final ink = skin.isLight ? skin.strong : skin.onBackdrop;
       final reveal = _part(.127, .206, Curves.easeOut);
       final word = _part(.62, .74, Curves.easeOutCubic);
       final spread = max(
@@ -150,9 +175,7 @@ class _SplashScreenState extends State<SplashScreen>
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: .4 * min(spread, 1),
-                      ),
+                      color: ink.withValues(alpha: .4 * min(spread, 1)),
                     ),
                   ),
                 ),
@@ -192,7 +215,10 @@ class _SplashScreenState extends State<SplashScreen>
                 offset: Offset(0, 48 - 14 * word),
                 child: Opacity(
                   opacity: word,
-                  child: const Wordmark(bubble: true),
+                  child: ColorFiltered(
+                    colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+                    child: const Wordmark(bubble: true),
+                  ),
                 ),
               ),
             ],

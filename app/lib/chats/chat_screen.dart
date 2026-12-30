@@ -1,6 +1,7 @@
 import '../stickers/added.dart';
 import '../core/phone.dart';
-import '../core/files.dart';
+import 'attachment_sheet.dart';
+import 'edit_identity.dart';
 
 import 'dart:math';
 
@@ -128,7 +129,13 @@ class _ChatIdentity extends StatelessWidget {
         ],
       ),
     );
-    return Material(color: skin.card, child: line);
+    return Material(
+      color: skin.card,
+      child: InkWell(
+        onTap: () => editIdentity(context, me, chat: chat),
+        child: line,
+      ),
+    );
   }
 }
 
@@ -245,21 +252,21 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _attach() async {
     _focus.unfocus();
-    final file = await Phone.pickDocument();
-    if (!mounted || file == null) return;
-    if (file case [final String raw, final Uint8List bytes]) {
-      final name = DocumentRef.clean(raw);
-      final views = await Navigator.of(context).push<int>(
-        MaterialPageRoute(
-          builder: (_) => AttachmentViewer(chat, picked: bytes, name: name),
-        ),
-      );
-      if (!mounted || views == null) return;
-      final sent = await _store.sendDocument(chat, name, bytes, views: views);
-      if (!sent && mounted) toast(context, 'Could not send the file');
-    } else {
-      toast(context, 'Choose a non-empty file up to 600 KB');
+    final file = await chooseAttachment(context, chat);
+    if (!mounted ||
+        file == null ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        _store.chatById(chat.id) != chat) {
+      return;
     }
+    final sent = await _store.sendDocument(
+      chat,
+      file.name,
+      file.bytes,
+      views: file.limit.views,
+      seconds: file.limit.seconds,
+    );
+    if (!sent && mounted) toast(context, 'Could not send the file');
   }
 
   Future<void> _search() async {
@@ -1029,6 +1036,8 @@ class _Friend extends StatelessWidget {
                   Text(
                     chat.isDemo
                         ? 'Sample chat'
+                        : chat.group?.myself?.isIn == false
+                        ? 'Group'
                         : requests > 0
                         ? requests == 1
                               ? '1 join request'
@@ -1234,19 +1243,21 @@ class _NoMessages extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'No messages yet',
+            chat.open ? 'No messages yet' : 'No messages',
             style: TextStyle(
               color: context.skin.ink,
               fontSize: 17,
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Send a sticker, or double tap here to nudge ${chat.title}.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: context.skin.muted, fontSize: 15),
-          ),
+          if (chat.open) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Send a sticker, or double tap here to nudge ${chat.title}.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.skin.muted, fontSize: 15),
+            ),
+          ],
         ],
       ),
     ),
@@ -1468,7 +1479,7 @@ class _Composer extends StatelessWidget {
                             ),
                             if (onAttach != null && !recorder.on)
                               IconButton(
-                                tooltip: 'Send a file',
+                                tooltip: 'Attach photos or files',
                                 icon: Icon(
                                   Icons.attach_file_rounded,
                                   size: 22,
@@ -1788,7 +1799,7 @@ class _Bubble extends StatelessWidget {
       // Stickers stand on the wallpaper by themselves, big and bubble-free.
       MsgKind.sticker => StickerView(m.body, size: 150, play: true),
       MsgKind.added => AddedSticker(m.body, size: 160, play: true),
-      MsgKind.invited => GroupCard(m),
+      MsgKind.invited => GroupCard(m, chat),
       MsgKind.event => const SizedBox.shrink(),
       MsgKind.named => switch (namedOf(m.body)) {
         (final id, final name) => StickerView(

@@ -12,7 +12,7 @@
 
 Use Kylo for the app identity, friend covers and playful replies. Hearts indicate nudges and reactions. Use the shared skin for text, surfaces and actions. Keep illustrated gradients in the header, with quiet backgrounds under long text. Respect reduced motion and leave each animated reply readable in its resting pose.
 
-Keep Chats, Stickers and Profile in that order. Pack order comes from the same local library in both the Stickers tab and the chat tray. Keep daily settings on Profile. Reserve Advanced settings for server information, Android background delivery and hidden mode reset. Explain permanent loss on a separate screen before confirming logout.
+Keep Chats, Stickers and Profile in that order. Pack order comes from the same local library in both the Stickers tab and the chat tray. Keep daily settings on Profile. Advanced settings include saved identities, server information, Android background delivery and hidden mode reset. See [identity editing and group invitations](../docs/group-identities.md) and the [attachment flow](../docs/attachment-flow.png). Explain permanent loss on a separate screen before confirming logout.
 
 ## Release build
 

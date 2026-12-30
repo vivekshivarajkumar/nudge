@@ -26,6 +26,7 @@ class Member {
   String name;
   // Only this member's authenticated updates advance the local counter.
   int nameVersion = 0;
+  bool faceUpdated = false;
   Role role;
 
   /// Goes up with every change of [role]. The higher one counts.
@@ -39,7 +40,7 @@ class Member {
   /// A drawn picture. Photos stay between friends.
   String? face;
   // Local only. Never serialised into a membership list.
-  String? told, proof;
+  String? told, proof, entryTicket;
   bool verified = false, verifiedMe = false;
   DateTime? verifiedAt;
   DateTime? lastSeen;
@@ -64,7 +65,9 @@ class Member {
     if (isIn || all) 'n': name,
     if (all) ...{
       if (nameVersion > 0) 'nv': nameVersion,
+      if (faceUpdated) 'fu': true,
       'admission': ?admission,
+      'entryTicket': ?entryTicket,
       'proof': ?proof,
       if (verified) 'verified': true,
       if (verifiedMe) 'vm': true,
@@ -80,6 +83,7 @@ class Member {
 
   factory Member.local(Map<String, dynamic> j) => Member.fromJson(j)
     ..nameVersion = j['nv'] ?? 0
+    ..faceUpdated = j['fu'] == true
     ..told = j['told']
     ..lastSeen = j['ls'] == null
         ? null
@@ -89,6 +93,7 @@ class Member {
     ..verifiedAt = j['va'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(j['va'])
+    ..entryTicket = j['entryTicket']
     ..admission = j['admission']
     ..proof = j['proof'];
 
@@ -189,14 +194,28 @@ class Group {
   /// The link that lets anybody in, for as long as this phone is the owner.
   String? link;
   bool review = false;
+
+  // Only persisted locally. No direct contact IDs or tickets go into list().
+  // This mailbox is separate from every copyable group link.
+  String? directLink;
+  final Map<String, String> invitees = {};
+  String? ticket, invitedBy;
+
+  void clearPublicLink() {
+    link = null;
+    review = false;
+    requests.removeWhere((_, m) => m.admission?['ticket'] == null);
+    declined.clear();
+  }
+
   final Map<String, Member> requests = {};
   final Set<String> declined = {};
 
   void clearLink() {
-    link = null;
-    review = false;
+    directLink = null;
+    invitees.clear();
+    clearPublicLink();
     requests.clear();
-    declined.clear();
   }
 
   final List<Outgoing> outbox;
@@ -470,7 +489,7 @@ class Group {
         }
         if (mine.nameVersion == 0 && mine.name == newFriend) mine.name = m.name;
         mine.card ??= m.card;
-        mine.face ??= m.face;
+        if (!mine.faceUpdated) mine.face ??= m.face;
       }
     }
     name = title;
@@ -511,6 +530,10 @@ class Group {
     'j': ?joining,
     'cb': ?cameBy,
     'l': ?link,
+    'directLink': ?directLink,
+    if (invitees.isNotEmpty) 'invitees': Map.of(invitees),
+    'ticket': ?ticket,
+    'invitedBy': ?invitedBy,
     if (review) 'review': true,
     if (requests.isNotEmpty)
       'requests': [for (final m in requests.values) m.toJson(all: true)],
@@ -565,6 +588,10 @@ class Group {
         ..conflict = j['conflict'] == true || j['pairs'] != 1
         ..gap = j['gap']
         ..handoff = j['handoff']
+        ..directLink = j['directLink']
+        ..invitees.addAll(Map<String, String>.from(j['invitees'] ?? const {}))
+        ..ticket = j['ticket']
+        ..invitedBy = j['invitedBy']
         ..review = j['review'] == true
         ..requests.addEntries(
           (j['requests'] as List? ?? const []).map((raw) {

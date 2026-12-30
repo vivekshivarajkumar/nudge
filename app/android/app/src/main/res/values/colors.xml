@@ -2,4 +2,5 @@
 <resources>
     <color name="launch">#211D45</color>
     <color name="violet">#732F73</color>
+    <color name="splash_background">#FFFDFC</color>
 </resources>

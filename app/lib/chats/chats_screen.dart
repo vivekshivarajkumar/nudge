@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSliverRefreshControl;
 
 import '../emoji/emoji_view.dart';
 import '../widgets/cute_icons.dart';
@@ -35,43 +36,46 @@ class ChatsScreen extends StatefulWidget {
   /// Set to true to show the looks. Home opens the chooser then.
   final ValueNotifier<bool> dropped;
 
-  /// True while the pattern lock or the colours are drawn on the page.
+  /// True while a drawer is open above the chats.
   final ValueNotifier<bool>? locking;
   const ChatsScreen({super.key, required this.dropped, this.locking});
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
+enum _Panel { lock, colours, identities }
+
 class _ChatsScreenState extends State<ChatsScreen> {
-  var _isLocking = false, _isColouring = false;
-  bool get _locking => _isLocking;
-  set _locking(bool on) {
-    _isLocking = on;
-    if (on) _isColouring = false;
-    _tell();
-  }
-
-  /// The colours of the look are shown above the lowered chats.
-  bool get _colouring => _isColouring;
-  set _colouring(bool on) {
-    _isColouring = on;
-    if (on) _isLocking = false;
-    _tell();
-  }
-
-  void _tell() => widget.locking?.value = _isLocking || _isColouring;
-
-  double _colourDrag = 0;
-
-  // A local ID, or null for everybody. Cleared when entering hidden chats or
-  // when the last matching relationship is removed.
+  _Panel? _panel;
+  bool get _locking => _panel == _Panel.lock;
+  double _drag = 0;
+  final _scroll = ScrollController();
   String? _filter;
-  void _select(String? id) => setState(() => _filter = id);
 
-  void _finishColourDrag(DragEndDetails details) {
-    if (_colourDrag <= -56 || (details.primaryVelocity ?? 0) < -550) {
-      setState(() => _colouring = false);
-    }
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _show(_Panel? panel) {
+    setState(() => _panel = panel);
+    widget.locking?.value = panel != null;
+  }
+
+  void _toggle(_Panel panel) {
+    FocusScope.of(context).unfocus();
+    _show(_panel == panel ? null : panel);
+  }
+
+  void _select(String? id) {
+    _filter = id;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _show(null);
+  }
+
+  void _finishDrag(DragEndDetails details) {
+    if (_drag <= -56 || (details.primaryVelocity ?? 0) < -550) _show(null);
   }
 
   void _tapMascot() {
@@ -80,8 +84,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       store.lock();
       return;
     }
-    FocusScope.of(context).unfocus();
-    setState(() => _locking = !_locking);
+    _toggle(_Panel.lock);
   }
 
   void _options(Chat c) {
@@ -89,6 +92,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheet) {
         Widget item(
           Cute icon,
@@ -105,8 +110,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
           },
         );
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
             children: [
               item(
                 Cute.pin,
@@ -171,28 +176,30 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (!store.hiddenOpen) {
       for (final c in visible) {
         final me = store.displayedIdentity(c)?.person;
-        if (me != null) (identities[me.localId] ??= (me, <Chat>[])).$2.add(c);
+        if (me == null) continue;
+        (identities[me.localId] ??= (me, <Chat>[])).$2.add(c);
       }
     }
-    if (!identities.containsKey(_filter)) _filter = null;
-    final chats = _filter == null
-        ? visible
-        : visible
-              .where(
-                (c) => store.displayedIdentity(c)?.person.localId == _filter,
-              )
-              .toList();
-    // Hidden chats have a colour of their own.
+    final multiple = identities.length > 1;
+    if (!multiple || !identities.containsKey(_filter)) _filter = null;
+    final ordered = multiple
+        ? store.orderedIdentities(identities.values.map((e) => e.$1))
+        : const <SeenAs>[];
+    final selected = identities[_filter];
+    final chats = selected?.$2 ?? visible;
     final colours =
         skin.kit.colours.isNotEmpty && !store.hiddenOpen && !_locking;
-    if (_isColouring && !colours) {
-      // The look changed meanwhile, and this one has no colours.
-      _isColouring = false;
+    final canFilter = multiple && !_locking;
+    if ((_panel == _Panel.colours && !colours) ||
+        (_panel == _Panel.identities && !canFilter)) {
+      _panel = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tell();
+        if (mounted) widget.locking?.value = _panel != null;
       });
     }
-    final colouring = _isColouring;
+    final choosing = _panel == _Panel.identities;
+    final colouring = _panel == _Panel.colours;
+    final open = choosing || colouring;
     return Material(
       type: MaterialType.transparency,
       child: SafeArea(
@@ -220,7 +227,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       child: Row(
                         children: [
                           const Flexible(child: Wordmark(width: 92)),
-                          if (!store.hiddenOpen && !_locking && !colouring)
+                          if (!store.hiddenOpen && _panel == null)
                             IconButton(
                               tooltip: 'Choose theme',
                               onPressed: () => widget.dropped.value = true,
@@ -238,33 +245,63 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ColourButton(
                         skin.kit.colours,
                         open: colouring,
-                        onTap: () {
-                          FocusScope.of(context).unfocus();
-                          setState(() => _colouring = !_colouring);
-                        },
+                        onTap: () => _toggle(_Panel.colours),
                       ),
-                      const SizedBox(width: 6),
                     ],
+                    if (canFilter)
+                      IconButton(
+                        tooltip: choosing
+                            ? 'Close identities'
+                            : 'Filter by identity',
+                        style: skin.kit.headerButton(skin),
+                        padding: EdgeInsets.zero,
+                        onPressed: () => _toggle(_Panel.identities),
+                        icon: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 210),
+                          child: Container(
+                            key: ValueKey(_filter),
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                width: 1.5,
+                                color: selected == null
+                                    ? Colors.transparent
+                                    : skin.kit.headerInk(skin),
+                              ),
+                            ),
+                            child: selected == null
+                                ? _IdentityStack(ordered, size: 30)
+                                : ChatIdentityPicture(
+                                    selected.$1,
+                                    group: false,
+                                    size: 30,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 4),
                     RoundButton.onColor(
                       Cute.group,
                       tooltip: 'New group',
-                      onPressed: () => newGroupSheet(context),
+                      onPressed: () {
+                        if (open) _show(null);
+                        newGroupSheet(context, identity: selected?.$1);
+                      },
                     ),
                   ],
                 ),
               ),
             ),
             Expanded(
-              // Swipe up over either the swatches or the lowered chats.
-              // Horizontal drags still belong to the colour carousel.
+              // Swipe up over the drawer or the lowered chats.
+              // Horizontal drags stay with the swatches or avatars.
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
-                onVerticalDragStart: colouring ? (_) => _colourDrag = 0 : null,
-                onVerticalDragUpdate: colouring
-                    ? (d) => _colourDrag += d.delta.dy
-                    : null,
-                onVerticalDragEnd: colouring ? _finishColourDrag : null,
+                onVerticalDragStart: open ? (_) => _drag = 0 : null,
+                onVerticalDragUpdate: open ? (d) => _drag += d.delta.dy : null,
+                onVerticalDragEnd: open ? _finishDrag : null,
                 child: Stack(
                   children: [
                     Positioned(
@@ -272,13 +309,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       left: 0,
                       right: 0,
                       child: AnimatedSwitcher(
+                        key: ValueKey(store.hiddenOpen),
                         duration: const Duration(milliseconds: 260),
                         child: _locking
-                            ? PatternLock(
-                                onClose: () => setState(() => _locking = false),
-                              )
+                            ? PatternLock(onClose: _raise)
                             : colouring
                             ? ColourDrop(skin.kit.colours)
+                            : choosing
+                            ? _IdentityDrawer(
+                                ordered,
+                                identities,
+                                _filter,
+                                _select,
+                              )
                             : const SizedBox.shrink(),
                       ),
                     ),
@@ -292,6 +335,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           ? PatternLock.height(store)
                           : colouring
                           ? ColourDrop.height
+                          : choosing
+                          ? _IdentityDrawer.height(context)
                           : 0,
                       left: 0,
                       right: 0,
@@ -300,8 +345,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         store,
                         skin,
                         chats,
-                        identities,
-                        _locking || colouring,
+                        canFilter ? _PullIdentity(ordered, selected?.$1) : null,
+                        _panel != null,
                       ),
                     ),
                   ],
@@ -315,16 +360,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _raise() {
-    setState(() => _locking = false);
+    _show(null);
   }
 
-  /// The chat list lowers while the pattern lock or colours are open.
+  /// The chat list lowers to reveal the selected drawer.
   /// The pattern grid handles drawing, so its dismissal stays on this card.
   Widget _card(
     Store store,
     Skin skin,
     List<Chat> chats,
-    Map<String, (SeenAs, List<Chat>)> identities,
+    _PullIdentity? pullIdentity,
     bool dropped,
   ) => skin.kit.sheet(
     context,
@@ -344,10 +389,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
               ? OpenLocksPainter(Color.lerp(skin.page, skin.muted, .2)!)
               : null,
           child: CustomScrollView(
+            controller: _scroll,
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
             slivers: [
+              if (!dropped && pullIdentity != null) pullIdentity,
               if (store.hiddenOpen)
                 SliverToBoxAdapter(
                   child: Center(
@@ -386,16 +433,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               if (chats.isEmpty)
                 SliverFillRemaining(hasScrollBody: false, child: _Empty())
               else ...[
-                if (identities[_filter] case (final me, final mine)?)
-                  SliverToBoxAdapter(
-                    child: _ChosenIdentity(
-                      me,
-                      mine,
-                      onClear: () => _select(null),
-                    ),
-                  )
-                else
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                const SliverToBoxAdapter(child: SizedBox(height: 8)),
                 SliverList.builder(
                   itemCount: chats.length,
                   itemBuilder: (context, i) => skin.kit.row(
@@ -415,11 +453,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   const SliverToBoxAdapter(child: SetUpCard()),
                   const SliverToBoxAdapter(child: UnderLine()),
                   const SliverToBoxAdapter(child: AddressRow()),
-                  // Always here, whichever identity is chosen.
-                  if (identities.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _IdentityFilter(identities, _filter, _select),
-                    ),
                   const SliverToBoxAdapter(child: _InviteRow()),
                 ],
               ],
@@ -431,224 +464,263 @@ class _ChatsScreenState extends State<ChatsScreen> {
   );
 }
 
-/// Over the chats while only one identity's are shown: who, and a cross to
-/// show them all again.
-class _ChosenIdentity extends StatelessWidget {
-  final SeenAs me;
-  final List<Chat> chats;
-  final VoidCallback onClear;
-  const _ChosenIdentity(this.me, this.chats, {required this.onClear});
+/// Follows the pull and disappears with the overscroll. No network refresh.
+class _PullIdentity extends StatelessWidget {
+  final List<SeenAs> identities;
+  final SeenAs? selected;
+  const _PullIdentity(this.identities, this.selected);
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-      child: Material(
-        color: skin.card,
-        shape: skin.kit.edge(skin, 24, raised: false),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 3, 2, 3),
+    final still = MediaQuery.disableAnimationsOf(context);
+    final me = selected;
+    final icon = me == null
+        ? _IdentityStack(identities, size: 32)
+        : ClipOval(child: ChatIdentityPicture(me, group: false, size: 32));
+    final label = Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: me == null ? 'Showing ' : 'Showing only chats as '),
+          TextSpan(
+            text: me?.name ?? 'all identities',
+            style: TextStyle(color: skin.accent, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+      style: skin.rowNote.copyWith(fontWeight: FontWeight.w500),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+    return CupertinoSliverRefreshControl(
+      refreshIndicatorExtent: 0,
+      builder: (context, _, distance, _, _) {
+        final pull = ((distance - 10) / 78).clamp(0.0, 1.0);
+        final reveal = Curves.easeOutCubic.transform(pull);
+        final pop = still ? 1.0 : Curves.easeOutBack.transform(pull);
+        final hint = Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 16, 5),
+          decoration: BoxDecoration(
+            color: skin.accent.withValues(alpha: .075),
+            borderRadius: skin.round(28),
+          ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              ChatIdentityPicture(
-                me,
-                group: chats.first.group != null,
-                size: 30,
+              Transform.rotate(
+                angle: (pop - 1) * .55,
+                child: Transform.scale(scale: .4 + .6 * pop, child: icon),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: MergeSemantics(
-                  child: Text.rich(
-                    TextSpan(
-                      text: me.name,
-                      children: [
-                        TextSpan(
-                          text:
-                              '  ${chats.length} ${chats.length == 1 ? 'chat' : 'chats'}',
-                          style: skin.rowNote,
-                        ),
-                      ],
-                    ),
-                    style: skin.rowTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Show all chats',
-                onPressed: onClear,
-                icon: Icon(Icons.close_rounded, size: 22, color: skin.muted),
-              ),
+              const SizedBox(width: 9),
+              Flexible(child: label),
             ],
           ),
-        ),
-      ),
+        );
+        return ClipRect(
+          child: OverflowBox(
+            minWidth: 0,
+            minHeight: 0,
+            maxHeight: double.infinity,
+            child: Opacity(
+              opacity: reveal,
+              child: Transform.scale(
+                scale: still ? 1 : .87 + .13 * reveal,
+                child: hint,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-/// Shows the chats of one identity, or of all of them, which includes requests
-/// and chats without an active identity. The choices open right under the row.
-class _IdentityFilter extends StatefulWidget {
-  final Map<String, (SeenAs, List<Chat>)> identities;
-  final String? selected;
-  final ValueChanged<String?> select;
-  const _IdentityFilter(this.identities, this.selected, this.select);
-
-  @override
-  State<_IdentityFilter> createState() => _IdentityFilterState();
-}
-
-class _IdentityFilterState extends State<_IdentityFilter> {
-  var _open = false;
-
-  void _toggle() {
-    setState(() => _open = !_open);
-    if (!_open) return;
-    // The row is near the end of the list: bring its choices into view.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      Scrollable.ensureVisible(
-        context,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    });
-  }
-
-  void _choose(String? id) {
-    setState(() => _open = false);
-    widget.select(id);
-  }
-
-  bool _group(String id) => widget.identities[id]!.$2.first.group != null;
-
-  Widget _choice(Skin skin, SeenAs? me, List<Chat> chats) {
-    final on = widget.selected == me?.localId;
-    return Semantics(
-      button: true,
-      selected: on,
-      child: InkWell(
-        onTap: () => _choose(me?.localId),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              // Under the marks of the rows, and the names under their titles.
-              SizedBox(
-                width: UnderRow.lead,
-                height: 34,
-                child: Center(
-                  child: me == null
-                      ? CuteIcon(Cute.profile, size: 23, color: skin.accent)
-                      : ChatIdentityPicture(
-                          me,
-                          group: _group(me.localId),
-                          size: 32,
-                        ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: me?.name ?? 'All identities',
-                    children: [
-                      if (me != null)
-                        TextSpan(
-                          text:
-                              '  ${chats.length} ${chats.length == 1 ? 'chat' : 'chats'}',
-                          style: skin.rowNote,
-                        ),
-                    ],
-                  ),
-                  style: skin.rowTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              SizedBox(
-                width: UnderRow.endWidth,
-                child: on
-                    ? Icon(Icons.check_rounded, size: 22, color: skin.accent)
-                    : null,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+class _IdentityStack extends StatelessWidget {
+  final List<SeenAs> people;
+  final double size;
+  const _IdentityStack(this.people, {required this.size});
 
   @override
   Widget build(BuildContext context) {
-    final entries = widget.identities.values.toList()
-      ..sort(
-        (a, b) => a.$1.name.toLowerCase().compareTo(b.$1.name.toLowerCase()),
-      );
-    final chosen = widget.identities[widget.selected]?.$1;
-    return context.skin.kit.row(
-      context,
-      index: -1,
-      last: false,
-      // In the colours of the row, which may differ from the page's.
-      child: Builder(
-        builder: (row) {
-          final skin = row.skin;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                button: true,
-                hint: _open ? 'Closes the list' : 'Opens the list',
-                child: UnderRow(
-                  onTap: _toggle,
-                  // The same mark for every choice, so the row stays put.
-                  icon: chosen == null
-                      ? CuteIcon(Cute.profile, size: 23, color: skin.accent)
-                      : ChatIdentityPicture(
-                          chosen,
-                          group: _group(chosen.localId),
-                          size: 28,
-                        ),
-                  title: Text(
-                    chosen?.name ?? 'All identities',
-                    style: skin.rowTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    final skin = context.skin;
+    Widget face(SeenAs me, double diameter) =>
+        skin.kit.picture(context, Person(me.face, me.name), diameter);
+    if (people.length == 1) return face(people.first, size);
+    final positions = switch (people.length) {
+      2 => [Alignment.topRight, Alignment.bottomLeft],
+      3 => [Alignment.topCenter, Alignment.bottomRight, Alignment.bottomLeft],
+      _ => [
+        Alignment.topLeft,
+        Alignment.topRight,
+        Alignment.bottomLeft,
+        Alignment.bottomRight,
+      ],
+    };
+    final diameter =
+        size *
+        (people.length == 2
+            ? .68
+            : people.length == 3
+            ? .57
+            : .5);
+    final rim = size * .023;
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          children: [
+            for (final (i, position) in positions.indexed)
+              Align(
+                alignment: position,
+                child: Container(
+                  width: diameter,
+                  height: diameter,
+                  padding: EdgeInsets.all(rim),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: skin.onBackdrop,
                   ),
-                  end: AnimatedRotation(
-                    turns: _open ? .5 : 0,
-                    duration: const Duration(milliseconds: 180),
-                    child: Icon(Icons.expand_more_rounded, color: skin.accent),
+                  child: ClipOval(
+                    child: i == 3 && people.length > 4
+                        ? ColoredBox(
+                            color: skin.strong,
+                            child: Padding(
+                              padding: EdgeInsets.all(rim * 2),
+                              child: FittedBox(
+                                child: Text(
+                                  '+${people.length - 3}',
+                                  style: TextStyle(
+                                    color: skin.onStrong,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : face(people[i], diameter - 2 * rim),
                   ),
                 ),
               ),
-              if (_open)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-                  child: Material(
-                    color: skin.card,
-                    shape: skin.kit.edge(skin, 20, raised: false),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(height: 4),
-                        _choice(skin, null, const []),
-                        for (final (me, chats) in entries)
-                          _choice(skin, me, chats),
-                        const SizedBox(height: 4),
-                      ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IdentityDrawer extends StatelessWidget {
+  final List<SeenAs> entries;
+  final Map<String, (SeenAs, List<Chat>)> identities;
+  final String? selected;
+  final ValueChanged<String?> select;
+  const _IdentityDrawer(
+    this.entries,
+    this.identities,
+    this.selected,
+    this.select,
+  );
+
+  static double height(BuildContext context) =>
+      112 + MediaQuery.textScalerOf(context).scale(50);
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin, ink = skin.onBackdrop;
+    return SizedBox(
+      height: height(context),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = ((constraints.maxWidth - 16) / min(entries.length + 1, 3))
+              .clamp(98.0, 132.0);
+          Widget choice(SeenAs? me) {
+            final count = identities[me?.localId]?.$2.length ?? 0;
+            final on = selected == me?.localId;
+            final title = me?.name ?? 'All';
+            final detail = count == 1 ? '1 chat' : '$count chats';
+            return Semantics(
+              selected: on,
+              button: true,
+              label: me == null ? title : '$title, $detail',
+              excludeSemantics: true,
+              child: InkWell(
+                borderRadius: skin.round(20),
+                onTap: () => select(me?.localId),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: on ? ink : Colors.transparent,
+                          width: 2,
+                        ),
+                      ),
+                      child: me == null
+                          ? _IdentityStack(entries, size: 60)
+                          : ChatIdentityPicture(me, group: false, size: 60),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: ink,
+                          fontSize: 14,
+                          height: 1.15,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (me != null)
+                      Text(
+                        detail,
+                        style: TextStyle(
+                          color: ink.withValues(alpha: .85),
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
-            ],
+              ),
+            );
+          }
+
+          return ReorderableListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            header: SizedBox(width: w, child: choice(null)),
+            itemExtent: w,
+            itemCount: entries.length,
+            buildDefaultDragHandles: false,
+            proxyDecorator: (child, _, animation) => Material(
+              type: MaterialType.transparency,
+              child: ScaleTransition(
+                scale: Tween(begin: 1.0, end: 1.08).animate(animation),
+                child: child,
+              ),
+            ),
+            onReorderItem: (from, to) {
+              if (from == to) return;
+              final ids = entries.map((me) => me.localId).toList();
+              ids.insert(to, ids.removeAt(from));
+              StoreScope.read(context).arrangeIdentities(ids);
+            },
+            itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+              key: ValueKey(entries[i].localId),
+              index: i,
+              enabled: entries.length > 1,
+              child: choice(entries[i]),
+            ),
           );
         },
       ),
@@ -906,14 +978,8 @@ class _ChatRow extends StatelessWidget {
       MsgKind.voice ||
       MsgKind.added => '$you${Alerts.describe(m!)}',
     };
-    final me = store.displayedIdentity(chat)?.person;
-    final fresh = unread && !chat.hidden;
-    // A group with one other member shows that member, like a friend's chat.
-    final peer = me == null ? null : chat.group?.others.singleOrNull;
     final picture = ExcludeSemantics(
-      child: peer == null
-          ? ChatPicture(chat, size: 54, fresh: fresh)
-          : MemberPicture(peer, size: 54, fresh: fresh),
+      child: ChatPicture(chat, size: 54, fresh: unread && !chat.hidden),
     );
     return InkWell(
       onTap: onTap,

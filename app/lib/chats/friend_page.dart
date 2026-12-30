@@ -1,3 +1,4 @@
+import 'edit_identity.dart';
 import 'activity_settings.dart';
 import '../faces/face.dart';
 import 'verify_contact.dart';
@@ -35,35 +36,6 @@ Future<bool> askBlock(BuildContext context, Chat chat) async {
   }
   store.block(chat);
   return true;
-}
-
-/// Rename our own identity wherever it is used. The friend's nickname
-/// is a separate setting and applies only to this conversation.
-Future<void> renameChatIdentity(
-  BuildContext context,
-  Chat chat,
-  SeenAs me,
-) async {
-  final store = StoreScope.read(context);
-  final value = await askText(
-    context,
-    'Rename in all chats and groups using this identity?',
-    initial: me.name,
-    button: 'Rename',
-  );
-  if (!context.mounted ||
-      value == null ||
-      store.displayedIdentity(chat)?.person != me) {
-    return;
-  }
-  try {
-    if (await store.renameIdentity(me, value)) return;
-  } on Exception {
-    // Keep the current page open if saving failed.
-  }
-  if (context.mounted) {
-    toast(context, 'Couldn’t rename this identity. Try again.');
-  }
 }
 
 /// A friend: their face, their name, and what you call each other.
@@ -335,7 +307,7 @@ class FriendPage extends StatelessWidget {
                                         ),
                                         const SizedBox(width: 8),
                                         Tooltip(
-                                          message: 'Rename identity',
+                                          message: 'Edit identity',
                                           child: Icon(
                                             Icons.edit_outlined,
                                             size: 18,
@@ -345,7 +317,7 @@ class FriendPage extends StatelessWidget {
                                       ],
                                     ),
                                     onTap: () =>
-                                        renameChatIdentity(context, chat, me),
+                                        editIdentity(context, me, chat: chat),
                                   ),
                                 ListTile(
                                   leading: CuteIcon(

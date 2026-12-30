@@ -17,13 +17,14 @@ class AttachmentVideo extends StatefulWidget {
   final Uint8List bytes;
   final double ratio;
   final int duration;
-  final VoidCallback? onFinished;
+  final VoidCallback? onFinished, onReady;
   const AttachmentVideo(
     this.bytes,
     this.ratio,
     this.duration, {
     super.key,
     this.onFinished,
+    this.onReady,
   });
 
   @override
@@ -84,6 +85,7 @@ class _AttachmentVideoState extends State<AttachmentVideo>
         widget.onFinished!();
         return;
       }
+      if (ready && !_ready) widget.onReady?.call();
       setState(() {
         _at = ms.clamp(0, widget.duration);
         _playing = playing;

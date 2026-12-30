@@ -23,12 +23,23 @@ class DocumentRef {
   final int size;
 
   static const maxViews = 3;
+  static const timers = [5, 10, 30];
+  static bool validLimit(int views, int seconds) =>
+      views >= 0 &&
+      views <= maxViews &&
+      (seconds == 0 || views == 1 && timers.contains(seconds));
 
   /// Zero is an ordinary file. Limited media require a supporting client.
-  final int views;
+  final int views, seconds;
   int get parts => Files.partsOf(size);
   static const limit = mediaLimit;
-  const DocumentRef._(this.name, this.size, this.digest, this.views);
+  const DocumentRef._(
+    this.name,
+    this.size,
+    this.digest,
+    this.views,
+    this.seconds,
+  );
 
   static String clean(String name) {
     final safe = name
@@ -42,20 +53,35 @@ class DocumentRef {
         : String.fromCharCodes(safe.runes.take(100)).trim();
   }
 
-  factory DocumentRef.of(String name, Uint8List bytes, {int views = 0}) {
+  factory DocumentRef.of(
+    String name,
+    Uint8List bytes, {
+    int views = 0,
+    int seconds = 0,
+  }) {
     RangeError.checkValueInInterval(views, 0, maxViews, 'views');
+    if (!validLimit(views, seconds)) {
+      throw ArgumentError.value(seconds, 'seconds');
+    }
     return DocumentRef._(
       clean(name),
       bytes.length,
       sha256.convert(bytes).toString(),
       views,
+      seconds,
     );
   }
 
   bool matches(Uint8List bytes) =>
       bytes.length == size && sha256.convert(bytes).toString() == digest;
   @override
-  String toString() => jsonEncode([name, size, digest, if (views != 0) views]);
+  String toString() => jsonEncode([
+    name,
+    size,
+    digest,
+    if (views != 0) views,
+    if (seconds != 0) seconds,
+  ]);
 
   static DocumentRef? parse(String body) {
     try {
@@ -65,17 +91,20 @@ class DocumentRef {
         final String digest,
         ...final extra,
       ]) {
-        final views = switch (extra) {
-          [] => 0,
-          [final int n] when n >= 1 && n <= maxViews => n,
-          _ => null,
+        // Older clients reject the extra field instead of showing timed
+        // media as a normal, saveable attachment.
+        final (views, seconds) = switch (extra) {
+          [] => (0, 0),
+          [final int n] when n > 0 => (n, 0),
+          [final int n, final int s] when n == 1 && s > 0 => (1, s),
+          _ => (-1, 0),
         };
-        if (views != null &&
+        if (validLimit(views, seconds) &&
             clean(name) == name &&
             length > 0 &&
             length <= limit &&
             RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)) {
-          return DocumentRef._(name, length, digest, views);
+          return DocumentRef._(name, length, digest, views, seconds);
         }
       }
     } on FormatException {
@@ -216,16 +245,19 @@ class Files {
     bool Function(String name) gone, {
     DateTime? before,
   }) async {
-    if (!await dir.exists()) return;
-    await for (final f in dir.list()) {
-      if (f is! File || !gone(f.uri.pathSegments.last)) continue;
-      try {
-        if (before == null || (await f.lastModified()).isBefore(before)) {
-          await f.delete();
+    try {
+      await for (final f in dir.list()) {
+        if (f is! File || !gone(f.uri.pathSegments.last)) continue;
+        try {
+          if (before == null || (await f.lastModified()).isBefore(before)) {
+            await f.delete();
+          }
+        } on FileSystemException {
+          // Already gone.
         }
-      } on FileSystemException {
-        // Already gone.
       }
+    } on PathNotFoundException {
+      // A reset can remove the directory while cleanup is starting.
     }
   }
 }
