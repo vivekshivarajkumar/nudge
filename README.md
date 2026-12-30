@@ -18,9 +18,9 @@
   <img src="docs/nudge.gif" alt="A chat in Nudge: a sticker, a heart reaction, words sent as lettering, a heart nudge and a new chat theme" width="320">
 </p>
 
-## Turning Keys 1.5 in Nudge 5.0.6
+## Turning Keys 1.5 in Nudge 5.0.7
 
-The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/47) is Nudge 5.0.6, build 47. It requires a matching Turning Keys 1.5 relay.
+The [signed Android release](https://nudge.fastapps.workers.dev/update/apk/48) is Nudge 5.0.7, build 48. It requires a matching Turning Keys 1.5 relay.
 
 **Upgrading from an initialized 5.0.x installation keeps your chats and groups.** You can reuse a saved identity across chats and groups. Group owners can [copy a link or send it to selected chats](docs/group-identities.md). Creating a group sends nothing.
 
